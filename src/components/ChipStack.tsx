@@ -1,0 +1,108 @@
+import React from 'react';
+
+interface ChipStackProps {
+  amount: number;
+  compact?: boolean;
+  animateToss?: boolean;
+  className?: string;
+}
+
+interface ChipColorTier {
+  body: string;
+  edge: string;
+  rim: string;
+}
+
+function getChipTier(amount: number): ChipColorTier {
+  if (amount >= 5000) return { body: '#C89B2B', edge: '#FFF3C4', rim: '#8F6A12' };
+  if (amount >= 1000) return { body: '#1F2937', edge: '#F3F4F6', rim: '#0B0F17' };
+  if (amount >= 500) return { body: '#6D28D9', edge: '#EDE9FE', rim: '#4C1D95' };
+  if (amount >= 100) return { body: '#C81E2B', edge: '#FEE2E2', rim: '#7F1D1D' };
+  if (amount >= 50) return { body: '#0284C7', edge: '#E0F2FE', rim: '#075985' };
+  return { body: '#059669', edge: '#D1FAE5', rim: '#065F46' };
+}
+
+function ChipDisc({ tier, size }: { tier: ChipColorTier; size: number }) {
+  return (
+    <svg
+      viewBox="0 0 28 20"
+      style={{ width: size, height: Math.round(size * 0.72) }}
+      className="drop-shadow-[0_2px_2px_rgba(0,0,0,0.65)]"
+      aria-hidden="true"
+    >
+      {/* 3D thickness skirt */}
+      <ellipse cx="14" cy="12" rx="12" ry="6.5" fill={tier.rim} />
+      {/* Top chip face */}
+      <ellipse cx="14" cy="9" rx="12" ry="6.5" fill={tier.body} stroke={tier.edge} strokeWidth="2.2" strokeDasharray="4.5 3.2" />
+      <ellipse cx="14" cy="9" rx="7" ry="3.7" fill="none" stroke={tier.edge} strokeWidth="1" opacity="0.85" />
+    </svg>
+  );
+}
+
+export const ChipStack: React.FC<ChipStackProps> = ({
+  amount,
+  compact = false,
+  animateToss = true,
+  className = '',
+}) => {
+  if (amount <= 0) return null;
+
+  const tier = getChipTier(amount);
+  const stackCount =
+    amount >= 5000 ? 6 : amount >= 2000 ? 5 : amount >= 1000 ? 4 : amount >= 300 ? 3 : amount >= 100 ? 2 : 1;
+  const chipSize = compact ? 18 : 22;
+  const stackHeight = Math.round(chipSize * 0.72) + (stackCount - 1) * 3.5;
+
+  return (
+    <div
+      key={animateToss ? amount : undefined}
+      className={`inline-flex items-center gap-1.5 rounded-lg bg-black/75 px-2 py-0.5 border border-[#D4AF37]/30 shadow-[0_4px_10px_rgba(0,0,0,0.5)] ${
+        animateToss ? 'animate-chip-toss' : ''
+      } ${className}`}
+    >
+      <div className="relative shrink-0" style={{ width: chipSize, height: stackHeight }}>
+        {Array.from({ length: stackCount }).map((_, idx) => (
+          <div key={idx} className="absolute left-0" style={{ bottom: idx * 3.5 }}>
+            <ChipDisc tier={tier} size={chipSize} />
+          </div>
+        ))}
+      </div>
+      <span className="font-mono-num text-[11px] sm:text-xs font-bold text-[#FFF3CC]">
+        {amount.toLocaleString()}
+      </span>
+    </div>
+  );
+};
+
+export const PotChipPile: React.FC<{ totalPot: number; className?: string }> = ({ totalPot, className = '' }) => {
+  if (totalPot <= 0) return null;
+
+  const columns: { tier: ChipColorTier; height: number }[] = [
+    { tier: getChipTier(100), height: totalPot >= 500 ? 4 : 2 },
+    { tier: getChipTier(totalPot >= 2000 ? 5000 : 500), height: totalPot >= 1500 ? 5 : 3 },
+  ];
+  if (totalPot >= 1000) {
+    columns.push({ tier: getChipTier(1000), height: totalPot >= 4000 ? 6 : 3 });
+  }
+
+  return (
+    <div
+      key={totalPot}
+      className={`animate-pot-pulse inline-flex items-end -space-x-1.5 ${className}`}
+      aria-hidden="true"
+    >
+      {columns.map((col, cIdx) => {
+        const h = 14 + (col.height - 1) * 3;
+        return (
+          <div key={cIdx} className="relative" style={{ width: 20, height: h }}>
+            {Array.from({ length: col.height }).map((_, idx) => (
+              <div key={idx} className="absolute left-0" style={{ bottom: idx * 3 }}>
+                <ChipDisc tier={col.tier} size={20} />
+              </div>
+            ))}
+          </div>
+        );
+      })}
+    </div>
+  );
+};

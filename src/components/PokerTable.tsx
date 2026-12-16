@@ -1,0 +1,1060 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BookOpen,
+  Bot,
+  Eye,
+  MessageSquare,
+  Minus,
+  Pause,
+  Play,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Send,
+  Settings,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import type {
+  ActionKind,
+  Card,
+  PreActionKind,
+  SeatReaction,
+  TableSnapshot,
+} from '../poker/types';
+import { pokerSound } from '../utils/sound';
+import { ChipStack, PotChipPile } from './ChipStack';
+import { PlayerSeat } from './PlayerSeat';
+import { PlayingCard } from './PlayingCard';
+import { SideRankingsPanel } from './SideRankingsPanel';
+
+interface PokerTableProps {
+  snapshot: TableSnapshot;
+  reactions: Record<number, SeatReaction>;
+  fourColor: boolean;
+  muted: boolean;
+  onToggleMuted: () => void;
+  onOpenRankings: () => void;
+  onOpenSettings: () => void;
+  onAction: (action: ActionKind, amount?: number) => void;
+  onSitDown: (seatIndex: number) => void;
+  onAddBot: (seatIndex?: number) => void;
+  onRemoveBot: (seatIndex: number) => void;
+  onStartGame: () => void;
+  onNextHand: () => void;
+  onRebuy: () => void;
+  onRevealCards: () => void;
+  onSendChat: (text: string) => void;
+  onSendReaction: (text: string) => void;
+}
+
+const QUICK_REACTIONS = ['👏 나이스!', '🔥 올인!', '😎 블러프?', '😅 아쉽다', '👍 굿게임'];
+
+interface SeatPlacement {
+  posClass: string;
+  betOffsetClass: string;
+}
+
+const SIX_MAX_PLACEMENTS: SeatPlacement[] = [
+  { posClass: 'left-1/2 -translate-x-1/2 -bottom-5 sm:-bottom-5 short:bottom-0', betOffsetClass: '-top-12 short:-top-9 left-1/2 -translate-x-1/2' },
+  { posClass: 'left-0 sm:left-3 bottom-[31%] sm:bottom-[20%] short:left-1 short:bottom-[10%]', betOffsetClass: 'left-full ml-1.5 top-1/2 -translate-y-1/2' },
+  { posClass: 'left-0 sm:left-4 top-[19%] sm:top-[10%] short:left-1 short:top-[6%]', betOffsetClass: 'left-full ml-1.5 top-1/2 -translate-y-1/2' },
+  { posClass: 'left-1/2 -translate-x-1/2 -top-5 sm:-top-5 short:top-0', betOffsetClass: '-bottom-9 short:-bottom-7 left-1/2 -translate-x-1/2' },
+  { posClass: 'right-0 sm:right-4 top-[19%] sm:top-[10%] short:right-1 short:top-[6%]', betOffsetClass: 'right-full mr-1.5 top-1/2 -translate-y-1/2' },
+  { posClass: 'right-0 sm:right-3 bottom-[31%] sm:bottom-[20%] short:right-1 short:bottom-[10%]', betOffsetClass: 'right-full mr-1.5 top-1/2 -translate-y-1/2' },
+];
+
+const NINE_MAX_PLACEMENTS: SeatPlacement[] = [
+  { posClass: 'left-1/2 -translate-x-1/2 -bottom-5 sm:-bottom-5 short:bottom-0', betOffsetClass: '-top-12 short:-top-9 left-1/2 -translate-x-1/2' },
+  { posClass: 'left-0 sm:left-[12%] bottom-[14%] sm:bottom-[2%] short:left-[10%] short:bottom-0', betOffsetClass: '-top-10 left-1/2 -translate-x-1/2 sm:left-full sm:ml-1 sm:top-1/2 sm:-translate-y-1/2 sm:translate-x-0' },
+  { posClass: 'left-0 sm:left-2 top-[47%] -translate-y-1/2 sm:top-[52%] short:left-1 short:top-[52%]', betOffsetClass: 'left-full ml-1.5 top-1/2 -translate-y-1/2' },
+  { posClass: 'left-0 sm:left-[5%] top-[16%] sm:top-[12%] short:left-[2%] short:top-[8%]', betOffsetClass: '-bottom-7 left-1/2 -translate-x-1/2' },
+  { posClass: 'left-[29%] sm:left-[33%] -translate-x-1/2 -top-5 sm:-top-5 short:top-0', betOffsetClass: '-bottom-8 short:-bottom-6 left-1/2 -translate-x-1/2' },
+  { posClass: 'left-[71%] sm:left-[67%] -translate-x-1/2 -top-5 sm:-top-5 short:top-0', betOffsetClass: '-bottom-8 short:-bottom-6 left-1/2 -translate-x-1/2' },
+  { posClass: 'right-0 sm:right-[5%] top-[16%] sm:top-[12%] short:right-[2%] short:top-[8%]', betOffsetClass: '-bottom-7 left-1/2 -translate-x-1/2' },
+  { posClass: 'right-0 sm:right-2 top-[47%] -translate-y-1/2 sm:top-[52%] short:right-1 short:top-[52%]', betOffsetClass: 'right-full mr-1.5 top-1/2 -translate-y-1/2' },
+  { posClass: 'right-0 sm:right-[12%] bottom-[14%] sm:bottom-[2%] short:right-[10%] short:bottom-0', betOffsetClass: '-top-10 left-1/2 -translate-x-1/2 sm:right-full sm:mr-1 sm:top-1/2 sm:-translate-y-1/2 sm:left-auto sm:translate-x-0' },
+];
+
+function cardKey(c: Card): string {
+  return `${c.rank}-${c.suit}`;
+}
+
+export const PokerTable: React.FC<PokerTableProps> = ({
+  snapshot,
+  reactions,
+  fourColor,
+  muted,
+  onToggleMuted,
+  onOpenRankings,
+  onOpenSettings,
+  onAction,
+  onSitDown,
+  onAddBot,
+  onRemoveBot,
+  onStartGame,
+  onNextHand,
+  onRebuy,
+  onRevealCards,
+  onSendChat,
+  onSendReaction,
+}) => {
+  const [raiseAmount, setRaiseAmount] = useState(snapshot.settings.bigBlind * 2);
+  const [preAction, setPreAction] = useState<PreActionKind>('NONE');
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<'chat' | 'log'>('chat');
+  const [chatText, setChatText] = useState('');
+  const [nowMs, setNowMs] = useState(Date.now());
+
+  const prevSnapRef = useRef<TableSnapshot | null>(null);
+  const prevTurnActiveRef = useRef(false);
+  const lastHeroClickActionRef = useRef<{ hand: number; street: string; time: number } | null>(null);
+  const lastTickSecRef = useRef<number>(-1);
+  const lastTurnIndexRef = useRef<number | null>(null);
+
+  const isHost = snapshot.hostId === snapshot.youPlayerId;
+  const maxSeats = snapshot.settings.maxSeats;
+  const anchorSeatIndex = snapshot.youSeatIndex >= 0 ? snapshot.youSeatIndex : 0;
+  const heroSeat = snapshot.youSeatIndex >= 0 ? snapshot.seats[snapshot.youSeatIndex] : null;
+  const canSitAnywhere = snapshot.youSeatIndex === -1;
+
+  // Live clock tick for smooth turn countdown bars + final 5s urgency tick
+  useEffect(() => {
+    if (!snapshot.turnDeadline || snapshot.paused) {
+      lastTickSecRef.current = -1;
+      return;
+    }
+    const interval = setInterval(() => {
+      const now = Date.now();
+      setNowMs(now);
+      if (snapshot.validActions && snapshot.turnDeadline) {
+        const secLeft = Math.ceil((snapshot.turnDeadline - now) / 1000);
+        if (secLeft >= 1 && secLeft <= 5 && secLeft !== lastTickSecRef.current) {
+          lastTickSecRef.current = secLeft;
+          pokerSound.playTimerTick();
+        }
+      }
+    }, 120);
+    return () => clearInterval(interval);
+  }, [snapshot.turnDeadline, snapshot.paused, snapshot.validActions]);
+
+  const turnProgress = useMemo(() => {
+    if (!snapshot.turnDeadline || snapshot.settings.turnTimeoutSec <= 0) return 1;
+    const totalMs = snapshot.settings.turnTimeoutSec * 1000;
+    const remaining = Math.max(0, snapshot.turnDeadline - nowMs);
+    return Math.min(1, remaining / totalMs);
+  }, [snapshot.turnDeadline, snapshot.settings.turnTimeoutSec, nowMs]);
+
+  // Reset raise slider & preAction when validActions / street / hand updates
+  useEffect(() => {
+    if (snapshot.validActions) {
+      setRaiseAmount(snapshot.validActions.minRaiseTo);
+    }
+  }, [snapshot.validActions?.minRaiseTo, snapshot.validActions?.maxRaiseTo, snapshot.street, snapshot.handNumber]);
+
+  useEffect(() => {
+    setPreAction('NONE');
+  }, [snapshot.handNumber, snapshot.street]);
+
+  // Comprehensive sound FX engine reacting to ALL table updates (friends + AI + streets + wins)
+  useEffect(() => {
+    const prev = prevSnapRef.current;
+    prevSnapRef.current = snapshot;
+    const currentTurnIdx = snapshot.seats.findIndex((s) => Boolean(s?.isTurn));
+    if (!prev) {
+      lastTurnIndexRef.current = currentTurnIdx;
+      if (snapshot.handNumber >= 1 && snapshot.street !== 'WAITING') {
+        pokerSound.playCardDeal(0);
+        pokerSound.playCardDeal(1);
+        if (snapshot.validActions) {
+          pokerSound.playTurnAlert();
+        }
+      }
+      return;
+    }
+
+    const bb = snapshot.settings.bigBlind;
+
+    // 1. New hand dealt
+    if (snapshot.handNumber > prev.handNumber) {
+      pokerSound.playCardDeal(0);
+      pokerSound.playCardDeal(1);
+    }
+
+    // 2. Street transition -> chip sweep + community card deal snaps
+    if (snapshot.street !== prev.street && snapshot.handNumber === prev.handNumber) {
+      if (
+        snapshot.street === 'FLOP' ||
+        snapshot.street === 'TURN' ||
+        snapshot.street === 'RIVER'
+      ) {
+        if (prev.seats.some((s) => (s?.betThisRound ?? 0) > 0)) {
+          pokerSound.playChipSweep();
+        }
+      }
+    }
+
+    const newCards = snapshot.communityCards.length - prev.communityCards.length;
+    if (newCards > 0 && snapshot.handNumber === prev.handNumber) {
+      for (let i = 0; i < newCards; i++) {
+        pokerSound.playCardDeal(i);
+      }
+    }
+
+    // 3. Individual player actions (friends & AI bots)
+    if (snapshot.handNumber === prev.handNumber) {
+      snapshot.seats.forEach((seat, idx) => {
+        if (!seat || !seat.lastAction) return;
+        const prevSeat = prev.seats[idx];
+        const changed =
+          !prevSeat ||
+          prevSeat.lastAction !== seat.lastAction ||
+          prevSeat.lastActionAmount !== seat.lastActionAmount ||
+          prevSeat.betThisRound !== seat.betThisRound;
+
+        if (!changed) return;
+
+        // Avoid double-playing Hero's own just-clicked action sound
+        const isHero = seat.playerId === snapshot.youPlayerId;
+        const recentHeroClick =
+          isHero &&
+          lastHeroClickActionRef.current &&
+          lastHeroClickActionRef.current.hand === snapshot.handNumber &&
+          Date.now() - lastHeroClickActionRef.current.time < 900;
+
+        if (recentHeroClick) return;
+
+        if (seat.lastAction) {
+          pokerSound.playBettingAction(seat.lastAction, seat.lastActionAmount >= bb * 4, false);
+        }
+      });
+    }
+
+    // 4. Turn passed to an opponent seat
+    const inBetting = snapshot.street !== 'WAITING' && snapshot.street !== 'SHOWDOWN';
+    if (inBetting && currentTurnIdx !== lastTurnIndexRef.current) {
+      lastTurnIndexRef.current = currentTurnIdx;
+      if (!snapshot.validActions && currentTurnIdx >= 0) {
+        pokerSound.playTurnPass();
+      }
+    } else if (!inBetting) {
+      lastTurnIndexRef.current = currentTurnIdx;
+    }
+
+    // 5. Showdown win fanfare or pot sweep
+    if (snapshot.street === 'SHOWDOWN' && prev.street !== 'SHOWDOWN') {
+      const won = snapshot.winners.some((w) => w.winnerIds.includes(snapshot.youPlayerId));
+      if (won) pokerSound.playWinFanfare();
+      else if (snapshot.winners.length > 0) pokerSound.playChipSweep();
+    }
+  }, [snapshot]);
+
+  useEffect(() => {
+    const isTurnNow = Boolean(snapshot.validActions);
+    if (isTurnNow && !prevTurnActiveRef.current) {
+      pokerSound.playTurnAlert();
+    }
+    prevTurnActiveRef.current = isTurnNow;
+  }, [snapshot.validActions]);
+
+  const handleActionClick = useCallback(
+    (action: ActionKind, amount?: number) => {
+      pokerSound.unlock();
+      lastHeroClickActionRef.current = {
+        hand: snapshot.handNumber,
+        street: snapshot.street,
+        time: Date.now(),
+      };
+      const effectiveAction: ActionKind =
+        action === 'ALL_IN' || (amount && amount >= (snapshot.validActions?.maxRaiseTo ?? Infinity))
+          ? 'ALL_IN'
+          : action;
+      pokerSound.playBettingAction(
+        effectiveAction,
+        (amount ?? 0) >= snapshot.settings.bigBlind * 4,
+        true
+      );
+      onAction(action, amount);
+    },
+    [onAction, snapshot.handNumber, snapshot.street, snapshot.settings.bigBlind, snapshot.validActions?.maxRaiseTo]
+  );
+
+  // Execute pre-action automatically when it becomes Hero's turn
+  useEffect(() => {
+    const valid = snapshot.validActions;
+    if (!valid || preAction === 'NONE') return;
+
+    if (preAction === 'CHECK_FOLD') {
+      setPreAction('NONE');
+      handleActionClick(valid.canCheck ? 'CHECK' : 'FOLD');
+    } else if (preAction === 'AUTO_CHECK') {
+      setPreAction('NONE');
+      if (valid.canCheck) {
+        handleActionClick('CHECK');
+      }
+    }
+  }, [snapshot.validActions, preAction, handleActionClick]);
+
+  // Keyboard shortcuts for fast PC play (F = Fold, C = Check/Call, R = Raise/Bet)
+  useEffect(() => {
+    const handleKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      const valid = snapshot.validActions;
+      if (!valid) return;
+
+      const key = e.key.toLowerCase();
+      if (key === 'f' && valid.canFold) {
+        e.preventDefault();
+        handleActionClick('FOLD');
+      } else if (key === 'c') {
+        e.preventDefault();
+        if (valid.canCheck) handleActionClick('CHECK');
+        else if (valid.canCall) handleActionClick('CALL');
+      } else if (key === 'r' && valid.canRaise) {
+        e.preventDefault();
+        handleActionClick(valid.isBet ? 'BET' : 'RAISE', raiseAmount);
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [snapshot.validActions, raiseAmount, handleActionClick]);
+
+  const winningCardKeys = useMemo(() => {
+    const set = new Set<string>();
+    if (snapshot.street === 'SHOWDOWN' && !snapshot.wonByFold) {
+      for (const w of snapshot.winners) {
+        for (const c of w.bestFive) {
+          set.add(cardKey(c));
+        }
+      }
+    }
+    return set;
+  }, [snapshot.street, snapshot.wonByFold, snapshot.winners]);
+
+  const winAmountByPlayer = useMemo(() => {
+    const map: Record<string, number> = {};
+    if (snapshot.street === 'SHOWDOWN') {
+      for (const w of snapshot.winners) {
+        const share = Math.round(w.amount / Math.max(1, w.winnerIds.length));
+        for (const id of w.winnerIds) {
+          map[id] = (map[id] ?? 0) + share;
+        }
+      }
+    }
+    return map;
+  }, [snapshot.street, snapshot.winners]);
+
+  const handleSendChat = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!chatText.trim()) return;
+    onSendChat(chatText.trim());
+    setChatText('');
+  };
+
+  const placements = maxSeats === 9 ? NINE_MAX_PLACEMENTS : SIX_MAX_PLACEMENTS;
+  const playableCount = snapshot.seats.filter((s) => s && !s.sittingOut && s.chips > 0).length;
+  const hasEmptySeat = snapshot.seats.some((s) => s === null);
+  const valid = snapshot.validActions;
+  const bb = snapshot.settings.bigBlind;
+  const heroWonByFold =
+    snapshot.street === 'SHOWDOWN' &&
+    snapshot.wonByFold &&
+    snapshot.winners.some((w) => w.winnerIds.includes(snapshot.youPlayerId)) &&
+    Boolean(heroSeat) &&
+    !heroSeat?.revealedAtEnd;
+
+  const potSizeForSizing = Math.max(bb * 2, snapshot.totalPot);
+
+  const addChipToRaise = (delta: number) => {
+    if (!valid) return;
+    pokerSound.unlock();
+    pokerSound.playChipClick();
+    setRaiseAmount((prev) => {
+      const base = prev < valid.minRaiseTo ? valid.minRaiseTo : prev;
+      return Math.min(valid.maxRaiseTo, base + delta);
+    });
+  };
+
+  return (
+    <div className="relative flex h-[100dvh] w-full flex-col overflow-hidden bg-[#060E0B] text-[#F5F2EB]">
+      {/* Subtle room ambiance vignette */}
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(19,58,42,0.28)_0%,rgba(6,14,11,0.96)_78%)]" />
+
+      {/* Top Perimeter HUD Bar */}
+      <header className="relative z-30 flex items-center justify-between gap-2 sm:gap-3 border-b border-white/10 bg-[#08120E]/95 px-3 py-2 sm:px-5 short:py-1 short:px-2.5">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+          <div className="flex items-center gap-2 min-w-0">
+            <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-[#D4AF37]" aria-hidden="true">
+              <path
+                d="M12 3C9 7 5.5 9.5 5.5 13a3.5 3.5 0 0 0 5.3 3c-.1 1.3-.6 2.5-1.6 3.5h5.6c-1-1-1.5-2.2-1.6-3.5a3.5 3.5 0 0 0 5.3-3C18.5 9.5 15 7 12 3Z"
+                fill="currentColor"
+              />
+            </svg>
+            <span className="font-semibold text-xs sm:text-sm text-[#F5E0A3] truncate">
+              {snapshot.settings.roomName}
+            </span>
+          </div>
+
+          <div className="hidden md:flex items-center gap-2 text-xs text-[#9AA8A0] whitespace-nowrap tabular-nums shrink-0">
+            <span>블라인드 {snapshot.settings.smallBlind.toLocaleString()}/{snapshot.settings.bigBlind.toLocaleString()}</span>
+            <span aria-hidden="true">·</span>
+            <span>핸드 #{snapshot.handNumber}</span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {isHost && hasEmptySeat && (
+            <button
+              type="button"
+              onClick={() => onAddBot()}
+              aria-label="빈 좌석에 AI 추가"
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-[#0D241A] px-2 sm:px-2.5 py-1.5 short:py-1 short:px-2 text-xs font-semibold text-emerald-200 hover:bg-[#133325] transition-colors whitespace-nowrap"
+            >
+              <Bot className="h-3.5 w-3.5 text-emerald-400" />
+              <span className="hidden sm:inline">+ AI</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onOpenRankings}
+            aria-label="족보 가이드"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0E1B16] px-2.5 py-1.5 short:py-1 short:px-2 text-xs font-medium text-[#D4DDD8] hover:bg-white/10 transition-colors whitespace-nowrap"
+          >
+            <BookOpen className="h-3.5 w-3.5 text-[#D4AF37]" />
+            <span className="hidden sm:inline">족보</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleMuted}
+            aria-label={muted ? '효과음 켜기' : '효과음 끄기'}
+            className="rounded-lg border border-white/15 bg-[#0E1B16] p-1.5 short:p-1 text-[#D4DDD8] hover:bg-white/10 transition-colors"
+          >
+            {muted ? <VolumeX className="h-4 w-4 text-rose-400" /> : <Volume2 className="h-4 w-4 text-[#D4AF37]" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            aria-label="테이블 설정"
+            className="rounded-lg border border-white/15 bg-[#0E1B16] p-1.5 short:p-1 text-[#D4DDD8] hover:bg-white/10 transition-colors"
+          >
+            <Settings className="h-4 w-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Main Felt Arena + Persistent Side Hand Rankings */}
+      <div className="relative z-10 flex flex-1 min-h-0 overflow-hidden">
+        <main className="relative flex flex-1 items-center justify-center px-3 py-8 sm:px-8 lg:px-6 xl:px-10 sm:py-10 short:py-1 short:px-3 min-h-0 min-w-0">
+        <div className="relative w-full max-w-[980px] h-full max-h-[500px] sm:max-h-[520px] short:max-h-full">
+          {/* Outer Mahogany / Leather Rail */}
+          <div className="absolute inset-4 sm:inset-6 short:inset-y-2 short:inset-x-6 rounded-[180px] sm:rounded-[260px] bg-gradient-to-b from-[#3A2218] via-[#26160F] to-[#1A0E09] p-3 sm:p-4 short:p-2 shadow-[0_26px_64px_rgba(0,0,0,0.85),inset_0_2px_6px_rgba(255,220,170,0.16)] border border-[#5A3828]/60">
+            {/* Inner Brass Trim + Emerald Felt */}
+            <div className="relative h-full w-full overflow-hidden rounded-[160px] sm:rounded-[240px] border-2 border-[#D4AF37]/40 bg-[#0D4A30] shadow-[inset_0_0_45px_rgba(0,0,0,0.65)]">
+              <img
+                src="/src/assets/images/vegas_poker_felt_1796958819831.jpg"
+                alt="라스베가스 포커 테이블 펠트"
+                referrerPolicy="no-referrer"
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-90"
+              />
+              <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_40%,rgba(4,20,13,0.55)_100%)]" />
+
+              {/* Center Community Zone */}
+              <div className="relative flex h-full w-full flex-col items-center justify-center px-4">
+                {snapshot.street !== 'WAITING' && (
+                  <>
+                    {/* Total Pot with Stacked Chip Pile */}
+                    <div className="mb-2.5 short:mb-1 flex flex-col items-center gap-1">
+                      <div className="inline-flex items-center gap-2.5 rounded-lg border border-[#D4AF37]/45 bg-black/70 px-3.5 py-1 short:px-2.5 short:py-0.5 shadow-md">
+                        <PotChipPile totalPot={snapshot.totalPot} />
+                        <div className="flex items-baseline gap-1.5">
+                          <span className="text-[11px] short:text-[10px] font-semibold text-[#D4AF37] tracking-wider">TOTAL POT</span>
+                          <span className="font-mono-num text-sm sm:text-base short:text-xs font-bold text-[#FFF6DC]">
+                            {snapshot.totalPot.toLocaleString()}
+                          </span>
+                        </div>
+                      </div>
+                      {snapshot.pots.length > 1 && (
+                        <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] font-mono-num text-[#D5DFD9]">
+                          {snapshot.pots.map((p, idx) => (
+                            <span key={idx} className="bg-black/55 px-2 py-0.5 rounded border border-white/10">
+                              {idx === 0 ? '메인' : `사이드${idx}`} {p.amount.toLocaleString()}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 5 Community Card Slots */}
+                    <div className="flex items-center justify-center gap-1.5 sm:gap-2.5 short:gap-1" data-testid="community-cards">
+                      {Array.from({ length: 5 }).map((_, idx) => {
+                        const card = snapshot.communityCards[idx];
+                        if (!card) {
+                          return (
+                            <div
+                              key={idx}
+                              className="w-11 h-[62px] sm:w-[66px] sm:h-[92px] short:w-10 short:h-[56px] rounded-[7px] border border-white/15 bg-black/20"
+                              aria-hidden="true"
+                            />
+                          );
+                        }
+                        const isWinCard = winningCardKeys.size > 0 && winningCardKeys.has(cardKey(card));
+                        return (
+                          <div
+                            key={`${card.rank}-${card.suit}`}
+                            className="animate-card-flip"
+                            style={{ animationDelay: `${(idx < 3 ? idx : 0) * 85}ms` }}
+                          >
+                            <PlayingCard
+                              card={card}
+                              size="md"
+                              fourColor={fourColor}
+                              highlighted={isWinCard}
+                              dimmed={winningCardKeys.size > 0 && !isWinCard}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Showdown Winner Banner */}
+                    {snapshot.street === 'SHOWDOWN' && snapshot.winners.length > 0 && (
+                      <div className="relative z-30 mt-2 sm:mt-3 short:mt-1 flex flex-col items-center gap-1.5 short:gap-1">
+                        <div className="rounded-lg border border-[#10B981]/50 bg-[#071A12]/92 px-3 py-1 sm:px-4 sm:py-1.5 short:py-0.5 text-center shadow-lg">
+                          {snapshot.winners.map((w, idx) => {
+                            const names = w.winnerIds
+                              .map((id) => snapshot.seats.find((s) => s?.playerId === id)?.name ?? '')
+                              .join(', ');
+                            return (
+                              <div key={idx} className="text-[11px] sm:text-sm short:text-[11px] font-bold text-[#A7F3D0]">
+                                {names} · <span className="text-[#F5E0A3]">{w.handNameKo}</span> (+{w.amount.toLocaleString()})
+                              </div>
+                            );
+                          })}
+                        </div>
+                        <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+                          {heroWonByFold && (
+                            <button
+                              type="button"
+                              onClick={onRevealCards}
+                              className="inline-flex items-center gap-1 rounded-md border border-[#D4AF37]/40 bg-black/70 px-2.5 py-1 text-[11px] font-semibold text-[#F5E0A3] hover:bg-black/90"
+                            >
+                              <Eye className="h-3 w-3" />
+                              <span>내 패 공개하기</span>
+                            </button>
+                          )}
+                          {isHost && (
+                            <button
+                              type="button"
+                              onClick={onNextHand}
+                              className="inline-flex items-center gap-1 rounded-md bg-[#D4AF37] px-3 py-1 short:py-0.5 text-[11px] font-bold text-[#09120E] hover:bg-[#E2BE4C]"
+                            >
+                              <Play className="h-3 w-3" />
+                              <span>다음 핸드 바로 시작</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Paused notice */}
+                    {snapshot.paused && (
+                      <div className="relative z-30 mt-2 inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-black/85 px-3 py-1 text-xs font-bold text-amber-300">
+                        <Pause className="h-3.5 w-3.5" />
+                        <span>일시정지됨</span>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* WAITING Lobby Prompt (z-30 above all seats so mobile never clips or overlaps buttons) */}
+          {snapshot.street === 'WAITING' && (
+            <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center p-3">
+              <div className="pointer-events-auto flex flex-col items-center text-center max-w-[205px] sm:max-w-sm short:max-w-xs rounded-xl border border-[#D4AF37]/40 bg-[#071610]/94 px-3.5 py-3 sm:px-5 sm:py-4 short:px-4 short:py-2.5 shadow-2xl">
+                <div className="text-[11px] sm:text-xs font-medium text-[#D4AF37]">
+                  참여 인원 {snapshot.seats.filter(Boolean).length} / {maxSeats}명
+                </div>
+                <h2 className="mt-1 text-sm sm:text-lg short:text-sm font-bold text-white leading-snug">
+                  {playableCount < 2 ? '친구를 기다리는 중입니다' : '게임을 시작할 준비가 되었습니다'}
+                </h2>
+                <p className="mt-1 hidden sm:block short:hidden text-xs text-[#A3B1AA]">
+                  설정 메뉴에서 초대 코드를 공유하거나 AI를 추가하세요.
+                </p>
+
+                <div className="mt-2.5 sm:mt-3.5 short:mt-2 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+                  {isHost && hasEmptySeat && (
+                    <button
+                      type="button"
+                      onClick={() => onAddBot()}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-[#12261E] px-2.5 py-1.5 sm:px-3 sm:py-2 text-xs font-semibold text-[#E2E6E3] hover:bg-[#1A352A]"
+                    >
+                      <Bot className="h-3.5 w-3.5 text-[#D4AF37]" />
+                      <span>AI 봇 추가</span>
+                    </button>
+                  )}
+                  {isHost && playableCount >= 2 && (
+                    <button
+                      type="button"
+                      onClick={onStartGame}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#D4AF37] px-3.5 py-1.5 sm:px-4 sm:py-2 text-xs font-bold text-[#09120E] hover:bg-[#E2BE4C]"
+                    >
+                      <Play className="h-3.5 w-3.5" />
+                      <span>게임 시작</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Oval Positioned Seats (Hero always rotated to visual slot 0 = bottom-center) */}
+          {Array.from({ length: maxSeats }).map((_, visualIdx) => {
+            const actualIdx = (anchorSeatIndex + visualIdx) % maxSeats;
+            const seat = snapshot.seats[actualIdx] ?? null;
+            const placement = placements[visualIdx];
+            const isHero = seat?.playerId === snapshot.youPlayerId;
+            const portraitScaleClass =
+              visualIdx === 0
+                ? ''
+                : maxSeats === 9
+                  ? visualIdx === 1
+                    ? 'origin-bottom-left scale-[0.72] sm:scale-100'
+                    : visualIdx === 2
+                      ? 'origin-left scale-[0.72] sm:scale-100'
+                      : visualIdx === 3
+                        ? 'origin-top-left scale-[0.72] sm:scale-100'
+                        : visualIdx === 4 || visualIdx === 5
+                          ? 'origin-top scale-[0.72] sm:scale-100'
+                          : visualIdx === 6
+                            ? 'origin-top-right scale-[0.72] sm:scale-100'
+                            : visualIdx === 7
+                              ? 'origin-right scale-[0.72] sm:scale-100'
+                              : 'origin-bottom-right scale-[0.72] sm:scale-100'
+                  : visualIdx === 1
+                    ? 'origin-bottom-left scale-[0.82] sm:scale-100'
+                    : visualIdx === 2
+                      ? 'origin-top-left scale-[0.82] sm:scale-100'
+                      : visualIdx === 3
+                        ? 'origin-top scale-[0.82] sm:scale-100'
+                        : visualIdx === 4
+                          ? 'origin-top-right scale-[0.82] sm:scale-100'
+                          : 'origin-bottom-right scale-[0.82] sm:scale-100';
+            const shortScaleClass =
+              visualIdx === 0
+                ? 'short:origin-bottom short:scale-[0.82]'
+                : maxSeats === 9
+                  ? 'short:scale-[0.72]'
+                  : visualIdx === 3
+                    ? 'short:origin-top short:scale-[0.78]'
+                    : visualIdx <= 2
+                      ? 'short:origin-left short:scale-[0.78]'
+                      : 'short:origin-right short:scale-[0.78]';
+
+            return (
+              <div
+                key={actualIdx}
+                className={`absolute z-20 ${placement.posClass} ${portraitScaleClass} ${shortScaleClass}`}
+              >
+                <PlayerSeat
+                  seatIndex={actualIdx}
+                  seat={seat}
+                  isHero={isHero}
+                  isHost={isHost}
+                  canSitHere={canSitAnywhere}
+                  fourColor={fourColor}
+                  turnProgress={turnProgress}
+                  winAmount={seat ? (winAmountByPlayer[seat.playerId] ?? 0) : 0}
+                  winningCardKeys={winningCardKeys}
+                  reaction={reactions[actualIdx]}
+                  betOffsetClass={placement.betOffsetClass}
+                  onSitDown={onSitDown}
+                  onAddBot={onAddBot}
+                  onRemoveBot={onRemoveBot}
+                />
+              </div>
+            );
+          })}
+        </div>
+      </main>
+        <SideRankingsPanel
+          gameType="holdem"
+          currentHandHint={snapshot.yourHandHint}
+          variant="emerald"
+        />
+      </div>
+
+      {/* Bottom Perimeter Action Dock */}
+      <footer className="relative z-30 border-t border-white/10 bg-[#08120E]/96 px-3 py-2.5 sm:px-6 sm:py-3 short:py-1 short:px-3">
+        <div className="mx-auto flex max-w-6xl flex-col gap-2 sm:flex-row sm:items-end sm:justify-between short:flex-row short:items-center short:justify-between short:gap-2">
+          {/* Left + Center: Chat/Log toggle, Reactions, Rebuy & Hand Hint */}
+          <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3 short:flex-row short:items-center short:gap-2 min-w-0 flex-1">
+            <div className="flex items-center justify-between sm:justify-start gap-2 min-w-0 flex-1">
+              <button
+                type="button"
+                onClick={() => setDrawerOpen((v) => !v)}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 sm:px-3 py-2 short:px-2 short:py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                  drawerOpen
+                    ? 'border-[#D4AF37] bg-[#162C22] text-[#F5E0A3]'
+                    : 'border-white/15 bg-[#0E1B16] text-[#D4DDD8] hover:bg-white/10'
+                }`}
+              >
+                <MessageSquare className="h-3.5 w-3.5" />
+                <span className="short:hidden">채팅 · 기록</span>
+                <span className="hidden short:inline">채팅</span>
+              </button>
+
+              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0 flex-1 sm:flex-initial short:hidden">
+                {QUICK_REACTIONS.slice(0, 3).map((emojiText, idx) => (
+                  <button
+                    key={emojiText}
+                    type="button"
+                    onClick={() => onSendReaction(emojiText)}
+                    className={`${idx === 2 ? 'hidden sm:inline-flex' : 'inline-flex'} rounded-lg border border-white/10 bg-[#0D1A14] px-2 py-1.5 text-[11px] text-[#D4DDD8] hover:border-[#D4AF37]/40 hover:text-white whitespace-nowrap transition-colors shrink-0`}
+                  >
+                    {emojiText}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => onSendReaction(QUICK_REACTIONS[3])}
+                  className="hidden sm:inline-flex rounded-lg border border-white/10 bg-[#0D1A14] px-2 py-1.5 text-[11px] text-[#D4DDD8] hover:border-[#D4AF37]/40 hover:text-white whitespace-nowrap transition-colors shrink-0"
+                >
+                  {QUICK_REACTIONS[3]}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-center sm:justify-start gap-2 min-w-0">
+              {heroSeat && heroSeat.chips <= 0 && (snapshot.street === 'WAITING' || snapshot.street === 'SHOWDOWN' || heroSeat.folded) && (
+                <button
+                  type="button"
+                  onClick={onRebuy}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#10B981] px-4 py-2 short:px-2.5 short:py-1 text-xs font-bold text-[#052014] hover:bg-[#34D399] shadow-md whitespace-nowrap active:scale-95 transition-transform"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span>리바인 (+{snapshot.settings.startingChips.toLocaleString()})</span>
+                </button>
+              )}
+
+              {snapshot.yourHandHint && (
+                <div className="text-xs sm:text-sm short:text-xs font-semibold text-[#F5E0A3] truncate min-w-0">
+                  <span className="short:hidden">현재 족보: </span>
+                  <span className="text-white">{snapshot.yourHandHint}</span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Right: Commercial Action Controls with Tactile Casino Chips or Pre-Action Toggles */}
+          <div className="flex flex-col items-stretch sm:items-end gap-2 short:flex-col short:items-end short:gap-1 shrink-0 min-w-0">
+            {valid ? (
+              <>
+                {valid.canRaise && (
+                  <div className="flex flex-col items-stretch sm:items-end gap-1.5 short:gap-0.5 shrink-0">
+                    {/* Tactile Clickable Casino Chips (+1BB, +3BB, +5BB, +10BB) + Reset */}
+                    <div className="flex items-center justify-between sm:justify-end gap-1.5 short:hidden">
+                      <span className="text-[11px] text-[#9AA8A0] hidden sm:inline mr-1">칩 추가:</span>
+                      {[
+                        { label: `+${bb}`, delta: bb, bg: 'bg-[#0284C7] border-[#BAE6FD]' },
+                        { label: `+${bb * 3}`, delta: bb * 3, bg: 'bg-[#C81E2B] border-[#FECACA]' },
+                        { label: `+${bb * 5}`, delta: bb * 5, bg: 'bg-[#6D28D9] border-[#DDD6FE]' },
+                        { label: `+${bb * 10}`, delta: bb * 10, bg: 'bg-[#1F2937] border-[#E5E7EB]' },
+                      ].map((chip) => (
+                        <button
+                          key={chip.label}
+                          type="button"
+                          onClick={() => addChipToRaise(chip.delta)}
+                          className={`inline-flex items-center justify-center rounded-full border-2 border-dashed px-2.5 py-1 font-mono-num text-[11px] font-bold text-white shadow-md transition-transform active:scale-90 hover:brightness-110 whitespace-nowrap ${chip.bg}`}
+                          title={`${chip.delta.toLocaleString()} 칩 추가`}
+                        >
+                          {chip.label}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          pokerSound.playChipClick();
+                          setRaiseAmount(valid.minRaiseTo);
+                        }}
+                        aria-label="베팅 금액 초기화"
+                        title="최소 금액으로 초기화"
+                        className="rounded-lg border border-white/15 bg-[#0D1A14] p-1.5 text-[#9AA8A0] hover:text-white active:scale-90 transition-transform"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    {/* Sizing Presets + Slider */}
+                    <div className="flex flex-wrap short:flex-nowrap items-center justify-between sm:justify-end gap-1.5 short:gap-1 shrink-0">
+                      <div className="flex items-center gap-1">
+                        {[
+                          { label: '최소', shortLabel: '최소', val: valid.minRaiseTo },
+                          {
+                            label: '1/2 팟',
+                            shortLabel: '1/2',
+                            val: Math.min(
+                              valid.maxRaiseTo,
+                              Math.max(valid.minRaiseTo, Math.round((snapshot.currentBet + potSizeForSizing * 0.5) / 10) * 10)
+                            ),
+                          },
+                          {
+                            label: '3/4 팟',
+                            shortLabel: '3/4',
+                            val: Math.min(
+                              valid.maxRaiseTo,
+                              Math.max(valid.minRaiseTo, Math.round((snapshot.currentBet + potSizeForSizing * 0.75) / 10) * 10)
+                            ),
+                          },
+                          {
+                            label: '팟',
+                            shortLabel: '팟',
+                            val: Math.min(
+                              valid.maxRaiseTo,
+                              Math.max(valid.minRaiseTo, Math.round((snapshot.currentBet + potSizeForSizing) / 10) * 10)
+                            ),
+                          },
+                          { label: '올인', shortLabel: '올인', val: valid.maxRaiseTo },
+                        ].map((preset) => (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            onClick={() => {
+                              pokerSound.playChipClick();
+                              setRaiseAmount(preset.val);
+                            }}
+                            className={`rounded px-2 py-1 short:px-2 short:py-0.5 text-[11px] font-semibold border transition-all active:scale-95 whitespace-nowrap ${
+                              raiseAmount === preset.val
+                                ? 'border-[#D4AF37] bg-[#D4AF37]/25 text-[#F5E0A3]'
+                                : 'border-white/15 bg-[#0D1A14] text-[#C4CEC8] hover:text-white'
+                            }`}
+                          >
+                            <span className="short:hidden">{preset.label}</span>
+                            <span className="hidden short:inline">{preset.shortLabel}</span>
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="flex items-center gap-1.5 short:hidden">
+                        <button
+                          type="button"
+                          aria-label="베팅 금액 감소"
+                          onClick={() => {
+                            pokerSound.playChipClick();
+                            setRaiseAmount((v) => Math.max(valid.minRaiseTo, v - bb));
+                          }}
+                          className="rounded border border-white/15 bg-[#0D1A14] p-1 text-[#C4CEC8] hover:text-white active:scale-90 transition-transform"
+                        >
+                          <Minus className="h-3.5 w-3.5" />
+                        </button>
+                        <input
+                          type="range"
+                          aria-label="베팅 금액 슬라이더"
+                          min={valid.minRaiseTo}
+                          max={valid.maxRaiseTo}
+                          step={Math.max(10, Math.floor(bb / 2))}
+                          value={raiseAmount}
+                          onChange={(e) => setRaiseAmount(Number(e.target.value))}
+                          className="poker-slider w-24 sm:w-32"
+                        />
+                        <button
+                          type="button"
+                          aria-label="베팅 금액 증가"
+                          onClick={() => {
+                            pokerSound.playChipClick();
+                            setRaiseAmount((v) => Math.min(valid.maxRaiseTo, v + bb));
+                          }}
+                          className="rounded border border-white/15 bg-[#0D1A14] p-1 text-[#C4CEC8] hover:text-white active:scale-90 transition-transform"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Fold / Check-Call / Bet-Raise Buttons */}
+                <div className="grid grid-cols-3 gap-2 sm:flex sm:items-center short:flex short:items-center short:gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleActionClick('FOLD')}
+                    className="rounded-lg border border-rose-500/40 bg-[#2A1215] px-4 py-2.5 short:px-2.5 short:py-1 text-xs sm:text-sm short:text-xs font-bold text-rose-200 hover:bg-[#3B181C] active:scale-95 transition-all whitespace-nowrap"
+                  >
+                    폴드 <span className="hidden sm:inline short:hidden text-[10px] opacity-65">[F]</span>
+                  </button>
+
+                  {valid.canCheck ? (
+                    <button
+                      type="button"
+                      onClick={() => handleActionClick('CHECK')}
+                      className="rounded-lg border border-emerald-500/40 bg-[#0E3323] px-4 py-2.5 short:px-2.5 short:py-1 text-xs sm:text-sm short:text-xs font-bold text-emerald-100 hover:bg-[#144731] active:scale-95 transition-all whitespace-nowrap"
+                    >
+                      체크 <span className="hidden sm:inline short:hidden text-[10px] opacity-65">[C]</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleActionClick('CALL')}
+                      className="rounded-lg border border-emerald-500/40 bg-[#0E3323] px-4 py-2.5 short:px-2.5 short:py-1 text-xs sm:text-sm short:text-xs font-bold text-emerald-100 hover:bg-[#144731] active:scale-95 transition-all whitespace-nowrap font-mono-num"
+                    >
+                      콜 {valid.callAmount.toLocaleString()}
+                    </button>
+                  )}
+
+                  {valid.canRaise ? (
+                    <button
+                      type="button"
+                      onClick={() => handleActionClick(valid.isBet ? 'BET' : 'RAISE', raiseAmount)}
+                      className={`rounded-lg px-4 py-2.5 short:px-2.5 short:py-1 text-xs sm:text-sm short:text-xs font-bold shadow-[0_4px_14px_rgba(212,175,55,0.3)] active:scale-95 transition-all whitespace-nowrap font-mono-num ${
+                        raiseAmount >= valid.maxRaiseTo
+                          ? 'bg-rose-600 text-white hover:bg-rose-500 shadow-[0_4px_16px_rgba(244,63,94,0.4)]'
+                          : 'bg-[#D4AF37] text-[#09120E] hover:bg-[#E2BE4C]'
+                      }`}
+                    >
+                      {raiseAmount >= valid.maxRaiseTo
+                        ? `올인 ${raiseAmount.toLocaleString()}`
+                        : valid.isBet
+                          ? `벳 ${raiseAmount.toLocaleString()}`
+                          : `레이즈 ${raiseAmount.toLocaleString()}`}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled
+                      className="rounded-lg border border-white/10 bg-white/5 px-4 py-2.5 short:px-2.5 short:py-1 text-xs sm:text-sm short:text-xs font-semibold text-white/30 cursor-not-allowed whitespace-nowrap"
+                    >
+                      레이즈 불가
+                    </button>
+                  )}
+                </div>
+              </>
+            ) : heroSeat && !heroSeat.folded && !heroSeat.allIn && snapshot.street !== 'WAITING' && snapshot.street !== 'SHOWDOWN' ? (
+              <div className="flex items-center justify-end gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setPreAction((p) => (p === 'CHECK_FOLD' ? 'NONE' : 'CHECK_FOLD'))}
+                  className={`rounded-lg border px-3 py-2 short:px-2.5 short:py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    preAction === 'CHECK_FOLD'
+                      ? 'border-[#D4AF37] bg-[#D4AF37]/25 text-[#F5E0A3]'
+                      : 'border-white/15 bg-[#0E1B16] text-[#B8C4BD] hover:text-white'
+                  }`}
+                >
+                  자동 체크/폴드
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreAction((p) => (p === 'AUTO_CHECK' ? 'NONE' : 'AUTO_CHECK'))}
+                  className={`rounded-lg border px-3 py-2 short:px-2.5 short:py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    preAction === 'AUTO_CHECK'
+                      ? 'border-emerald-400 bg-emerald-950/60 text-emerald-200'
+                      : 'border-white/15 bg-[#0E1B16] text-[#B8C4BD] hover:text-white'
+                  }`}
+                >
+                  자동 체크
+                </button>
+              </div>
+            ) : (
+              <div className="text-xs text-[#7D8C84] py-2 short:py-0 whitespace-nowrap">
+                {snapshot.street === 'WAITING'
+                  ? '호스트가 게임을 시작하면 카드가 분배됩니다'
+                  : snapshot.street === 'SHOWDOWN'
+                    ? '잠시 후 다음 핸드가 시작됩니다'
+                    : '다른 플레이어의 행동을 기다리는 중입니다'}
+              </div>
+            )}
+          </div>
+        </div>
+      </footer>
+
+      {/* Collapsible Chat & Hand Log Drawer */}
+      {drawerOpen && (
+        <aside className="absolute bottom-20 short:bottom-14 left-3 z-40 flex h-72 short:h-56 w-80 max-w-[calc(100vw-24px)] flex-col rounded-xl border border-[#D4AF37]/30 bg-[#0A1510]/96 shadow-2xl">
+          <div className="flex items-center justify-between border-b border-white/10 px-3 py-2">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setDrawerTab('chat')}
+                className={`rounded-md px-2.5 py-1 text-xs font-semibold ${
+                  drawerTab === 'chat' ? 'bg-[#D4AF37]/20 text-[#F5E0A3]' : 'text-[#8D9C94] hover:text-white'
+                }`}
+              >
+                테이블 채팅
+              </button>
+              <button
+                type="button"
+                onClick={() => setDrawerTab('log')}
+                className={`rounded-md px-2.5 py-1 text-xs font-semibold ${
+                  drawerTab === 'log' ? 'bg-[#D4AF37]/20 text-[#F5E0A3]' : 'text-[#8D9C94] hover:text-white'
+                }`}
+              >
+                핸드 기록
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(false)}
+              className="text-xs text-[#8D9C94] hover:text-white px-1.5"
+            >
+              닫기
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto px-3 py-2 space-y-1.5 text-xs">
+            {drawerTab === 'chat' ? (
+              snapshot.chatMessages.length === 0 ? (
+                <div className="text-[#6B7A72] py-6 text-center">친구들과 대화를 나눠보세요.</div>
+              ) : (
+                snapshot.chatMessages.map((msg) => (
+                  <div key={msg.id} className={msg.isSystem ? 'text-[#D4AF37]/90' : 'text-[#E8EDE9]'}>
+                    {!msg.isSystem && <strong className="text-[#93C5FD] mr-1.5">{msg.playerName}:</strong>}
+                    <span>{msg.text}</span>
+                  </div>
+                ))
+              )
+            ) : (
+              snapshot.handLogs.map((log) => (
+                <div
+                  key={log.id}
+                  className={
+                    log.kind === 'win'
+                      ? 'text-emerald-300 font-semibold'
+                      : log.kind === 'street'
+                        ? 'text-[#F5E0A3] font-semibold pt-1'
+                        : 'text-[#C4CEC8]'
+                  }
+                >
+                  {log.text}
+                </div>
+              ))
+            )}
+          </div>
+
+          {drawerTab === 'chat' && (
+            <form onSubmit={handleSendChat} className="flex items-center gap-1.5 border-t border-white/10 p-2">
+              <input
+                type="text"
+                maxLength={120}
+                value={chatText}
+                onChange={(e) => setChatText(e.target.value)}
+                placeholder="메시지 입력..."
+                className="flex-1 rounded-md border border-white/15 bg-[#07100C] px-2.5 py-1.5 text-xs text-white placeholder-[#6B7A72] focus:border-[#D4AF37] focus:outline-none"
+              />
+              <button
+                type="submit"
+                aria-label="전송"
+                className="rounded-md bg-[#D4AF37] p-1.5 text-[#09120E] hover:bg-[#E2BE4C]"
+              >
+                <Send className="h-3.5 w-3.5" />
+              </button>
+            </form>
+          )}
+        </aside>
+      )}
+    </div>
+  );
+};

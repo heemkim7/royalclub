@@ -1,0 +1,228 @@
+@import "tailwindcss";
+@custom-variant short (@media (max-height: 540px));
+
+@layer base {
+  :root {
+    --font-sans: "Plus Jakarta Sans", "Noto Sans KR", -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-display: "Cinzel", "Noto Sans KR", serif;
+    --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  }
+
+  html, body {
+    font-family: var(--font-sans);
+    background-color: #07110d;
+    color: #F5F2EB;
+    overflow-x: hidden;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes cardDealIn {
+  from {
+    opacity: 0;
+    transform: translateY(-20px) scale(0.82);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes cardFlipIn {
+  0% {
+    opacity: 0;
+    transform: perspective(600px) rotateY(82deg) scale(0.9);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(600px) rotateY(0deg) scale(1);
+  }
+}
+
+@keyframes chipTossIn {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.65);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes potPulse {
+  0% {
+    transform: scale(0.96);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes winGainFloat {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.85);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(-8px) scale(1);
+  }
+}
+
+@keyframes floatBubble {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.9);
+  }
+  15% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  85% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.96);
+  }
+}
+
+.animate-card-deal {
+  animation: cardDealIn 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-card-flip {
+  animation: cardFlipIn 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-chip-toss {
+  animation: chipTossIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-pot-pulse {
+  animation: potPulse 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-win-gain {
+  animation: winGainFloat 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-reaction-bubble {
+  animation: floatBubble 2.8s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Custom gold range slider for bet sizing */
+input[type="range"].poker-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  outline: none;
+}
+
+input[type="range"].poker-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #D4AF37;
+  border: 2px solid #FFF8E7;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+  transition: transform 120ms ease;
+}
+
+input[type="range"].poker-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.14);
+}
+
+input[type="range"].poker-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #D4AF37;
+  border: 2px solid #FFF8E7;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+}
+
+@keyframes hwatuSlamIn {
+  0% {
+    opacity: 0;
+    transform: translateY(-28px) scale(1.22) rotate(-5deg);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(2px) scale(0.96) rotate(1deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes calloutPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.72);
+  }
+  20% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  35% {
+    transform: scale(1);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-hwatu-slam {
+  animation: hwatuSlamIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-callout-pop {
+  animation: calloutPop 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-card-deal,
+  .animate-card-flip,
+  .animate-chip-toss,
+  .animate-pot-pulse,
+  .animate-win-gain,
+  .animate-reaction-bubble,
+  .animate-hwatu-slam,
+  .animate-callout-pop {
+    animation: none !important;
+  }
+}

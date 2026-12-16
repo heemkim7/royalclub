@@ -1,0 +1,330 @@
+import React, { useMemo, useState } from 'react';
+import { DoorOpen, Play, Plus, Users } from 'lucide-react';
+import { GAME_CATALOG } from '../games/registry';
+import type { GameCategory, GameType } from '../games/registry';
+
+interface GameSelectScreenProps {
+  nickname: string;
+  onNicknameChange: (value: string) => void;
+  onQuickStartGame: (gameType: GameType) => void;
+  onCreateGameRoom: (gameType: GameType) => void;
+  onOpenJoin: () => void;
+  connected: boolean;
+  pendingRoomCode: string | null;
+}
+
+function GameCardEmblem({ gameType }: { gameType: GameType }) {
+  if (gameType === 'holdem') {
+    return (
+      <svg viewBox="0 0 64 46" className="h-11 w-14 shrink-0" aria-hidden="true">
+        <rect x="4" y="5" width="24" height="34" rx="4" fill="#FFFDF8" stroke="#D4AF37" strokeWidth="1.5" transform="rotate(-8 16 22)" />
+        <rect x="28" y="5" width="24" height="34" rx="4" fill="#FFFDF8" stroke="#D4AF37" strokeWidth="1.5" transform="rotate(8 40 22)" />
+        <path d="M16 16C13 20 10 22 10 25a3 3 0 0 0 4.8 2.4l-.6 2.6h3.6l-.6-2.6A3 3 0 0 0 22 25c0-3-3-5-6-9Z" fill="#181B20" transform="rotate(-8 16 22)" />
+        <path d="M40 29l-1-1C34.5 24 32 21.6 32 18.7a3.8 3.8 0 0 1 6.7-2.4A3.8 3.8 0 0 1 48 18.7c0 2.9-2.5 5.3-7 9.3l-1 1Z" fill="#C81E2B" transform="rotate(8 40 22)" />
+      </svg>
+    );
+  }
+  if (gameType === 'seven_poker') {
+    return (
+      <svg viewBox="0 0 64 46" className="h-11 w-14 shrink-0" aria-hidden="true">
+        <rect x="4" y="6" width="22" height="32" rx="4" fill="#0F2A44" stroke="#38BDF8" strokeWidth="1.4" transform="rotate(-10 15 22)" />
+        <rect x="20" y="6" width="22" height="32" rx="4" fill="#FFFDF8" stroke="#38BDF8" strokeWidth="1.4" />
+        <rect x="36" y="6" width="22" height="32" rx="4" fill="#FFFDF8" stroke="#D4AF37" strokeWidth="1.4" transform="rotate(10 47 22)" />
+        <text x="31" y="25" textAnchor="middle" fontSize="14" fontWeight="bold" fill="#0284C7">7</text>
+        <path d="M47 16L52 22L47 28L42 22Z" fill="#C81E2B" transform="rotate(10 47 22)" />
+      </svg>
+    );
+  }
+  if (gameType === 'seotda_2') {
+    return (
+      <svg viewBox="0 0 64 46" className="h-11 w-14 shrink-0" aria-hidden="true">
+        <rect x="8" y="4" width="22" height="36" rx="3" fill="#FFF7ED" stroke="#DC2626" strokeWidth="2" transform="rotate(-7 19 22)" />
+        <circle cx="21" cy="14" r="5" fill="#DC2626" transform="rotate(-7 19 22)" />
+        <text x="19" y="34" textAnchor="middle" fontSize="9" fontWeight="900" fill="#7F1D1D" transform="rotate(-7 19 22)">3광</text>
+        <rect x="30" y="4" width="22" height="36" rx="3" fill="#1E293B" stroke="#F43F5E" strokeWidth="2" transform="rotate(7 41 22)" />
+        <circle cx="42" cy="16" r="6" fill="#FEF08A" transform="rotate(7 41 22)" />
+        <text x="41" y="34" textAnchor="middle" fontSize="9" fontWeight="900" fill="#FEF08A" transform="rotate(7 41 22)">8광</text>
+      </svg>
+    );
+  }
+  if (gameType === 'seotda_3') {
+    return (
+      <svg viewBox="0 0 64 46" className="h-11 w-14 shrink-0" aria-hidden="true">
+        <rect x="4" y="6" width="20" height="33" rx="3" fill="#FFFDF7" stroke="#FB923C" strokeWidth="1.8" transform="rotate(-12 14 22)" />
+        <rect x="22" y="5" width="20" height="33" rx="3" fill="#FFFDF7" stroke="#DC2626" strokeWidth="1.8" />
+        <rect x="40" y="6" width="20" height="33" rx="3" fill="#FFFDF7" stroke="#F59E0B" strokeWidth="1.8" transform="rotate(12 50 22)" />
+        <circle cx="32" cy="16" r="6" fill="#DC2626" />
+        <text x="32" y="32" textAnchor="middle" fontSize="8.5" fontWeight="900" fill="#9A3412">3장택2</text>
+      </svg>
+    );
+  }
+  if (gameType === 'gostop') {
+    return (
+      <svg viewBox="0 0 64 46" className="h-11 w-14 shrink-0" aria-hidden="true">
+        <rect x="6" y="5" width="22" height="35" rx="3" fill="#FFF1F2" stroke="#10B981" strokeWidth="1.8" transform="rotate(-8 17 22)" />
+        <circle cx="17" cy="16" r="5" fill="#EC4899" transform="rotate(-8 17 22)" />
+        <rect x="30" y="5" width="22" height="35" rx="3" fill="#FEFCE8" stroke="#D4AF37" strokeWidth="1.8" transform="rotate(8 41 22)" />
+        <ellipse cx="41" cy="21" rx="7" ry="4.5" fill="#FACC15" transform="rotate(8 41 22)" />
+        <text x="41" y="34" textAnchor="middle" fontSize="8" fontWeight="900" fill="#065F46" transform="rotate(8 41 22)">고도리</text>
+      </svg>
+    );
+  }
+  if (gameType === 'liars_dice') {
+    return (
+      <svg viewBox="0 0 64 46" className="h-11 w-14 shrink-0" aria-hidden="true">
+        <rect x="7" y="10" width="24" height="24" rx="5" fill="#FFFDF7" stroke="#D4AF37" strokeWidth="1.6" transform="rotate(-10 19 22)" />
+        <path d="M19 15L21 19.5L26 20L22.3 23.2L23.3 28L19 25.5L14.7 28L15.7 23.2L12 20L17 19.5Z" fill="#C81E2B" transform="rotate(-10 19 22)" />
+        <rect x="31" y="9" width="24" height="24" rx="5" fill="#FFFDF7" stroke="#10B981" strokeWidth="1.6" transform="rotate(10 43 21)" />
+        <circle cx="38" cy="16" r="2.2" fill="#181B20" transform="rotate(10 43 21)" />
+        <circle cx="48" cy="16" r="2.2" fill="#181B20" transform="rotate(10 43 21)" />
+        <circle cx="43" cy="21" r="2.2" fill="#181B20" transform="rotate(10 43 21)" />
+        <circle cx="38" cy="26" r="2.2" fill="#181B20" transform="rotate(10 43 21)" />
+        <circle cx="48" cy="26" r="2.2" fill="#181B20" transform="rotate(10 43 21)" />
+      </svg>
+    );
+  }
+  if (gameType === 'yacht_dice') {
+    return (
+      <svg viewBox="0 0 64 46" className="h-11 w-14 shrink-0" aria-hidden="true">
+        <rect x="6" y="12" width="16" height="16" rx="3.5" fill="#FFFDF7" stroke="#38BDF8" strokeWidth="1.4" transform="rotate(-8 14 20)" />
+        <circle cx="14" cy="20" r="2.5" fill="#C81E2B" transform="rotate(-8 14 20)" />
+        <rect x="24" y="8" width="18" height="18" rx="4" fill="#FFFDF7" stroke="#D4AF37" strokeWidth="1.6" />
+        <circle cx="29" cy="13" r="1.8" fill="#181B20" />
+        <circle cx="37" cy="13" r="1.8" fill="#181B20" />
+        <circle cx="29" cy="21" r="1.8" fill="#181B20" />
+        <circle cx="37" cy="21" r="1.8" fill="#181B20" />
+        <rect x="42" y="14" width="16" height="16" rx="3.5" fill="#FFFDF7" stroke="#38BDF8" strokeWidth="1.4" transform="rotate(10 50 22)" />
+        <text x="32" y="40" textAnchor="middle" fontSize="9.5" fontWeight="900" fill="#38BDF8">YACHT 50</text>
+      </svg>
+    );
+  }
+  if (gameType === 'lexio') {
+    return (
+      <svg viewBox="0 0 64 46" className="h-11 w-14 shrink-0" aria-hidden="true">
+        <rect x="4" y="6" width="18" height="33" rx="3.5" fill="#0C1C2B" stroke="#38BDF8" strokeWidth="1.5" transform="rotate(-10 13 22)" />
+        <text x="13" y="21" textAnchor="middle" fontSize="10" fontWeight="900" fill="#38BDF8" transform="rotate(-10 13 22)">3</text>
+        <text x="13" y="33" textAnchor="middle" fontSize="9" fontWeight="900" fill="#38BDF8" transform="rotate(-10 13 22)">云</text>
+        <rect x="23" y="5" width="18" height="34" rx="3.5" fill="#0A2216" stroke="#4ADE80" strokeWidth="1.5" />
+        <text x="32" y="21" textAnchor="middle" fontSize="10" fontWeight="900" fill="#4ADE80">13</text>
+        <text x="32" y="34" textAnchor="middle" fontSize="9" fontWeight="900" fill="#4ADE80">月</text>
+        <rect x="42" y="6" width="18" height="33" rx="3.5" fill="#291012" stroke="#F87171" strokeWidth="1.5" transform="rotate(10 51 22)" />
+        <text x="51" y="21" textAnchor="middle" fontSize="10" fontWeight="900" fill="#FFFFFF" transform="rotate(10 51 22)">2</text>
+        <text x="51" y="33" textAnchor="middle" fontSize="9" fontWeight="900" fill="#F87171" transform="rotate(10 51 22)">日</text>
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 64 46" className="h-11 w-14 shrink-0" aria-hidden="true">
+      <rect x="10" y="7" width="22" height="32" rx="4" fill="#2A1042" stroke="#D4AF37" strokeWidth="1.6" transform="rotate(-8 21 23)" />
+      <path d="M21 15L24 20L29 18L27 27H15L13 18L18 20Z" fill="#F5E0A3" transform="rotate(-8 21 23)" />
+      <rect x="30" y="7" width="22" height="32" rx="4" fill="#FFFDF8" stroke="#A855F7" strokeWidth="1.6" transform="rotate(8 41 23)" />
+      <text x="41" y="27" textAnchor="middle" fontSize="14" fontWeight="900" fill="#7E22CE" transform="rotate(8 41 23)">2</text>
+    </svg>
+  );
+}
+
+const CATEGORY_TABS: { id: GameCategory; label: string }[] = [
+  { id: 'all', label: '전체 게임 (9)' },
+  { id: 'card', label: '카드 · 화투 (5)' },
+  { id: 'board', label: '보드 · 주사위 (4)' },
+];
+
+export const GameSelectScreen: React.FC<GameSelectScreenProps> = ({
+  nickname,
+  onNicknameChange,
+  onQuickStartGame,
+  onCreateGameRoom,
+  onOpenJoin,
+  connected,
+  pendingRoomCode,
+}) => {
+  const [category, setCategory] = useState<GameCategory>('all');
+  const filteredGames = useMemo(
+    () => (category === 'all' ? GAME_CATALOG : GAME_CATALOG.filter((g) => g.category === category)),
+    [category]
+  );
+
+  return (
+    <main className="relative flex min-h-[100dvh] w-full flex-col justify-between overflow-x-hidden bg-[#060C0A] text-[#F5F2EB]">
+      {/* Las Vegas Luxury Lounge Backdrop */}
+      <div className="pointer-events-none fixed inset-0">
+        <img
+          src="/src/assets/images/vegas_lounge_hero_1796958820206.jpg"
+          alt="라스베가스 로열 카지노 라운지"
+          referrerPolicy="no-referrer"
+          className="h-full w-full object-cover object-center opacity-55"
+        />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#060C0A]/88 via-[#060C0A]/70 to-[#060C0A]/96" />
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(212,175,55,0.14),transparent_62%)]" />
+      </div>
+
+      {/* Top Header Strip */}
+      <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between px-4 pt-4 sm:px-10 short:pt-2.5">
+        <div className="flex items-center gap-3">
+          <svg viewBox="0 0 36 36" className="h-8 w-8 text-[#D4AF37]" aria-hidden="true">
+            <circle cx="18" cy="18" r="16" fill="#0C1913" stroke="currentColor" strokeWidth="1.5" />
+            <path
+              d="M18 8L22 14L28 12L25 22H11L8 12L14 14L18 8Z"
+              fill="currentColor"
+            />
+            <rect x="11" y="24" width="14" height="2.5" rx="1" fill="#F5E0A3" />
+          </svg>
+          <div>
+            <div className="font-display text-sm sm:text-base font-bold tracking-[0.18em] text-[#F5E0A3] uppercase">
+              Royal Vegas Club
+            </div>
+            <div className="text-[11px] text-[#9AA8A0]">프라이빗 멀티플레이 카드 라운지</div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onOpenJoin}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4AF37]/45 bg-[#11221B]/90 px-3.5 py-2 text-xs sm:text-sm font-semibold text-[#F5E0A3] hover:bg-[#193328] transition-colors whitespace-nowrap"
+          >
+            <DoorOpen className="h-4 w-4" />
+            <span>방 코드 입장</span>
+          </button>
+          <span className="hidden sm:inline text-xs text-[#9AA8A0] whitespace-nowrap">
+            {connected ? '서버 연결됨' : '연결 중...'}
+          </span>
+        </div>
+      </header>
+
+      {/* Hero + Nickname Bar */}
+      <section className="relative z-10 mx-auto w-full max-w-6xl px-4 pt-5 pb-6 sm:px-10 short:pt-3 short:pb-4">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between short:flex-row short:items-center">
+          <div className="max-w-xl">
+            <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl short:text-2xl font-bold tracking-tight text-[#FAF6EE]">
+              오늘 밤, 어떤 게임을 열까요?
+            </h1>
+            <p className="mt-2 text-sm sm:text-base short:text-xs text-[#C4CEC8] leading-relaxed">
+              홀덤·세븐포커·섯다·고스톱부터 4~5인 모임 인기 보드게임(거짓말 주사위·야추 다이스·달무티·렉시오)까지 실시간으로 즐기세요.
+            </p>
+          </div>
+
+          <div className="w-full lg:w-80 short:w-64 shrink-0 rounded-xl border border-[#D4AF37]/30 bg-[#0A1611]/92 p-3 sm:p-3.5 shadow-xl">
+            <label htmlFor="nickname-input" className="block text-[11px] font-semibold text-[#D4AF37] mb-1">
+              내 테이블 닉네임
+            </label>
+            <input
+              id="nickname-input"
+              type="text"
+              maxLength={16}
+              value={nickname}
+              onChange={(e) => onNicknameChange(e.target.value)}
+              placeholder="닉네임 입력 (예: 승우)"
+              className="w-full rounded-lg border border-white/15 bg-[#060E0B] px-3 py-2 text-sm text-white placeholder-[#6B7A72] focus:border-[#D4AF37] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/25"
+            />
+          </div>
+        </div>
+
+        {pendingRoomCode && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#D4AF37]/50 bg-[#13251D]/95 px-4 py-3 text-sm text-[#F5E0A3]">
+            <span>
+              초대받은 방 코드 <strong className="font-mono-num tracking-wider text-white">{pendingRoomCode}</strong> 가 있습니다.
+            </span>
+            <button
+              type="button"
+              onClick={onOpenJoin}
+              className="rounded-lg bg-[#D4AF37] px-3.5 py-1.5 text-xs font-bold text-[#09120E] hover:bg-[#E2BE4C]"
+            >
+              지금 입장하기
+            </button>
+          </div>
+        )}
+
+        {/* Category Filter Tabs */}
+        <div className="mt-5 short:mt-3 flex flex-wrap items-center gap-2">
+          {CATEGORY_TABS.map((tab) => {
+            const active = category === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                data-category-tab={tab.id}
+                onClick={() => setCategory(tab.id)}
+                className={`rounded-lg border px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition-all whitespace-nowrap ${
+                  active
+                    ? 'border-[#D4AF37] bg-[#D4AF37]/20 text-[#F5E0A3] shadow-[0_0_16px_rgba(212,175,55,0.2)]'
+                    : 'border-white/12 bg-[#0B1712]/85 text-[#9AA8A0] hover:border-white/25 hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Playable Game Cards Grid */}
+        <div className="mt-4 short:mt-3 grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {filteredGames.map((game) => (
+            <article
+              key={game.id}
+              data-game-card={game.id}
+              className="group relative flex flex-col justify-between rounded-2xl border border-white/12 bg-gradient-to-b from-[#0E1E17]/95 to-[#08120E]/96 p-5 shadow-[0_14px_38px_rgba(0,0,0,0.65)] transition-all hover:border-[#D4AF37]/55 hover:-translate-y-0.5"
+            >
+              <div>
+                <div className="flex items-start justify-between gap-3">
+                  <GameCardEmblem gameType={game.id} />
+                  <span
+                    className="rounded-md border px-2 py-1 text-[11px] font-semibold tabular-nums whitespace-nowrap"
+                    style={{
+                      borderColor: `${game.accentColor}44`,
+                      color: game.accentColor,
+                      backgroundColor: `${game.accentColor}14`,
+                    }}
+                  >
+                    {game.badgeKo}
+                  </span>
+                </div>
+
+                <h2 className="mt-3.5 text-xl font-bold text-white tracking-tight">
+                  {game.titleKo}
+                </h2>
+                <div className="text-[11px] font-semibold tracking-wider uppercase text-[#8D9C94]">
+                  {game.subtitleEn}
+                </div>
+                <p className="mt-2.5 text-xs sm:text-sm leading-relaxed text-[#BCC7C1]">
+                  {game.descriptionKo}
+                </p>
+              </div>
+
+              <div className="mt-5 grid grid-cols-2 gap-2 pt-3 border-t border-white/10">
+                <button
+                  type="button"
+                  data-start={game.id === 'holdem' ? 'true' : undefined}
+                  data-quick-game={game.id}
+                  onClick={() => onQuickStartGame(game.id)}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#D4AF37] px-3 py-2.5 text-xs font-bold text-[#09120E] shadow-md hover:bg-[#E2BE4C] active:scale-95 transition-all whitespace-nowrap"
+                >
+                  <Play className="h-3.5 w-3.5 fill-current" />
+                  <span>AI 바로 시작</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-create-game={game.id}
+                  onClick={() => onCreateGameRoom(game.id)}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-[#12241C] px-3 py-2.5 text-xs font-semibold text-[#F5E0A3] hover:border-[#D4AF37]/50 hover:bg-[#193327] active:scale-95 transition-all whitespace-nowrap"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>친구 방 만들기</span>
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <footer className="relative z-10 mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 px-5 pb-5 sm:px-10 text-xs text-[#7D8C84]">
+        <span className="inline-flex items-center gap-1.5">
+          <Users className="h-3.5 w-3.5 text-[#D4AF37]" />
+          <span>친구와 AI 혼합 방 실시간 지원</span>
+        </span>
+        <span>홀덤 · 포커 · 섯다 · 고스톱 · 거짓말 주사위 · 야추 다이스 · 달무티 · 렉시오</span>
+      </footer>
+    </main>
+  );
+};

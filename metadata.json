@@ -1,0 +1,6 @@
+{
+  "name": "로열 클럽 홀덤 (Royal Club Hold'em)",
+  "description": "친구들과 방 코드를 공유해 함께 즐기는 프리미엄 실시간 멀티플레이어 텍사스 홀덤 포커",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
