@@ -34,7 +34,19 @@ export interface LiarsDiceRevealResult {
   loserName: string;
   loserRemainingDice: number;
   wasLiar: boolean;
+  callType?: 'liar' | 'spot_on';
+  spotOnSuccess?: boolean;
 }
+
+export interface LiarsDiceRules {
+  allowSpotOn: boolean;
+  halfRuleForOnes: boolean;
+}
+
+export const DEFAULT_LIARS_RULES: LiarsDiceRules = {
+  allowSpotOn: false,
+  halfRuleForOnes: false,
+};
 
 export interface LiarsDiceState {
   roomId: string;
@@ -44,6 +56,7 @@ export interface LiarsDiceState {
   ante: number;
   startingChips: number;
   turnTimeoutSec: number;
+  rules?: LiarsDiceRules;
   matchNumber: number;
   roundNumber: number;
   phase: LiarsDicePhase;
@@ -103,12 +116,21 @@ export function isValidLiarsBid(
   currentBid: LiarsDiceBid | null,
   quantity: number,
   face: number,
-  totalDice: number
+  totalDice: number,
+  halfRuleForOnes = false
 ): boolean {
   if (!Number.isInteger(quantity) || !Number.isInteger(face)) return false;
   if (face < 1 || face > 6) return false;
   if (quantity < 1 || quantity > Math.max(1, totalDice)) return false;
   if (!currentBid) return true;
+  if (halfRuleForOnes) {
+    if (currentBid.face !== 1 && face === 1) {
+      return quantity >= Math.ceil(currentBid.quantity / 2);
+    }
+    if (currentBid.face === 1 && face !== 1) {
+      return quantity >= currentBid.quantity * 2 + 1;
+    }
+  }
   if (quantity > currentBid.quantity) return true;
   if (quantity === currentBid.quantity && face > currentBid.face) return true;
   return false;
@@ -235,8 +257,9 @@ export function placeLiarsBid(
     return { ok: false, error: '참여 중인 좌석이 아닙니다.' };
   }
   const totalDice = getTotalDiceCount(state);
-  if (!isValidLiarsBid(state.currentBid, quantity, face, totalDice)) {
-    return { ok: false, error: '이전 배팅보다 개수 또는 눈금이 높아야 합니다.' };
+  const halfRule = Boolean(state.rules?.halfRuleForOnes);
+  if (!isValidLiarsBid(state.currentBid, quantity, face, totalDice, halfRule)) {
+    return { ok: false, error: '현재 배팅 규칙에 맞지 않는 선언입니다.' };
   }
 
   const typedFace = face as 1 | 2 | 3 | 4 | 5 | 6;
@@ -256,6 +279,22 @@ export function placeLiarsBid(
   return { ok: true };
 }
 
+function voidOrphanedBid(state: LiarsDiceState, activeTurnIndex: number, actorName: string, missingName: string): void {
+  state.currentBid = null;
+  for (const s of state.seats) {
+    if (s) s.lastBidText = null;
+  }
+  state.phase = 'BIDDING';
+  state.currentTurnIndex = activeTurnIndex;
+  state.turnDeadline = state.turnTimeoutSec > 0 ? Date.now() + state.turnTimeoutSec * 1000 : null;
+  emitSound(state, 'bid');
+  addLog(
+    state,
+    `${missingName}님의 좌석이 비어 직전 선언이 무효화되었습니다. ${actorName}님이 새 선언을 진행합니다.`,
+    'info'
+  );
+}
+
 export function callLiarsChallenge(
   state: LiarsDiceState,
   challengerIndex: number
@@ -267,9 +306,13 @@ export function callLiarsChallenge(
     return { ok: false, error: '아직 선언된 배팅이 없습니다.' };
   }
   const challenger = state.seats[challengerIndex];
-  const bidder = state.seats[state.currentBid.seatIndex];
-  if (!challenger || !bidder) {
+  if (!challenger) {
     return { ok: false, error: '플레이어를 찾을 수 없습니다.' };
+  }
+  const bidder = state.seats[state.currentBid.seatIndex];
+  if (!bidder || !bidder.inMatch) {
+    voidOrphanedBid(state, challengerIndex, challenger.name, state.currentBid.playerName);
+    return { ok: true };
   }
 
   const allDice: number[] = [];
@@ -299,6 +342,7 @@ export function callLiarsChallenge(
     loserName: loser.name,
     loserRemainingDice: loser.dice.length,
     wasLiar,
+    callType: 'liar',
   };
 
   addLog(
@@ -324,6 +368,106 @@ export function callLiarsChallenge(
   }
 
   state.starterIndex = loser.eliminated ? findNextActiveFrom(state, loserIdx) : loserIdx;
+  state.phase = 'REVEAL';
+  state.currentTurnIndex = -1;
+  state.turnDeadline = null;
+  emitSound(state, 'liar');
+  return { ok: true };
+}
+
+export function callLiarsSpotOn(
+  state: LiarsDiceState,
+  callerIndex: number
+): { ok: boolean; error?: string } {
+  if (!state.rules?.allowSpotOn) {
+    return { ok: false, error: '이 테이블에서는 스팟온(딱!) 규칙이 꺼져 있습니다.' };
+  }
+  if (state.phase !== 'BIDDING' || state.currentTurnIndex !== callerIndex) {
+    return { ok: false, error: '지금은 내 차례가 아닙니다.' };
+  }
+  if (!state.currentBid) {
+    return { ok: false, error: '아직 선언된 배팅이 없습니다.' };
+  }
+  const caller = state.seats[callerIndex];
+  if (!caller || !caller.inMatch || caller.eliminated) {
+    return { ok: false, error: '플레이어를 찾을 수 없습니다.' };
+  }
+  const bidder = state.seats[state.currentBid.seatIndex];
+  if (!bidder || !bidder.inMatch) {
+    voidOrphanedBid(state, callerIndex, caller.name, state.currentBid.playerName);
+    return { ok: true };
+  }
+
+  const allDice: number[] = [];
+  for (const s of state.seats) {
+    if (s && s.inMatch && !s.eliminated) {
+      allDice.push(...s.dice);
+    }
+  }
+  const actualCount = countMatchingDiceInPool(allDice, state.currentBid.face);
+  const spotOnSuccess = actualCount === state.currentBid.quantity;
+
+  let displayLoserIdx = callerIndex;
+  let displayLoserName = caller.name;
+  let displayLoserRemaining = caller.dice.length;
+
+  if (spotOnSuccess) {
+    for (const s of state.seats) {
+      if (!s || !s.inMatch || s.eliminated || s.seatIndex === callerIndex) continue;
+      s.dice.pop();
+      if (s.dice.length === 0) s.eliminated = true;
+    }
+    displayLoserIdx = bidder.seatIndex;
+    displayLoserName = '다른 전원 (-1개)';
+    displayLoserRemaining = bidder.dice.length;
+    addLog(
+      state,
+      `🎯 ${caller.name} "스팟온(딱)!" 적중! 실제 정확히 ${actualCount}개 → 나머지 전원 주사위 1개씩 감소`,
+      'win'
+    );
+  } else {
+    caller.dice.pop();
+    if (caller.dice.length === 0) caller.eliminated = true;
+    displayLoserRemaining = caller.dice.length;
+    addLog(
+      state,
+      `💥 ${caller.name} "스팟온(딱)!" 실패 (실제 ${actualCount}개 ≠ ${state.currentBid.quantity}개) → ${caller.name} 주사위 1개 감소`,
+      'win'
+    );
+  }
+
+  state.lastReveal = {
+    challengerIndex: callerIndex,
+    challengerName: caller.name,
+    bidderIndex: bidder.seatIndex,
+    bidderName: bidder.name,
+    bid: state.currentBid,
+    actualCount,
+    loserIndex: displayLoserIdx,
+    loserName: displayLoserName,
+    loserRemainingDice: displayLoserRemaining,
+    wasLiar: spotOnSuccess,
+    callType: 'spot_on',
+    spotOnSuccess,
+  };
+
+  const survivors = getActiveLiarsIndices(state);
+  if (survivors.length <= 1) {
+    const winIdx = survivors[0] ?? callerIndex;
+    const winner = state.seats[winIdx]!;
+    winner.chips += state.pot;
+    state.winnerSeatIndex = winIdx;
+    state.winnerPlayerId = winner.playerId;
+    state.winnerName = winner.name;
+    state.phase = 'GAME_OVER';
+    state.currentTurnIndex = -1;
+    state.turnDeadline = null;
+    emitSound(state, 'win');
+    addLog(state, `🏆 ${winner.name} 최종 우승! 상금 ${state.pot.toLocaleString()} 획득`, 'win');
+    return { ok: true };
+  }
+
+  state.starterIndex = caller.eliminated ? findNextActiveFrom(state, callerIndex) : callerIndex;
   state.phase = 'REVEAL';
   state.currentTurnIndex = -1;
   state.turnDeadline = null;
@@ -374,6 +518,7 @@ export function decideLiarsBotMove(
   const seat = state.seats[seatIndex]!;
   const totalDice = getTotalDiceCount(state);
   const unknownDice = Math.max(0, totalDice - seat.dice.length);
+  const halfRule = Boolean(state.rules?.halfRuleForOnes);
 
   if (!state.currentBid) {
     // Open with a plausible count based on own best face
@@ -407,27 +552,44 @@ export function decideLiarsBotMove(
     return { type: 'liar' };
   }
 
-  // Try raising face at same quantity first if supported
+  // Try raising face at same quantity first if valid and supported
   for (let f = cur.face + 1; f <= 6; f++) {
+    if (!isValidLiarsBid(cur, cur.quantity, f, totalDice, halfRule)) continue;
     const expF = countMatchingDiceInPool(seat.dice, f) + unknownDice / 3;
     if (cur.quantity <= expF + 0.75) {
       return { type: 'bid', quantity: cur.quantity, face: f };
     }
   }
 
-  // Otherwise raise quantity by 1 with our strongest face
-  const nextQty = Math.min(totalDice, cur.quantity + 1);
-  if (nextQty > cur.quantity) {
-    let bestFace = 5;
+  // With halfRuleForOnes: switching from 2..6 to ★1 allows Math.ceil(cur.quantity / 2)
+  if (halfRule && cur.face !== 1) {
+    const halfQty = Math.ceil(cur.quantity / 2);
+    const expOnes = countMatchingDiceInPool(seat.dice, 1) + unknownDice / 6;
+    if (halfQty <= expOnes + 0.7 && isValidLiarsBid(cur, halfQty, 1, totalDice, true)) {
+      return { type: 'bid', quantity: halfQty, face: 1 };
+    }
+  }
+
+  // Otherwise raise quantity cleanly respecting halfRuleForOnes (e.g. ★1 -> 2..6 requires 2*q + 1)
+  const minQtyNormal = cur.face === 1 && halfRule ? cur.quantity * 2 + 1 : cur.quantity + 1;
+  if (minQtyNormal <= totalDice) {
+    let bestFace: number = cur.face === 1 ? 5 : cur.face;
     let bestExp = -1;
     for (let f = 2; f <= 6; f++) {
+      if (!isValidLiarsBid(cur, minQtyNormal, f, totalDice, halfRule)) continue;
       const exp = countMatchingDiceInPool(seat.dice, f);
       if (exp >= bestExp) {
         bestExp = exp;
         bestFace = f;
       }
     }
-    return { type: 'bid', quantity: nextQty, face: bestFace };
+    if (isValidLiarsBid(cur, minQtyNormal, bestFace, totalDice, halfRule)) {
+      return { type: 'bid', quantity: minQtyNormal, face: bestFace };
+    }
+  }
+
+  if (cur.face === 1 && cur.quantity + 1 <= totalDice && isValidLiarsBid(cur, cur.quantity + 1, 1, totalDice, halfRule)) {
+    return { type: 'bid', quantity: cur.quantity + 1, face: 1 };
   }
 
   return { type: 'liar' };

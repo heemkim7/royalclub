@@ -31,6 +31,22 @@ export interface GostopScoreBreakdown {
   sept9AsSsangpi: boolean;
 }
 
+export interface GostopRules {
+  enableBomb: boolean;
+  enableChongtong: boolean;
+  enableGobak: boolean;
+  enableNagariCarryover: boolean;
+}
+
+export const DEFAULT_GOSTOP_RULES: GostopRules = {
+  enableBomb: false,
+  enableChongtong: false,
+  enableGobak: false,
+  enableNagariCarryover: false,
+};
+
+export const GOSTOP_BOMB_PASS_CARD_ID = '__BOMB_PASS__';
+
 export interface GostopSeat {
   seatIndex: number;
   playerId: string;
@@ -44,6 +60,7 @@ export interface GostopSeat {
   goCount: number;
   lastGoScore: number;
   shakeCount: number; // 흔들기 / 폭탄 배수 횟수
+  bombPassCount?: number;
   bbukCount: number;
   score: GostopScoreBreakdown;
 }
@@ -82,6 +99,8 @@ export interface GostopState {
   maxSeats: 2 | 3;
   pointValue: number; // chips per point (e.g. 100)
   startingChips: number;
+  rules?: GostopRules;
+  carryOverMultiplier?: number;
   handNumber: number;
   phase: GostopPhase;
   paused: boolean;
@@ -243,6 +262,10 @@ export function startGostopHand(
   const handCount = is2Player ? 10 : 7;
   const floorCount = is2Player ? 8 : 6;
 
+  if (typeof state.carryOverMultiplier !== 'number' || state.carryOverMultiplier < 1) {
+    state.carryOverMultiplier = 1;
+  }
+
   for (const s of state.seats) {
     if (!s) continue;
     s.inRound = s.chips > 0;
@@ -251,6 +274,7 @@ export function startGostopHand(
     s.goCount = 0;
     s.lastGoScore = 0;
     s.shakeCount = 0;
+    s.bombPassCount = 0;
     s.bbukCount = 0;
     s.score = evaluateGostopScore(s.captured);
   }
@@ -273,7 +297,62 @@ export function startGostopHand(
 
   state.turnSeatIndex = activeSeats[state.handNumber % activeSeats.length].seatIndex;
   logGostop(state, `판 #${state.handNumber} 시작 (${is2Player ? '맞고 2인' : '고스톱 3인'})`, 'street');
+
+  if (state.rules?.enableChongtong) {
+    for (const s of activeSeats) {
+      const counts = new Map<number, number>();
+      for (const c of s.hand) counts.set(c.month, (counts.get(c.month) ?? 0) + 1);
+      for (const [month, cnt] of counts.entries()) {
+        if (cnt === 4) {
+          finishGostopChongtong(state, s, month);
+          return true;
+        }
+      }
+    }
+  }
+
   return true;
+}
+
+function finishGostopChongtong(state: GostopState, winner: GostopSeat, chongtongMonth: number): void {
+  state.phase = 'ROUND_END';
+  state.turnSeatIndex = -1;
+
+  const active = state.seats.filter((s): s is GostopSeat => Boolean(s && s.inRound));
+  const multLabels = ['총통 (10점)'];
+  let globalMult = 1;
+  const nagariMult = state.rules?.enableNagariCarryover ? Math.max(1, state.carryOverMultiplier ?? 1) : 1;
+  if (nagariMult > 1) {
+    globalMult *= nagariMult;
+    multLabels.push(`나가리 이월 (×${nagariMult})`);
+  }
+
+  const payouts: Record<string, number> = {};
+  let totalWon = 0;
+  const baseTotal = 10;
+  for (const opp of active) {
+    if (opp.seatIndex === winner.seatIndex) continue;
+    const rawPay = baseTotal * globalMult * state.pointValue;
+    const actualPay = Math.min(opp.chips, rawPay);
+    opp.chips -= actualPay;
+    winner.chips += actualPay;
+    payouts[opp.playerId] = -actualPay;
+    totalWon += actualPay;
+  }
+  payouts[winner.playerId] = totalWon;
+  state.carryOverMultiplier = 1;
+
+  const finalScore = baseTotal * globalMult;
+  state.roundResult = {
+    winnerId: winner.playerId,
+    winnerName: winner.name,
+    finalScore,
+    multipliers: multLabels,
+    payouts,
+    reasonKo: `${winner.name} 총통! (${chongtongMonth}월 4장 · ${finalScore}점, +${totalWon.toLocaleString()}칩)`,
+  };
+  state.lastEventBanner = `⚡ ${winner.name} 총통!`;
+  logGostop(state, state.roundResult.reasonKo, 'win');
 }
 
 export function getGostopWinThreshold(state: GostopState): number {
@@ -294,11 +373,56 @@ export function playGostopCard(
   if (!seat) return { ok: false, error: '좌석을 찾을 수 없습니다.' };
 
   const cardIdx = seat.hand.findIndex((c) => c.id === cardId);
-  if (cardIdx === -1) return { ok: false, error: '해당 패를 가지고 있지 않습니다.' };
+  if (cardIdx === -1) {
+    if (cardId === GOSTOP_BOMB_PASS_CARD_ID && (seat.bombPassCount ?? 0) > 0) {
+      seat.bombPassCount = Math.max(0, (seat.bombPassCount ?? 0) - 1);
+      const dummyCard: HwatuCard = {
+        id: GOSTOP_BOMB_PASS_CARD_ID,
+        month: 0,
+        slot: 0,
+        kind: 'pi',
+        titleKo: '폭탄패',
+      };
+      state.pending = {
+        seatIndex,
+        playedCard: dummyCard,
+        handCaptured: [],
+        handMatchesCount: 0,
+        flippedCard: null,
+        floorChoices: [],
+      };
+      logGostop(state, `${seat.name} 폭탄패 사용 (뒤집기만 진행)`, 'action');
+      return performDeckFlip(state, 'toss');
+    }
+    return { ok: false, error: '해당 패를 가지고 있지 않습니다.' };
+  }
   const playedCard = seat.hand[cardIdx];
 
-  // Check 흔들기 (3 of same month in hand)
   const sameMonthInHand = seat.hand.filter((c) => c.month === playedCard.month);
+  const floorMatches = state.floor.filter((f) => f.month === playedCard.month);
+
+  // Check 폭탄 (3 of same month in hand AND 1 matching card on floor, when enabled)
+  if (state.rules?.enableBomb && sameMonthInHand.length === 3 && floorMatches.length === 1) {
+    const matched = floorMatches[0];
+    seat.hand = seat.hand.filter((c) => c.month !== playedCard.month);
+    state.floor = state.floor.filter((f) => f.id !== matched.id);
+    seat.shakeCount += 1;
+    seat.bombPassCount = (seat.bombPassCount ?? 0) + 2;
+    stealPiFromOpponents(state, seat, 1);
+    state.lastEventBanner = `💣 ${seat.name} 폭탄! (+1피 · ×2)`;
+    logGostop(state, `💣 ${seat.name} ${playedCard.month}월 폭탄! (+1피, ×2, 폭탄패 +2)`, 'action');
+    state.pending = {
+      seatIndex,
+      playedCard,
+      handCaptured: [...sameMonthInHand, matched],
+      handMatchesCount: 1,
+      flippedCard: null,
+      floorChoices: [],
+    };
+    return performDeckFlip(state, 'match');
+  }
+
+  // Check 흔들기 (3 of same month in hand)
   if (callShake && sameMonthInHand.length === 3) {
     seat.shakeCount += 1;
     state.lastEventBanner = `${seat.name} 흔들기! (×2)`;
@@ -307,8 +431,6 @@ export function playGostopCard(
 
   // Remove played card from hand
   seat.hand.splice(cardIdx, 1);
-
-  const floorMatches = state.floor.filter((f) => f.month === playedCard.month);
 
   if (floorMatches.length === 0) {
     // Place on floor
@@ -493,7 +615,7 @@ function performDeckFlip(
 
 function finalizeTurnAfterCapture(state: GostopState, seat: GostopSeat): { ok: boolean } {
   // Check if floor cleared (판쓸이!)
-  if (state.floor.length === 0 && seat.hand.length > 0) {
+  if (state.floor.length === 0 && (seat.hand.length > 0 || (seat.bombPassCount ?? 0) > 0)) {
     stealPiFromOpponents(state, seat, 1);
     state.lastEventBanner = `${seat.name} 판쓸이! (+1피)`;
   }
@@ -502,7 +624,7 @@ function finalizeTurnAfterCapture(state: GostopState, seat: GostopSeat): { ok: b
   const currentScore = seat.score.baseScore;
 
   if (currentScore >= threshold && currentScore > seat.lastGoScore) {
-    if (seat.hand.length === 0) {
+    if (seat.hand.length === 0 && (seat.bombPassCount ?? 0) === 0) {
       // No cards left -> automatic Stop
       finishGostopWin(state, seat);
       return { ok: true };
@@ -537,20 +659,28 @@ export function submitGostopDecision(
 
 function advanceToNextGostopPlayer(state: GostopState, currentIdx: number): { ok: boolean } {
   const active = state.seats.filter((s): s is GostopSeat => Boolean(s && s.inRound));
-  const anyHandLeft = active.some((s) => s.hand.length > 0);
+  const anyHandLeft = active.some((s) => s.hand.length > 0 || (s.bombPassCount ?? 0) > 0);
   if (!anyHandLeft) {
     // 나가리 (Draw)
     state.phase = 'ROUND_END';
     state.turnSeatIndex = -1;
+    const multipliers: string[] = [];
+    let reasonKo = '나가리! 승자 없음';
+    if (state.rules?.enableNagariCarryover) {
+      const nextMult = Math.max(1, state.carryOverMultiplier ?? 1) * 2;
+      state.carryOverMultiplier = nextMult;
+      multipliers.push(`다음 판 ×${nextMult}`);
+      reasonKo = `나가리! 다음 판 ${nextMult}배 이월`;
+    }
     state.roundResult = {
       winnerId: null,
       winnerName: '무승부',
       finalScore: 0,
-      multipliers: [],
+      multipliers,
       payouts: {},
-      reasonKo: '나가리! 승자 없음',
+      reasonKo,
     };
-    logGostop(state, '나가리 (승자 없음)', 'street');
+    logGostop(state, reasonKo, 'street');
     return { ok: true };
   }
 
@@ -558,7 +688,7 @@ function advanceToNextGostopPlayer(state: GostopState, currentIdx: number): { ok
   for (let o = 1; o <= len; o++) {
     const nextIdx = (currentIdx + o) % len;
     const nextSeat = state.seats[nextIdx];
-    if (nextSeat && nextSeat.inRound && nextSeat.hand.length > 0) {
+    if (nextSeat && nextSeat.inRound && (nextSeat.hand.length > 0 || (nextSeat.bombPassCount ?? 0) > 0)) {
       state.phase = 'PLAY_HAND';
       state.turnSeatIndex = nextIdx;
       return { ok: true };
@@ -599,9 +729,14 @@ function finishGostopWin(state: GostopState, winner: GostopSeat): void {
     multLabels.push('멍따 (×2)');
   }
 
+  const nagariMult = state.rules?.enableNagariCarryover ? Math.max(1, state.carryOverMultiplier ?? 1) : 1;
+  if (nagariMult > 1) {
+    globalMult *= nagariMult;
+    multLabels.push(`나가리 이월 (×${nagariMult})`);
+  }
+
   const piThreshold = is2Player ? 7 : 5;
-  const payouts: Record<string, number> = {};
-  let totalWon = 0;
+  const rawPayByPlayer = new Map<string, number>();
 
   for (const opp of active) {
     if (opp.seatIndex === winner.seatIndex) continue;
@@ -618,14 +753,49 @@ function finishGostopWin(state: GostopState, winner: GostopSeat): void {
       if (!multLabels.includes('피박 (×2)')) multLabels.push('피박 (×2)');
     }
 
-    const rawPay = baseTotal * oppMult * state.pointValue;
+    rawPayByPlayer.set(opp.playerId, baseTotal * oppMult * state.pointValue);
+  }
+
+  // 고박 (Gobak): opponent who called GO pays double (2p) or covers other opponents (3p 독박)
+  const gobakOpps = state.rules?.enableGobak
+    ? active.filter((o) => o.seatIndex !== winner.seatIndex && o.goCount > 0)
+    : [];
+  if (gobakOpps.length > 0) {
+    if (is2Player) {
+      const onlyOpp = gobakOpps[0];
+      rawPayByPlayer.set(onlyOpp.playerId, (rawPayByPlayer.get(onlyOpp.playerId) ?? 0) * 2);
+      if (!multLabels.includes('고박 (×2)')) multLabels.push('고박 (×2)');
+    } else {
+      const nonGobakOpps = active.filter((o) => o.seatIndex !== winner.seatIndex && o.goCount === 0);
+      let coveredTotal = 0;
+      for (const nonOpp of nonGobakOpps) {
+        coveredTotal += rawPayByPlayer.get(nonOpp.playerId) ?? 0;
+        rawPayByPlayer.set(nonOpp.playerId, 0);
+      }
+      const eachShare = Math.floor(coveredTotal / gobakOpps.length);
+      let rem = coveredTotal % gobakOpps.length;
+      for (const gOpp of gobakOpps) {
+        const extra = rem > 0 ? 1 : 0;
+        if (rem > 0) rem--;
+        rawPayByPlayer.set(gOpp.playerId, (rawPayByPlayer.get(gOpp.playerId) ?? 0) + eachShare + extra);
+      }
+      if (!multLabels.includes('고박 (독박)')) multLabels.push('고박 (독박)');
+    }
+  }
+
+  const payouts: Record<string, number> = {};
+  let totalWon = 0;
+  for (const opp of active) {
+    if (opp.seatIndex === winner.seatIndex) continue;
+    const rawPay = rawPayByPlayer.get(opp.playerId) ?? 0;
     const actualPay = Math.min(opp.chips, rawPay);
     opp.chips -= actualPay;
     winner.chips += actualPay;
-    payouts[opp.playerId] = -actualPay;
+    payouts[opp.playerId] = actualPay === 0 ? 0 : -actualPay;
     totalWon += actualPay;
   }
   payouts[winner.playerId] = totalWon;
+  state.carryOverMultiplier = 1;
 
   const finalScore = baseTotal * globalMult;
   state.roundResult = {
@@ -662,12 +832,16 @@ export function decideGostopBotMove(state: GostopState, seatIndex: number): void
     return;
   }
 
-  if (state.phase === 'PLAY_HAND' && seat.hand.length > 0) {
-    // Prefer playing a card that matches floor
-    const matching = seat.hand.find((c) => state.floor.some((f) => f.month === c.month));
-    const chosen = matching ?? seat.hand[0];
-    const sameCount = seat.hand.filter((c) => c.month === chosen.month).length;
-    playGostopCard(state, seatIndex, chosen.id, sameCount === 3);
+  if (state.phase === 'PLAY_HAND') {
+    if (seat.hand.length > 0) {
+      // Prefer playing a card that matches floor
+      const matching = seat.hand.find((c) => state.floor.some((f) => f.month === c.month));
+      const chosen = matching ?? seat.hand[0];
+      const sameCount = seat.hand.filter((c) => c.month === chosen.month).length;
+      playGostopCard(state, seatIndex, chosen.id, sameCount === 3);
+    } else if ((seat.bombPassCount ?? 0) > 0) {
+      playGostopCard(state, seatIndex, GOSTOP_BOMB_PASS_CARD_ID);
+    }
   }
 }
 
@@ -678,6 +852,7 @@ export function forfeitGostopSeat(state: GostopState, seatIndex: number): void {
 
   seat.inRound = false;
   seat.hand = [];
+  seat.bombPassCount = 0;
   if (state.pending?.seatIndex === seatIndex) {
     state.pending = null;
   }

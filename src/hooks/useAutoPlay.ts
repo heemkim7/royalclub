@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { evaluateBlackjackHand } from '../games/blackjack';
+import { GOSTOP_BOMB_PASS_CARD_ID } from '../games/gostop';
 import { findValidLexioMoves } from '../games/lexio';
+import { isValidLiarsBid } from '../games/liarsDice';
 import { findValidPresidentMoves } from '../games/president';
 import { pickBestSeotdaPairFrom3 } from '../games/seotda';
 import type { AnyGameSnapshot } from '../games/snapshotTypes';
@@ -129,14 +131,21 @@ export function useAutoPlay({ enabled, snapshot, actions }: UseAutoPlayParams): 
         } else if (g.phase === 'GO_STOP_DECISION') {
           turnKey = `gostop_dec:${g.handNumber}:${seat.score.baseScore}:${seat.goCount}`;
           run = () => actionsRef.current.sendGostopDecision('STOP');
-        } else if (g.phase === 'PLAY_HAND' && seat.hand && seat.hand.length > 0) {
-          const handKey = seat.hand.map((c) => c.id).join(',');
-          turnKey = `gostop_play:${g.handNumber}:${handKey}:${g.deckCount}`;
+        } else if (
+          g.phase === 'PLAY_HAND' &&
+          ((seat.hand && seat.hand.length > 0) || (seat.bombPassCount ?? 0) > 0)
+        ) {
+          const handKey = (seat.hand ?? []).map((c) => c.id).join(',');
+          turnKey = `gostop_play:${g.handNumber}:${handKey}:${seat.bombPassCount ?? 0}:${g.deckCount}`;
           run = () => {
-            const floorMonths = new Set(g.floor.map((c) => c.month));
-            const matching = seat.hand!.find((c) => floorMonths.has(c.month));
-            const chosen = matching ?? seat.hand![0];
-            actionsRef.current.sendGostopPlay(chosen.id);
+            if (seat.hand && seat.hand.length > 0) {
+              const floorMonths = new Set(g.floor.map((c) => c.month));
+              const matching = seat.hand.find((c) => floorMonths.has(c.month));
+              const chosen = matching ?? seat.hand[0];
+              actionsRef.current.sendGostopPlay(chosen.id);
+            } else if ((seat.bombPassCount ?? 0) > 0) {
+              actionsRef.current.sendGostopPlay(GOSTOP_BOMB_PASS_CARD_ID);
+            }
           };
         }
       }
@@ -144,6 +153,7 @@ export function useAutoPlay({ enabled, snapshot, actions }: UseAutoPlayParams): 
       const seat = g.seats[youIdx];
       if (g.phase === 'BIDDING' && g.currentTurnIndex === youIdx && seat && seat.dice) {
         const cur = g.currentBid;
+        const halfRule = Boolean(g.rules?.halfRuleForOnes);
         turnKey = `liars:${g.matchNumber}:${g.roundNumber}:${cur ? `${cur.quantity}x${cur.face}` : 'init'}`;
         run = () => {
           if (!cur) {
@@ -160,10 +170,15 @@ export function useAutoPlay({ enabled, snapshot, actions }: UseAutoPlayParams): 
             actionsRef.current.sendLiarsBid(Math.max(1, Math.min(g.totalDiceCount, bestCnt)), bestFace);
           } else if (cur.quantity >= Math.max(2, Math.ceil(g.totalDiceCount * 0.42))) {
             actionsRef.current.sendLiarsChallenge();
-          } else if (cur.face < 6) {
+          } else if (cur.face < 6 && isValidLiarsBid(cur, cur.quantity, cur.face + 1, g.totalDiceCount, halfRule)) {
             actionsRef.current.sendLiarsBid(cur.quantity, cur.face + 1);
           } else {
-            actionsRef.current.sendLiarsBid(Math.min(g.totalDiceCount, cur.quantity + 1), 2);
+            const nextQty = cur.face === 1 && halfRule ? cur.quantity * 2 + 1 : cur.quantity + 1;
+            if (isValidLiarsBid(cur, nextQty, 2, g.totalDiceCount, halfRule)) {
+              actionsRef.current.sendLiarsBid(nextQty, 2);
+            } else {
+              actionsRef.current.sendLiarsChallenge();
+            }
           }
         };
       }

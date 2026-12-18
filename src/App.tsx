@@ -27,6 +27,8 @@ import { pokerSound } from './utils/sound';
 export default function App() {
   const {
     connected,
+    reconnecting,
+    reconnectNow,
     snapshot,
     errorMessage,
     clearError,
@@ -43,6 +45,7 @@ export default function App() {
     sendGostopDecision,
     sendLiarsBid,
     sendLiarsChallenge,
+    sendLiarsSpotOn,
     sendYachtHold,
     sendYachtRoll,
     sendYachtSelect,
@@ -271,16 +274,41 @@ export default function App() {
       {errorMessage && (
         <div
           role="alert"
-          className="fixed top-4 left-1/2 z-[60] -translate-x-1/2 flex items-center gap-3 rounded-lg border border-rose-500/40 bg-[#2A1014] px-4 py-2.5 text-xs sm:text-sm font-medium text-rose-100 shadow-2xl"
+          data-error-banner="true"
+          className="fixed top-3 sm:top-4 left-1/2 z-[70] -translate-x-1/2 w-[calc(100vw-24px)] sm:w-auto max-w-md flex items-start sm:items-center justify-between gap-2.5 rounded-xl border border-rose-400/55 bg-[#2E1015]/96 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-rose-100 shadow-2xl backdrop-blur-sm"
         >
-          <span>{errorMessage}</span>
+          <span className="flex-1 break-words leading-snug">{errorMessage}</span>
           <button
             type="button"
             onClick={clearError}
-            className="text-rose-300 hover:text-white font-bold"
+            className="shrink-0 rounded p-1 text-rose-300 hover:bg-white/10 hover:text-white font-bold"
             aria-label="오류 닫기"
           >
             ✕
+          </button>
+        </div>
+      )}
+
+      {!connected && (reconnecting || Boolean(snapshot)) && (
+        <div
+          role="status"
+          data-reconnect-banner="true"
+          className={`fixed ${
+            errorMessage ? 'top-16' : 'top-3 sm:top-4'
+          } left-1/2 z-[65] -translate-x-1/2 w-[calc(100vw-24px)] sm:w-auto max-w-md flex items-center justify-between gap-2.5 rounded-xl border border-amber-400/55 bg-[#241A08]/96 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-amber-100 shadow-2xl backdrop-blur-sm`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-amber-400 animate-pulse" />
+            <span className="leading-snug break-words">
+              {snapshot ? '연결 끊김 · 자동 재접속 중...' : '서버 연결 끊김 · 재접속 중...'}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={reconnectNow}
+            className="shrink-0 rounded-lg border border-amber-300/45 bg-amber-500/20 px-2.5 py-1 text-[11px] font-bold text-amber-100 hover:bg-amber-500/35 whitespace-nowrap"
+          >
+            다시 연결
           </button>
         </div>
       )}
@@ -385,6 +413,7 @@ export default function App() {
           onOpenSettings={() => setSettingsOpen(true)}
           onPlaceBid={sendLiarsBid}
           onChallenge={sendLiarsChallenge}
+          onSpotOn={sendLiarsSpotOn}
           onSitDown={sitDown}
           onAddBot={addBot}
           onRemoveBot={removeBot}

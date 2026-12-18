@@ -92,9 +92,13 @@ function saveActiveRoom(room: { roomId: string; playerName: string } | null): vo
 export function resolveWebSocketUrl(): string {
   const configured = (import.meta.env.VITE_WS_URL || '').trim();
   if (configured) {
-    if (configured.startsWith('https://')) return configured.replace(/^https:/, 'wss:');
-    if (configured.startsWith('http://')) return configured.replace(/^http:/, 'ws:');
-    return configured;
+    if (/^https:\/\//i.test(configured)) return configured.replace(/^https:/i, 'wss:');
+    if (/^http:\/\//i.test(configured)) return configured.replace(/^http:/i, 'ws:');
+    if (/^wss?:\/\//i.test(configured)) return configured;
+    if (configured.startsWith('/')) {
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      return `${protocol}//${window.location.host}${configured}`;
+    }
   }
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${protocol}//${window.location.host}/ws`;
@@ -119,6 +123,7 @@ export function saveNickname(name: string): void {
 export function usePokerSocket() {
   const [playerId, setPlayerId] = useState<string>('');
   const [connected, setConnected] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
   const [snapshot, setSnapshot] = useState<AnyGameSnapshot | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [reactions, setReactions] = useState<Record<number, SeatReaction>>({});
@@ -164,9 +169,10 @@ export function usePokerSocket() {
       }
       reconnectAttemptRef.current = 0;
       setConnected(true);
+      setReconnecting(false);
       setErrorMessage(null);
 
-      if (lastRoomRef.current) {
+      if (lastRoomRef.current && lastRoomRef.current.roomId) {
         const roomId = lastRoomRef.current.roomId;
         const playerName = lastRoomRef.current.playerName;
         const seatToken = getSavedSeatToken(roomId);
@@ -255,6 +261,7 @@ export function usePokerSocket() {
       wsRef.current = null;
       setConnected(false);
       if (!unmountedRef.current) {
+        setReconnecting(true);
         const attempt = reconnectAttemptRef.current;
         reconnectAttemptRef.current = Math.min(attempt + 1, 10);
         const delayMs = Math.min(30000, 1000 * Math.pow(2, attempt)) + Math.floor(Math.random() * 400);
@@ -263,6 +270,26 @@ export function usePokerSocket() {
       }
     };
   }, []);
+
+  const reconnectNow = useCallback(() => {
+    if (unmountedRef.current) return;
+    if (reconnectTimerRef.current) {
+      clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+    reconnectAttemptRef.current = 0;
+    const prev = wsRef.current;
+    if (prev && prev.readyState !== WebSocket.CLOSED) {
+      wsRef.current = null;
+      try {
+        prev.close();
+      } catch {
+        // ignore close errors
+      }
+    }
+    setReconnecting(true);
+    connect();
+  }, [connect]);
 
   useEffect(() => {
     unmountedRef.current = false;
@@ -336,6 +363,8 @@ export function usePokerSocket() {
   return {
     playerId,
     connected,
+    reconnecting,
+    reconnectNow,
     snapshot,
     errorMessage,
     clearError: () => setErrorMessage(null),
@@ -359,6 +388,8 @@ export function usePokerSocket() {
       sendRaw({ type: 'liars_bid', quantity, face }),
     sendLiarsChallenge: () =>
       sendRaw({ type: 'liars_challenge' }),
+    sendLiarsSpotOn: () =>
+      sendRaw({ type: 'liars_spot_on' }),
     sendYachtHold: (dieIndex: number) =>
       sendRaw({ type: 'yacht_hold', dieIndex }),
     sendYachtRoll: () =>

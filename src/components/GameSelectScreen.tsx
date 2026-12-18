@@ -273,8 +273,20 @@ export const GameSelectScreen: React.FC<GameSelectScreenProps> = ({
             <DoorOpen className="h-4 w-4" />
             <span>방 코드 입장</span>
           </button>
-          <span className="hidden sm:inline text-xs text-[#9AA8A0] whitespace-nowrap">
-            {connected ? '서버 연결됨' : '연결 중...'}
+          <span
+            data-connection-status={connected ? 'connected' : 'connecting'}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] sm:text-xs font-medium whitespace-nowrap ${
+              connected
+                ? 'border-emerald-500/35 bg-emerald-950/50 text-emerald-200'
+                : 'border-amber-400/45 bg-amber-950/60 text-amber-200'
+            }`}
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${
+                connected ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'
+              }`}
+            />
+            <span>{connected ? '서버 연결됨' : '연결 중...'}</span>
           </span>
         </div>
       </header>

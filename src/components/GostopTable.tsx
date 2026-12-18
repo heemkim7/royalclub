@@ -14,6 +14,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { GOSTOP_BOMB_PASS_CARD_ID } from '../games/gostop';
 import type { HwatuCard } from '../games/hwatuDeck';
 import type { GostopPublicSeat, GostopSnapshot } from '../games/snapshotTypes';
 import type { SeatReaction } from '../poker/types';
@@ -109,16 +110,27 @@ export const GostopTable: React.FC<GostopTableProps> = ({
 
   const floorMonthSet = useMemo(() => new Set(snapshot.floor.map((c) => c.month)), [snapshot.floor]);
 
+  const bombableMonths = useMemo(() => {
+    const set = new Set<number>();
+    if (!snapshot.rules?.enableBomb || !heroSeat?.hand) return set;
+    const counts = new Map<number, number>();
+    for (const c of heroSeat.hand) counts.set(c.month, (counts.get(c.month) ?? 0) + 1);
+    counts.forEach((cnt, m) => {
+      if (cnt === 3 && floorMonthSet.has(m)) set.add(m);
+    });
+    return set;
+  }, [heroSeat?.hand, floorMonthSet, snapshot.rules?.enableBomb]);
+
   const shakeableMonths = useMemo(() => {
     if (!heroSeat?.hand) return new Set<number>();
     const counts = new Map<number, number>();
     for (const c of heroSeat.hand) counts.set(c.month, (counts.get(c.month) ?? 0) + 1);
     const set = new Set<number>();
     counts.forEach((cnt, m) => {
-      if (cnt === 3) set.add(m);
+      if (cnt === 3 && !bombableMonths.has(m)) set.add(m);
     });
     return set;
-  }, [heroSeat?.hand]);
+  }, [heroSeat?.hand, bombableMonths]);
 
   useEffect(() => {
     setWantShake(false);
@@ -294,6 +306,11 @@ export const GostopTable: React.FC<GostopTableProps> = ({
             {snapshot.maxSeats === 2 ? '맞고 2인' : '고스톱 3인'}
           </span>
           <span className="font-semibold text-xs sm:text-sm text-[#F5E0A3] truncate">{snapshot.roomName}</span>
+          {(snapshot.carryOverMultiplier ?? 1) > 1 && (
+            <span className="rounded border border-amber-400/60 bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-200 whitespace-nowrap">
+              이월 ×{snapshot.carryOverMultiplier}
+            </span>
+          )}
           <div className="hidden md:flex items-center gap-2 text-xs text-[#C4A8AD] whitespace-nowrap tabular-nums shrink-0">
             <span>점당 {snapshot.pointValue.toLocaleString()}</span>
             <span>·</span>
@@ -735,16 +752,38 @@ export const GostopTable: React.FC<GostopTableProps> = ({
                 </button>
               )}
 
+              {(heroSeat.bombPassCount ?? 0) > 0 && isHeroTurn && snapshot.phase === 'PLAY_HAND' && (
+                <button
+                  type="button"
+                  data-gostop-bomb-pass="true"
+                  onClick={() => {
+                    pokerSound.unlock();
+                    lastHeroPlayAtRef.current = Date.now();
+                    pokerSound.playHwatuToss(false);
+                    onPlayCard(GOSTOP_BOMB_PASS_CARD_ID, false);
+                  }}
+                  className="mr-1 inline-flex shrink-0 items-center gap-1 rounded-lg border border-rose-400/60 bg-rose-900/50 px-3 py-2 short:px-2 short:py-1 text-xs short:text-[11px] font-extrabold text-rose-100 hover:bg-rose-800/70 whitespace-nowrap"
+                >
+                  <span>💣 폭탄패 뒤집기 ({heroSeat.bombPassCount}장)</span>
+                </button>
+              )}
+
               {heroSeat.hand?.map((card) => {
                 const matchesFloor = floorMonthSet.has(card.month);
+                const isBombReady = bombableMonths.has(card.month);
                 const canPlay = isHeroTurn && snapshot.phase === 'PLAY_HAND';
                 return (
-                  <div key={card.id} className="shrink-0">
+                  <div key={card.id} className="relative shrink-0">
+                    {isBombReady && canPlay && (
+                      <span className="pointer-events-none absolute -top-2 left-1/2 -translate-x-1/2 z-10 rounded bg-rose-600 px-1 py-[1px] text-[9px] font-extrabold text-white shadow whitespace-nowrap">
+                        💣 폭탄
+                      </span>
+                    )}
                     <HwatuCardView
                       card={card}
                       size="md"
                       clickable={canPlay}
-                      highlighted={canPlay && matchesFloor}
+                      highlighted={canPlay && (matchesFloor || isBombReady)}
                       onMouseEnter={() => setHoveredMonth(card.month)}
                       onMouseLeave={() => setHoveredMonth(null)}
                       onClick={() => handlePlay(card)}

@@ -16,13 +16,19 @@ import type {
   GostopPendingTurn,
   GostopPhase,
   GostopRoundResult,
+  GostopRules,
   GostopScoreBreakdown,
   GostopSoundEvent,
 } from './gostop.ts';
 import type { HwatuCard } from './hwatuDeck.ts';
 import type { LexioPhase, LexioPlayCombo, LexioTile } from './lexio.ts';
 import type { LiarPhase } from './liarGame.ts';
-import type { LiarsDiceBid, LiarsDicePhase, LiarsDiceRevealResult } from './liarsDice.ts';
+import type {
+  LiarsDiceBid,
+  LiarsDicePhase,
+  LiarsDiceRevealResult,
+  LiarsDiceRules,
+} from './liarsDice.ts';
 import type { OneCardCard, OneCardPhase } from './onecard.ts';
 import type { PresidentCard, PresidentPhase, PresidentPlayCombo, PresidentTitle } from './president.ts';
 import type { GameType } from './registry.ts';
@@ -169,6 +175,7 @@ export interface GostopPublicSeat {
   goCount: number;
   lastGoScore: number;
   shakeCount: number;
+  bombPassCount: number;
   bbukCount: number;
   score: GostopScoreBreakdown;
   isTurn: boolean;
@@ -184,6 +191,8 @@ export interface GostopSnapshot {
   maxSeats: 2 | 3;
   pointValue: number;
   startingChips: number;
+  rules?: GostopRules;
+  carryOverMultiplier?: number;
   handNumber: number;
   phase: GostopPhase;
   paused: boolean;
@@ -227,6 +236,7 @@ export interface LiarsDiceSnapshot {
   ante: number;
   startingChips: number;
   turnTimeoutSec: number;
+  rules?: LiarsDiceRules;
   matchNumber: number;
   roundNumber: number;
   phase: LiarsDicePhase;
@@ -615,5 +625,11 @@ export interface CreateRoomPayload {
     startingChips?: number;
     turnTimeoutSec?: number;
     autoBlindUp?: boolean;
+    gostopEnableBomb?: boolean;
+    gostopEnableChongtong?: boolean;
+    gostopEnableGobak?: boolean;
+    gostopEnableNagariCarryover?: boolean;
+    liarsAllowSpotOn?: boolean;
+    liarsHalfRuleForOnes?: boolean;
   };
 }

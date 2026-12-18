@@ -5,6 +5,7 @@ import {
   decideGostopBotMove,
   evaluateGostopScore,
   forfeitGostopSeat,
+  GOSTOP_BOMB_PASS_CARD_ID,
   playGostopCard,
   startGostopHand,
   submitGostopDecision,
@@ -34,6 +35,7 @@ import {
 import type { SevenPokerSeat, SevenPokerState } from './sevenPoker.ts';
 import {
   callLiarsChallenge,
+  callLiarsSpotOn,
   countMatchingDiceInPool,
   decideLiarsBotMove,
   forfeitLiarsSeat,
@@ -975,3 +977,447 @@ test('Lexio official rules: deck scaling, suit/number power, special straights, 
     assert.notEqual(state.currentTurnIndex, cur);
   }
 });
+
+test('Part A.1: Seotda side-pot Gusa never evaporates chips + 120-hand uneven-stack randomized simulation conserves chips', () => {
+  const deck = createSeotdaDeck();
+  const byId = (id: string) => deck.find((c) => c.id === id)!;
+
+  // Deterministic unit check: allowRematch = false resolves Gusa vs 갑오 normally (갑오 wins 9 vs 3)
+  const sidePotNoRematch = resolveSeotdaComparison(
+    [
+      { playerId: 'p1', pair: [byId('04-1'), byId('09-1')] }, // 일반 구사 (끗 3)
+      { playerId: 'p2', pair: [byId('02-0'), byId('07-0')] }, // 갑오 (9끗)
+    ],
+    false
+  );
+  assert.equal(sidePotNoRematch.isRematch, false);
+  assert.deepEqual(sidePotNoRematch.winnerIds, ['p2']);
+
+  // End-to-end 3-player Seotda showdown with main pot (pIdx=0) + side pot (pIdx=1) where side-pot has Gusa
+  const state = makeSeotdaState('seotda_2', 3, 5000);
+  state.seats[0]!.chips = 500;
+  state.seats[1]!.chips = 5000;
+  state.seats[2]!.chips = 5000;
+  assert.equal(startSeotdaHand(state), true);
+  // Override dealt cards deterministically:
+  // Seat 0 (short stack 500): 38광땡 wins main pot
+  // Seat 1 (5000): 4-9 일반 구사
+  // Seat 2 (5000): 2-7 갑오
+  state.seats[0]!.cards = [byId('03-0'), byId('08-0')];
+  state.seats[1]!.cards = [byId('04-1'), byId('09-1')];
+  state.seats[2]!.cards = [byId('02-0'), byId('07-0')];
+
+  // Force all 3 players ALL_IN
+  for (let step = 0; step < 20 && state.phase !== 'SHOWDOWN'; step++) {
+    const idx = state.currentTurnIndex;
+    assert.ok(idx >= 0);
+    const res = applySeotdaAction(state, idx, step < 3 ? 'ALL_IN' : 'CALL');
+    if (!res.ok) {
+      assert.equal(applySeotdaAction(state, idx, 'CALL').ok, true);
+    }
+  }
+  assert.equal(state.phase, 'SHOWDOWN');
+  assert.equal(state.isRematch, false);
+  assert.equal(state.winners.length, 2);
+  assert.ok(state.winners[1].winnerIds.length > 0, 'Side pot winnerIds must never be empty');
+  assert.equal(
+    state.seats.reduce((sum, s) => sum + (s?.chips ?? 0), 0),
+    10500,
+    'Main + side pot chips must be 100% conserved'
+  );
+
+  // 120-hand randomized uneven-stack all-in/side-pot stress simulation
+  let seed = 1337;
+  const rand = (max: number) => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed % max;
+  };
+  for (let h = 0; h < 120; h++) {
+    const sim = makeSeotdaState(h % 2 === 0 ? 'seotda_2' : 'seotda_3', 5, 1000);
+    for (const s of sim.seats) {
+      if (s) s.chips = 300 + rand(7000);
+    }
+    const startTotal = sim.seats.reduce((sum, s) => sum + (s?.chips ?? 0), 0);
+    assert.equal(startSeotdaHand(sim, undefined, rand), true);
+
+    let safety = 0;
+    while (sim.phase !== 'SHOWDOWN' || sim.isRematch) {
+      if (sim.phase === 'SHOWDOWN' && sim.isRematch) {
+        startSeotdaHand(sim, true, rand);
+        continue;
+      }
+      if (sim.phase === 'PICK_2') {
+        for (const s of sim.seats) {
+          if (s && !s.folded && !s.chosenIndices) {
+            const pick: [number, number] = rand(2) === 0 ? [0, 1] : [1, 2];
+            assert.equal(submitSeotdaPick2(sim, s.seatIndex, pick).ok, true);
+          }
+        }
+        continue;
+      }
+      const turn = sim.currentTurnIndex;
+      const roll = rand(10);
+      let ok = false;
+      if (roll < 3) ok = applySeotdaAction(sim, turn, 'ALL_IN').ok;
+      if (!ok) {
+        const dec = decideSeotdaBotAction(sim, turn);
+        ok = applySeotdaAction(sim, turn, dec.action, dec.raiseTo).ok;
+      }
+      assert.equal(ok, true);
+      safety++;
+      assert.ok(safety < 250);
+    }
+    const endTotal = sim.seats.reduce((sum, s) => sum + (s?.chips ?? 0), 0);
+    assert.equal(endTotal, startTotal, `Seotda hand #${h} leaked chips`);
+  }
+});
+
+test('Part A.2: Seven Poker choice rejects NaN/out-of-range indices + 100-hand randomized uneven-stack simulation conserves chips', () => {
+  const s = makeSevenState(3, 5000);
+  assert.equal(startSevenPokerHand(s), true);
+  assert.equal(s.phase, 'CHOICE');
+
+  assert.equal(submitSevenPokerChoice(s, 0, Number.NaN, 1).ok, false);
+  assert.equal(submitSevenPokerChoice(s, 0, 0, Number.NaN).ok, false);
+  assert.equal(submitSevenPokerChoice(s, 0, -1, 1).ok, false);
+  assert.equal(submitSevenPokerChoice(s, 0, 0, 4).ok, false);
+  assert.equal(submitSevenPokerChoice(s, 0, 1.5, 2).ok, false);
+  assert.equal(submitSevenPokerChoice(s, 0, 2, 2).ok, false);
+  assert.equal(s.seats[0]!.cards.length, 4, 'Invalid choice must NOT modify cards');
+  assert.equal(s.seats[0]!.choiceDone, false);
+
+  // Valid choice works
+  assert.equal(submitSevenPokerChoice(s, 0, 0, 1).ok, true);
+  assert.equal(s.seats[0]!.cards.length, 3);
+  assert.equal(s.seats[0]!.choiceDone, true);
+
+  // 100-hand randomized uneven-stack Seven Poker simulation
+  let seed = 424242;
+  const rand = (max: number) => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed % max;
+  };
+  for (let h = 0; h < 100; h++) {
+    const sim = makeSevenState(5, 1000);
+    for (const seat of sim.seats) {
+      if (seat) seat.chips = 350 + rand(8000);
+    }
+    const startTotal = sim.seats.reduce((acc, seat) => acc + (seat?.chips ?? 0), 0);
+    assert.equal(startSevenPokerHand(sim, rand), true);
+
+    for (const seat of sim.seats) {
+      if (seat && !seat.folded) {
+        const d = rand(4);
+        const o = (d + 1 + rand(3)) % 4;
+        assert.equal(submitSevenPokerChoice(sim, seat.seatIndex, d, o).ok, true);
+      }
+    }
+
+    let safety = 0;
+    while (sim.phase !== 'SHOWDOWN') {
+      const turn = sim.currentTurnIndex;
+      let ok = false;
+      if (rand(8) === 0) ok = applySevenPokerAction(sim, turn, 'ALL_IN').ok;
+      if (!ok) {
+        const dec = decideSevenBotAction(sim, turn);
+        ok = applySevenPokerAction(sim, turn, dec.action, dec.raiseTo).ok;
+      }
+      assert.equal(ok, true);
+      safety++;
+      assert.ok(safety < 300);
+    }
+
+    const endTotal = sim.seats.reduce((acc, seat) => acc + (seat?.chips ?? 0), 0);
+    assert.equal(endTotal, startTotal, `SevenPoker hand #${h} leaked chips`);
+  }
+});
+
+test('Part B.1: President revolution flips currentTrick.power to post-revolution order immediately', () => {
+  const seats: (PresidentSeat | null)[] = [0, 1, 2].map((i) =>
+    makePresidentSeat(i, `pr-${i}`, `P${i}`, 10000, false)
+  );
+  const state: PresidentState = {
+    roomId: 'REV-TEST',
+    hostId: 'pr-0',
+    roomName: '혁명 테스트',
+    maxSeats: 3,
+    ante: 100,
+    startingChips: 10000,
+    turnTimeoutSec: 0,
+    handNumber: 1,
+    phase: 'PLAYING',
+    paused: false,
+    seats,
+    revolution: false,
+    currentTrick: null,
+    lastPlayedSeatIndex: -1,
+    currentTurnIndex: 0,
+    turnDeadline: null,
+    finishCount: 0,
+    lastEventBanner: null,
+    actionSeq: 0,
+    lastSoundEvent: null,
+    handLogs: [],
+  };
+
+  seats[0]!.inRound = true;
+  seats[0]!.hand = [
+    { id: '5-s', rank: 5, suit: 's' },
+    { id: '5-h', rank: 5, suit: 'h' },
+    { id: '5-d', rank: 5, suit: 'd' },
+    { id: '5-c', rank: 5, suit: 'c' },
+    { id: '9-s', rank: 9, suit: 's' },
+  ];
+  seats[1]!.inRound = true;
+  seats[1]!.hand = [
+    { id: '6-s', rank: 6, suit: 's' },
+    { id: '6-h', rank: 6, suit: 'h' },
+    { id: '6-d', rank: 6, suit: 'd' },
+    { id: '6-c', rank: 6, suit: 'c' },
+    { id: '4-s', rank: 4, suit: 's' },
+    { id: '4-h', rank: 4, suit: 'h' },
+    { id: '4-d', rank: 4, suit: 'd' },
+    { id: '4-c', rank: 4, suit: 'c' },
+  ];
+  seats[2]!.inRound = true;
+  seats[2]!.hand = [{ id: '10-s', rank: 10, suit: 's' }];
+
+  // Seat 0 plays 5 four-of-a-kind -> revolution turns ON!
+  const revPlay = playPresidentCards(state, 0, ['5-s', '5-h', '5-d', '5-c']);
+  assert.equal(revPlay.ok, true, revPlay.error);
+  assert.equal(state.revolution, true);
+  assert.equal(state.currentTurnIndex, 1);
+
+  // Under revolution (reversed order: 2 weakest < A < ... < 6 < 5 < 4 < 3 strongest),
+  // 6 four-of-a-kind MUST BE REJECTED against 5 four-of-a-kind!
+  const try6Quads = playPresidentCards(state, 1, ['6-s', '6-h', '6-d', '6-c']);
+  assert.equal(try6Quads.ok, false);
+
+  // 4 four-of-a-kind IS stronger than 5 four-of-a-kind under revolution -> ACCEPTED (and flips revolution back OFF)
+  const try4Quads = playPresidentCards(state, 1, ['4-s', '4-h', '4-d', '4-c']);
+  assert.equal(try4Quads.ok, true, try4Quads.error);
+  assert.equal(state.revolution, false);
+});
+
+test('Part B.2 & B.4: Liar’s Dice missing bidder voiding, Spot-On (딱!), and half-rule for 1s', () => {
+  const seats: (LiarsDiceSeat | null)[] = [0, 1, 2].map((i) =>
+    makeLiarsSeat(i, `ld-${i}`, `주사위${i}`, 10000, false)
+  );
+  const state: LiarsDiceState = {
+    roomId: 'LD-RULES',
+    hostId: 'ld-0',
+    roomName: '라이어 규칙',
+    maxSeats: 3,
+    ante: 100,
+    startingChips: 10000,
+    turnTimeoutSec: 0,
+    rules: { allowSpotOn: true, halfRuleForOnes: true },
+    matchNumber: 1,
+    roundNumber: 1,
+    phase: 'BIDDING',
+    paused: false,
+    seats,
+    pot: 1500,
+    starterIndex: 0,
+    currentTurnIndex: 0,
+    turnDeadline: null,
+    currentBid: null,
+    lastReveal: null,
+    winnerSeatIndex: null,
+    winnerPlayerId: null,
+    winnerName: null,
+    actionSeq: 0,
+    lastSoundEvent: null,
+    handLogs: [],
+  };
+
+  seats[0]!.inMatch = true;
+  seats[0]!.dice = [1, 3, 5];
+  seats[1]!.inMatch = true;
+  seats[1]!.dice = [3, 4, 6];
+  seats[2]!.inMatch = true;
+  seats[2]!.dice = [2, 3, 6];
+
+  // Part B.4a: Half rule for ★1
+  assert.equal(placeLiarsBid(state, 0, 5, 3).ok, true); // 3눈 5개 (turn -> 1)
+  assert.equal(isValidLiarsBid(state.currentBid, 2, 1, 9, true), false); // ceil(5/2)=3 needed
+  assert.equal(isValidLiarsBid(state.currentBid, 3, 1, 9, true), true);
+  assert.equal(placeLiarsBid(state, 1, 3, 1).ok, true); // ★1 3개 (turn -> 2)
+  assert.equal(isValidLiarsBid(state.currentBid, 6, 2, 9, true), false); // 3*2+1=7 needed when leaving ★1
+  assert.equal(isValidLiarsBid(state.currentBid, 7, 2, 9, true), true);
+
+  // Part B.2: Bidder (seat 1) leaves and seat becomes null while currentTurnIndex = 2
+  state.seats[1] = null;
+  const challengeOrphan = callLiarsChallenge(state, 2);
+  assert.equal(challengeOrphan.ok, true);
+  assert.equal(state.currentBid, null);
+  assert.equal(state.phase, 'BIDDING');
+  assert.equal(state.currentTurnIndex, 2);
+
+  // Part B.4b: Spot-On exact hit vs miss (actual 3s + ★1 = 4 across seats 0 & 2: [1,3,5] + [2,3,6] => 3 total: 1,3,3!)
+  // Seats 0=[1,3,5], 2=[2,3,6], add seat 1 back with [3,4,6] -> total 3s (counting ★1) = 1 + 1 + 1 + 1 = 4!
+  state.seats[1] = makeLiarsSeat(1, 'ld-1', '주사위1', 10000, false);
+  state.seats[1]!.inMatch = true;
+  state.seats[1]!.dice = [3, 4, 6];
+  assert.equal(placeLiarsBid(state, 2, 4, 3).ok, true); // turn -> 0
+  const spotHit = callLiarsSpotOn(state, 0);
+  assert.equal(spotHit.ok, true, spotHit.error);
+  assert.equal(state.lastReveal?.callType, 'spot_on');
+  assert.equal(state.lastReveal?.spotOnSuccess, true);
+  assert.equal(state.seats[0]!.dice.length, 3, 'Spot-On winner keeps all dice');
+  assert.equal(state.seats[1]!.dice.length, 2, 'Other player 1 loses 1 die');
+  assert.equal(state.seats[2]!.dice.length, 2, 'Other player 2 loses 1 die');
+
+  // Spot-On miss removes 1 die from caller
+  assert.equal(startNextLiarsRound(state), true);
+  const totalDice = state.seats.reduce((a, s) => a + (s?.dice.length ?? 0), 0);
+  const caller = state.currentTurnIndex;
+  assert.equal(placeLiarsBid(state, caller, 1, 2).ok, true);
+  const nextCaller = state.currentTurnIndex;
+  // Set deterministic dice so count != 1
+  state.seats[0]!.dice = [2, 2, 2];
+  state.seats[1]!.dice = [2, 4];
+  state.seats[2]!.dice = [5, 6];
+  const beforeLen = state.seats[nextCaller]!.dice.length;
+  const spotMiss = callLiarsSpotOn(state, nextCaller);
+  assert.equal(spotMiss.ok, true, spotMiss.error);
+  assert.equal(state.lastReveal?.spotOnSuccess, false);
+  assert.equal(state.seats[nextCaller]!.dice.length, beforeLen - 1);
+  assert.ok(totalDice > 0);
+});
+
+test('Part B.3: Go-Stop optional rules (폭탄, 총통, 고박, 나가리 2배 이월)', () => {
+  const deck = createHwatuDeck();
+  const byId = (id: string) => deck.find((c) => c.id === id)!;
+
+  // 1. 총통 (Chongtong): 4 cards of same month in starting hand triggers immediate 10pt win
+  const gsChong = makeGostopState(2, 20000);
+  gsChong.rules = { enableBomb: false, enableChongtong: true, enableGobak: false, enableNagariCarryover: false };
+  // Use deterministic custom RNG? Easier: verify startGostopHand triggers finishGostopChongtong if we test both,
+  // or feed deterministic deck order via custom randomInt! Notice shuffleHwatu swaps elements using randomInt(i+1).
+  // Actually if randomInt always returns 0, deck order is deterministic! Even simpler: let's search seed or inspect.
+  //Wait: let's verify Chongtong by placing 4 cards of month 1 in the positions popped by seat 0!
+  // With randomInt = () => 0, Fisher-Yates shifts index 0 to top cleanly, or let's loop random seeds to hit a Chongtong?
+  // Wait: probability of Chongtong in 10 cards is ~1/200, super fast to find a fixed seed in <1ms!
+  let chongSeed = 0;
+  for (let s = 1; s < 5000; s++) {
+    let seed = s;
+    const probe = makeGostopState(2, 20000);
+    probe.rules = { enableBomb: false, enableChongtong: true, enableGobak: false, enableNagariCarryover: false };
+    startGostopHand(probe, (max) => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed % max;
+    });
+    if (probe.phase === 'ROUND_END' && probe.roundResult?.finalScore === 10) {
+      chongSeed = s;
+      assert.equal(probe.seats[0]!.chips + probe.seats[1]!.chips, 40000);
+      assert.ok(probe.roundResult.reasonKo.includes('총통'));
+      break;
+    }
+  }
+  assert.ok(chongSeed > 0, 'Expected to trigger Chongtong with deterministic seed');
+
+  // Same seed with enableChongtong: false must NOT trigger instant win
+  {
+    let seed = chongSeed;
+    const offState = makeGostopState(2, 20000);
+    offState.rules = { enableBomb: false, enableChongtong: false, enableGobak: false, enableNagariCarryover: false };
+    startGostopHand(offState, (max) => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed % max;
+    });
+    assert.equal(offState.phase, 'PLAY_HAND');
+  }
+
+  // 2. 폭탄 (Bomb) + 폭탄패 뒤집기 + 48-card conservation
+  const gsBomb = makeGostopState(2, 20000);
+  gsBomb.rules = { enableBomb: true, enableChongtong: false, enableGobak: false, enableNagariCarryover: false };
+  gsBomb.phase = 'PLAY_HAND';
+  gsBomb.turnSeatIndex = 0;
+  gsBomb.seats[0]!.inRound = true;
+  gsBomb.seats[1]!.inRound = true;
+  gsBomb.seats[0]!.hand = [byId('01-0'), byId('01-1'), byId('01-2')];
+  gsBomb.seats[1]!.hand = [byId('02-0'), byId('03-0'), byId('04-0')];
+  gsBomb.seats[1]!.captured.pi = [byId('05-2')];
+  gsBomb.floor = [byId('01-3'), byId('06-0')];
+  gsBomb.deck = [byId('07-0'), byId('08-0')];
+
+  assert.equal(playGostopCard(gsBomb, 0, '01-0').ok, true);
+  assert.equal(gsBomb.seats[0]!.hand.length, 0);
+  assert.equal(gsBomb.seats[0]!.shakeCount, 1);
+  assert.equal(gsBomb.seats[0]!.bombPassCount, 2);
+  assert.equal(gsBomb.seats[0]!.captured.gwang.length, 1);
+  assert.equal(gsBomb.seats[0]!.captured.pi.length, 3); // 01-2, 01-3 + stolen 05-2!
+  // Seat 1 takes turn, then Seat 0 can use GOSTOP_BOMB_PASS_CARD_ID
+  assert.equal(gsBomb.turnSeatIndex, 1);
+  assert.equal(playGostopCard(gsBomb, 1, '02-0').ok, true);
+  assert.equal(gsBomb.turnSeatIndex, 0);
+  assert.equal(playGostopCard(gsBomb, 0, GOSTOP_BOMB_PASS_CARD_ID).ok, true);
+  assert.equal(gsBomb.seats[0]!.bombPassCount, 1);
+
+  // 3. 고박 (Gobak): 3-player 독박 & 2-player 2x
+  const gsGobak3 = makeGostopState(3, 50000);
+  gsGobak3.rules = { enableBomb: false, enableChongtong: false, enableGobak: true, enableNagariCarryover: false };
+  gsGobak3.phase = 'PLAY_HAND';
+  gsGobak3.turnSeatIndex = 0;
+  for (const s of gsGobak3.seats) s!.inRound = true;
+  gsGobak3.seats[0]!.hand = [byId('01-0')];
+  gsGobak3.seats[0]!.captured = {
+    gwang: [byId('01-1'), byId('03-0'), byId('08-0')], // 3점
+    animal: [],
+    ribbon: [],
+    pi: [
+      byId('02-2'), byId('02-3'), byId('04-2'), byId('04-3'),
+      byId('05-2'), byId('05-3'), byId('06-2'), byId('06-3'),
+    ],
+  };
+  gsGobak3.seats[0]!.score = evaluateGostopScore(gsGobak3.seats[0]!.captured);
+  gsGobak3.seats[1]!.goCount = 1; // Seat 1 called GO -> must cover Seat 2!
+  gsGobak3.seats[1]!.captured.pi = [byId('07-2'), byId('07-3'), byId('09-2'), byId('09-3'), byId('10-2')]; // 5 pi (no 피박)
+  gsGobak3.seats[1]!.captured.gwang = [byId('11-0')]; // no 광박
+  gsGobak3.seats[1]!.score = evaluateGostopScore(gsGobak3.seats[1]!.captured);
+  gsGobak3.seats[2]!.goCount = 0;
+  gsGobak3.seats[2]!.captured.pi = [byId('10-3'), byId('12-1'), byId('12-2'), byId('12-3'), byId('01-2')];
+  gsGobak3.seats[2]!.captured.gwang = [byId('12-0')];
+  gsGobak3.seats[2]!.score = evaluateGostopScore(gsGobak3.seats[2]!.captured);
+  gsGobak3.floor = [byId('03-2')];
+  gsGobak3.deck = [];
+  // Play last card (misses floor) -> auto-STOP (no cards left)
+  assert.equal(playGostopCard(gsGobak3, 0, '01-0').ok, true);
+  assert.equal(gsGobak3.phase, 'ROUND_END');
+  assert.ok(gsGobak3.roundResult!.multipliers.includes('고박 (독박)'));
+  assert.equal(gsGobak3.roundResult!.payouts['g2'], 0, 'Non-GO loser pays 0 under 3p 고박');
+  assert.equal(gsGobak3.roundResult!.payouts['g1'], -600, 'GO-calling loser covers both opponents');
+  assert.equal(gsGobak3.seats.reduce((a, s) => a + s!.chips, 0), 150000);
+
+  // 4. 나가리 2배 이월 (Nagari Carryover)
+  const gsNagari = makeGostopState(2, 20000);
+  gsNagari.rules = { enableBomb: false, enableChongtong: false, enableGobak: false, enableNagariCarryover: true };
+  gsNagari.phase = 'PLAY_HAND';
+  gsNagari.turnSeatIndex = 0;
+  gsNagari.seats[0]!.inRound = true;
+  gsNagari.seats[1]!.inRound = true;
+  gsNagari.seats[0]!.hand = [byId('01-0')];
+  gsNagari.seats[1]!.hand = [];
+  gsNagari.floor = [byId('02-0')];
+  gsNagari.deck = [];
+  assert.equal(playGostopCard(gsNagari, 0, '01-0').ok, true);
+  assert.equal(gsNagari.phase, 'ROUND_END');
+  assert.equal(gsNagari.carryOverMultiplier, 2);
+  assert.ok(gsNagari.roundResult!.reasonKo.includes('2배 이월'));
+
+  // Next win applies carryOverMultiplier and resets it to 1
+  gsNagari.phase = 'GO_STOP_DECISION';
+  gsNagari.turnSeatIndex = 0;
+  gsNagari.seats[0]!.captured = {
+    gwang: [byId('01-0'), byId('03-0'), byId('08-0')],
+    animal: [],
+    ribbon: [byId('01-1'), byId('02-1'), byId('03-1'), byId('04-1')],
+    pi: [],
+  };
+  gsNagari.seats[0]!.score = evaluateGostopScore(gsNagari.seats[0]!.captured);
+  assert.equal(submitGostopDecision(gsNagari, 0, 'STOP').ok, true);
+  assert.ok(gsNagari.roundResult!.multipliers.includes('나가리 이월 (×2)'));
+  assert.equal(gsNagari.carryOverMultiplier, 1);
+});
+

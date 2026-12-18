@@ -43,6 +43,12 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
   const [startingChips, setStartingChips] = useState<number>(meta.defaultStartingChips);
   const [turnTimeoutSec, setTurnTimeoutSec] = useState(25);
   const [autoBlindUp, setAutoBlindUp] = useState(false);
+  const [gostopEnableBomb, setGostopEnableBomb] = useState(false);
+  const [gostopEnableChongtong, setGostopEnableChongtong] = useState(false);
+  const [gostopEnableGobak, setGostopEnableGobak] = useState(false);
+  const [gostopEnableNagariCarryover, setGostopEnableNagariCarryover] = useState(false);
+  const [liarsAllowSpotOn, setLiarsAllowSpotOn] = useState(false);
+  const [liarsHalfRuleForOnes, setLiarsHalfRuleForOnes] = useState(false);
   const [initialBots, setInitialBots] = useState(0);
 
   useEffect(() => {
@@ -53,6 +59,12 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
     setSmallBlind(50);
     setBigBlind(100);
     setAnte(m.defaultAnteOrBB);
+    setGostopEnableBomb(false);
+    setGostopEnableChongtong(false);
+    setGostopEnableGobak(false);
+    setGostopEnableNagariCarryover(false);
+    setLiarsAllowSpotOn(false);
+    setLiarsHalfRuleForOnes(false);
     setInitialBots(0);
   }, [gameType, open]);
 
@@ -96,6 +108,12 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
         startingChips: cleanStack,
         turnTimeoutSec,
         autoBlindUp,
+        gostopEnableBomb,
+        gostopEnableChongtong,
+        gostopEnableGobak,
+        gostopEnableNagariCarryover,
+        liarsAllowSpotOn,
+        liarsHalfRuleForOnes,
       },
       Math.min(initialBots, maxSeats - 1)
     );
@@ -359,6 +377,79 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                 className="h-4 w-4 accent-[#D4AF37]"
               />
             </label>
+          )}
+
+          {gameType === 'gostop' && (
+            <div className="space-y-1.5">
+              <span className="block text-xs font-medium text-[#A3B1AA]">선택 규칙 (ON/OFF)</span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                {[
+                  {
+                    id: 'gostop-bomb',
+                    label: '폭탄 (같은 월 3장+바닥 1장)',
+                    checked: gostopEnableBomb,
+                    onChange: setGostopEnableBomb,
+                  },
+                  {
+                    id: 'gostop-chongtong',
+                    label: '총통 (같은 월 4장 즉시 10점)',
+                    checked: gostopEnableChongtong,
+                    onChange: setGostopEnableChongtong,
+                  },
+                  {
+                    id: 'gostop-gobak',
+                    label: '고박 (고 선언자 독박·2배)',
+                    checked: gostopEnableGobak,
+                    onChange: setGostopEnableGobak,
+                  },
+                  {
+                    id: 'gostop-nagari',
+                    label: '나가리 다음 판 2배 이월',
+                    checked: gostopEnableNagariCarryover,
+                    onChange: setGostopEnableNagariCarryover,
+                  },
+                ].map((opt) => (
+                  <label
+                    key={opt.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#08120E] px-3 py-2 text-xs cursor-pointer"
+                  >
+                    <span className="text-[#D4DDD8]">{opt.label}</span>
+                    <input
+                      type="checkbox"
+                      checked={opt.checked}
+                      onChange={(e) => opt.onChange(e.target.checked)}
+                      className="h-4 w-4 shrink-0 accent-[#D4AF37]"
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {gameType === 'liars_dice' && (
+            <div className="space-y-1.5">
+              <span className="block text-xs font-medium text-[#A3B1AA]">선택 규칙 (ON/OFF)</span>
+              <div className="space-y-1.5">
+                <label className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#08120E] px-3.5 py-2.5 text-xs sm:text-sm cursor-pointer">
+                  <span className="text-[#D4DDD8]">스팟온 / 딱! 선언 (정확히 맞으면 타인 -1)</span>
+                  <input
+                    type="checkbox"
+                    checked={liarsAllowSpotOn}
+                    onChange={(e) => setLiarsAllowSpotOn(e.target.checked)}
+                    className="h-4 w-4 shrink-0 accent-[#D4AF37]"
+                  />
+                </label>
+                <label className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#08120E] px-3.5 py-2.5 text-xs sm:text-sm cursor-pointer">
+                  <span className="text-[#D4DDD8]">★1(조커) 전환 시 수량 절반 (복귀 2배+1)</span>
+                  <input
+                    type="checkbox"
+                    checked={liarsHalfRuleForOnes}
+                    onChange={(e) => setLiarsHalfRuleForOnes(e.target.checked)}
+                    className="h-4 w-4 shrink-0 accent-[#D4AF37]"
+                  />
+                </label>
+              </div>
+            </div>
           )}
 
           <div className="flex items-center justify-end gap-2 pt-2">

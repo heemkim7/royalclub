@@ -48,6 +48,7 @@ import {
 import type { LiarGameState } from '../games/liarGame.ts';
 import {
   callLiarsChallenge,
+  callLiarsSpotOn,
   decideLiarsBotMove,
   forfeitLiarsSeat,
   placeLiarsBid,
@@ -281,6 +282,7 @@ const GAME_ACTION_TYPES = new Set([
   'gostop_decision',
   'liars_bid',
   'liars_challenge',
+  'liars_spot_on',
   'yacht_hold',
   'yacht_roll',
   'yacht_select',
@@ -730,6 +732,13 @@ export class RealtimeEngine {
           maxSeats,
           pointValue,
           startingChips,
+          rules: {
+            enableBomb: Boolean(rawSettings?.gostopEnableBomb),
+            enableChongtong: Boolean(rawSettings?.gostopEnableChongtong),
+            enableGobak: Boolean(rawSettings?.gostopEnableGobak),
+            enableNagariCarryover: Boolean(rawSettings?.gostopEnableNagariCarryover),
+          },
+          carryOverMultiplier: 1,
           handNumber: 0,
           phase: 'WAITING',
           paused: false,
@@ -758,6 +767,10 @@ export class RealtimeEngine {
           ante,
           startingChips,
           turnTimeoutSec,
+          rules: {
+            allowSpotOn: Boolean(rawSettings?.liarsAllowSpotOn),
+            halfRuleForOnes: Boolean(rawSettings?.liarsHalfRuleForOnes),
+          },
           matchNumber: 0,
           roundNumber: 0,
           phase: 'WAITING',
@@ -1271,6 +1284,34 @@ export class RealtimeEngine {
     this.scheduleNextStep(room);
   }
 
+  private applyLiarsTimeoutFallback(state: LiarsDiceState, seatIndex: number): void {
+    if (state.phase !== 'BIDDING' || state.currentTurnIndex !== seatIndex) return;
+    if (state.currentBid) {
+      const challengeRes = callLiarsChallenge(state, seatIndex);
+      if (challengeRes.ok) {
+        if (state.phase === 'BIDDING' && state.currentTurnIndex === seatIndex && !state.currentBid) {
+          const bidRes = placeLiarsBid(state, seatIndex, 1, 2);
+          if (!bidRes.ok) forfeitLiarsSeat(state, seatIndex);
+        }
+        return;
+      }
+      const move = decideLiarsBotMove(state, seatIndex);
+      const retryRes =
+        move.type === 'bid'
+          ? placeLiarsBid(state, seatIndex, move.quantity, move.face)
+          : callLiarsChallenge(state, seatIndex);
+      if (!retryRes.ok) {
+        forfeitLiarsSeat(state, seatIndex);
+      }
+      return;
+    }
+
+    const openRes = placeLiarsBid(state, seatIndex, 1, 2);
+    if (!openRes.ok) {
+      forfeitLiarsSeat(state, seatIndex);
+    }
+  }
+
   private scheduleNextStep(room: RoomInstance): void {
     this.clearRoomTimers(room);
     const g = room.game;
@@ -1601,8 +1642,13 @@ export class RealtimeEngine {
         room.botTimer = setTimeout(() => {
           if (!this.rooms.has(room.roomId) || state.paused || state.currentTurnIndex !== activeSeat.seatIndex) return;
           const move = decideLiarsBotMove(state, activeSeat.seatIndex);
-          if (move.type === 'liar') callLiarsChallenge(state, activeSeat.seatIndex);
-          else placeLiarsBid(state, activeSeat.seatIndex, move.quantity, move.face);
+          const res =
+            move.type === 'liar'
+              ? callLiarsChallenge(state, activeSeat.seatIndex)
+              : placeLiarsBid(state, activeSeat.seatIndex, move.quantity, move.face);
+          if (!res.ok) {
+            this.applyLiarsTimeoutFallback(state, activeSeat.seatIndex);
+          }
           this.broadcastState(room);
           this.scheduleNextStep(room);
         }, 750 + crypto.randomInt(420));
@@ -1612,8 +1658,7 @@ export class RealtimeEngine {
         const remaining = Math.max(50, state.turnDeadline - Date.now());
         room.turnTimer = setTimeout(() => {
           if (!this.rooms.has(room.roomId) || state.paused || state.currentTurnIndex !== activeSeat.seatIndex) return;
-          if (state.currentBid) callLiarsChallenge(state, activeSeat.seatIndex);
-          else placeLiarsBid(state, activeSeat.seatIndex, 1, 4);
+          this.applyLiarsTimeoutFallback(state, activeSeat.seatIndex);
           this.broadcastState(room);
           this.scheduleNextStep(room);
         }, remaining);
@@ -1622,8 +1667,7 @@ export class RealtimeEngine {
           state.turnDeadline = Date.now() + disconnectDelay;
           room.turnTimer = setTimeout(() => {
             if (!this.rooms.has(room.roomId) || state.paused || state.currentTurnIndex !== activeSeat.seatIndex) return;
-            if (state.currentBid) callLiarsChallenge(state, activeSeat.seatIndex);
-            else placeLiarsBid(state, activeSeat.seatIndex, 1, 4);
+            this.applyLiarsTimeoutFallback(state, activeSeat.seatIndex);
             this.broadcastState(room);
             this.scheduleNextStep(room);
           }, disconnectDelay);
@@ -2681,7 +2725,18 @@ export class RealtimeEngine {
     if (type === 'seven_choice' && g.gameType === 'seven_poker') {
       const seatIdx = g.state.seats.findIndex((s) => s?.playerId === conn.playerId);
       if (seatIdx === -1) return;
-      const res = submitSevenPokerChoice(g.state, seatIdx, Number(msg.discardIndex), Number(msg.openIndex));
+      if (
+        msg.discardIndex === undefined ||
+        msg.discardIndex === null ||
+        msg.openIndex === undefined ||
+        msg.openIndex === null
+      ) {
+        this.sendJson(ws, { type: 'error', message: '초이스 카드 인덱스가 올바르지 않습니다.' });
+        return;
+      }
+      const discardIndex = Number(msg.discardIndex);
+      const openIndex = Number(msg.openIndex);
+      const res = submitSevenPokerChoice(g.state, seatIdx, discardIndex, openIndex);
       if (!res.ok) {
         this.sendJson(ws, { type: 'error', message: res.error || '초이스 선택 오류' });
         return;
@@ -2770,6 +2825,20 @@ export class RealtimeEngine {
       const res = callLiarsChallenge(g.state, seatIdx);
       if (!res.ok) {
         this.sendJson(ws, { type: 'error', message: res.error || '거짓말 선언 오류' });
+        return;
+      }
+      this.clearRoomTimers(room);
+      this.broadcastState(room);
+      this.scheduleNextStep(room);
+      return;
+    }
+
+    if (type === 'liars_spot_on' && g.gameType === 'liars_dice') {
+      const seatIdx = g.state.seats.findIndex((s) => s?.playerId === conn.playerId);
+      if (seatIdx === -1) return;
+      const res = callLiarsSpotOn(g.state, seatIdx);
+      if (!res.ok) {
+        this.sendJson(ws, { type: 'error', message: res.error || '스팟온 선언 오류' });
         return;
       }
       this.clearRoomTimers(room);

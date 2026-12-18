@@ -29,6 +29,25 @@
   font-variant-numeric: tabular-nums;
 }
 
+.hand-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(212, 175, 55, 0.55) rgba(255, 255, 255, 0.08);
+}
+
+.hand-scrollbar::-webkit-scrollbar {
+  height: 6px;
+}
+
+.hand-scrollbar::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+}
+
+.hand-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(212, 175, 55, 0.55);
+  border-radius: 999px;
+}
+
 @keyframes cardDealIn {
   from {
     opacity: 0;

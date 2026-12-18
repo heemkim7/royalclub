@@ -382,8 +382,10 @@ export function playPresidentCards(
   seat.passedThisTrick = false;
   seat.lastActionText = check.labelKo;
 
+  let trickPower = check.power;
   if (check.isRevolution) {
     state.revolution = !state.revolution;
+    trickPower = validatePresidentSelection(chosen, null, state.revolution).power;
     for (const s of state.seats) {
       if (s && s.inRound) s.hand = sortPresidentHand(s.hand, state.revolution);
     }
@@ -399,7 +401,7 @@ export function playPresidentCards(
     playerName: seat.name,
     cards: chosen,
     count: chosen.length,
-    power: check.power,
+    power: trickPower,
     labelKo: check.labelKo,
     isRevolution: check.isRevolution,
   };

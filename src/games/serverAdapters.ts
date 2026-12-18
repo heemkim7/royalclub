@@ -8,11 +8,11 @@ import {
 import type { BlackjackSeat, BlackjackState } from './blackjack.ts';
 import { getSeatNetWorth } from './bluemarble.ts';
 import type { MarbleSeat, MarbleState } from './bluemarble.ts';
-import { evaluateGostopScore } from './gostop.ts';
+import { DEFAULT_GOSTOP_RULES, evaluateGostopScore } from './gostop.ts';
 import type { GostopSeat, GostopState } from './gostop.ts';
 import type { LexioSeat, LexioState } from './lexio.ts';
 import type { LiarGameState, LiarSeat } from './liarGame.ts';
-import { getTotalDiceCount } from './liarsDice.ts';
+import { DEFAULT_LIARS_RULES, getTotalDiceCount } from './liarsDice.ts';
 import type { LiarsDiceSeat, LiarsDiceState } from './liarsDice.ts';
 import { canPlayOneCard } from './onecard.ts';
 import type { OneCardSeat, OneCardState } from './onecard.ts';
@@ -125,6 +125,7 @@ export function makeGostopSeat(
     goCount: 0,
     lastGoScore: 0,
     shakeCount: 0,
+    bombPassCount: 0,
     bbukCount: 0,
     score: evaluateGostopScore({ gwang: [], animal: [], ribbon: [], pi: [] }),
   };
@@ -355,6 +356,7 @@ export function buildGostopSnapshot(
       goCount: seat.goCount,
       lastGoScore: seat.lastGoScore,
       shakeCount: seat.shakeCount,
+      bombPassCount: seat.bombPassCount ?? 0,
       bbukCount: seat.bbukCount,
       score: seat.score,
       isTurn: state.turnSeatIndex === idx,
@@ -371,6 +373,8 @@ export function buildGostopSnapshot(
     maxSeats: state.maxSeats,
     pointValue: state.pointValue,
     startingChips: state.startingChips,
+    rules: state.rules ?? DEFAULT_GOSTOP_RULES,
+    carryOverMultiplier: state.carryOverMultiplier ?? 1,
     handNumber: state.handNumber,
     phase: state.phase,
     paused: state.paused,
@@ -495,6 +499,7 @@ export function buildLiarsSnapshot(
     ante: state.ante,
     startingChips: state.startingChips,
     turnTimeoutSec: state.turnTimeoutSec,
+    rules: state.rules ?? DEFAULT_LIARS_RULES,
     matchNumber: state.matchNumber,
     roundNumber: state.roundNumber,
     phase: state.phase,

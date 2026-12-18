@@ -35,6 +35,7 @@ interface LiarsDiceTableProps {
   onOpenSettings: () => void;
   onPlaceBid: (quantity: number, face: number) => void;
   onChallenge: () => void;
+  onSpotOn?: () => void;
   onSitDown: (seatIndex: number) => void;
   onAddBot: (seatIndex?: number) => void;
   onRemoveBot: (seatIndex: number) => void;
@@ -65,6 +66,7 @@ export const LiarsDiceTable: React.FC<LiarsDiceTableProps> = ({
   onOpenSettings,
   onPlaceBid,
   onChallenge,
+  onSpotOn,
   onSitDown,
   onAddBot,
   onRemoveBot,
@@ -96,6 +98,9 @@ export const LiarsDiceTable: React.FC<LiarsDiceTableProps> = ({
     snapshot.youSeatIndex >= 0 &&
     snapshot.currentTurnIndex === snapshot.youSeatIndex;
 
+  const allowSpotOn = Boolean(snapshot.rules?.allowSpotOn);
+  const halfRule = Boolean(snapshot.rules?.halfRuleForOnes);
+
   // Keep default bid controls pointing to a minimal valid bid whenever currentBid updates
   useEffect(() => {
     const cur = snapshot.currentBid;
@@ -105,14 +110,23 @@ export const LiarsDiceTable: React.FC<LiarsDiceTableProps> = ({
       setBidFace(4);
       return;
     }
-    if (cur.face < 6) {
+    if (cur.face === 1 && halfRule) {
+      const doublePlusOne = cur.quantity * 2 + 1;
+      if (doublePlusOne <= total) {
+        setBidQty(doublePlusOne);
+        setBidFace(2);
+      } else {
+        setBidQty(Math.min(total, cur.quantity + 1));
+        setBidFace(1);
+      }
+    } else if (cur.face < 6) {
       setBidQty(cur.quantity);
       setBidFace(cur.face + 1);
     } else {
       setBidQty(Math.min(total, cur.quantity + 1));
       setBidFace(2);
     }
-  }, [snapshot.currentBid, snapshot.roundNumber, snapshot.matchNumber, snapshot.totalDiceCount]);
+  }, [snapshot.currentBid, snapshot.roundNumber, snapshot.matchNumber, snapshot.totalDiceCount, halfRule]);
 
   useEffect(() => {
     if (!snapshot.turnDeadline || snapshot.paused) return;
@@ -154,8 +168,8 @@ export const LiarsDiceTable: React.FC<LiarsDiceTableProps> = ({
   }, [isHeroTurn]);
 
   const canBidCurrentSelection = useMemo(
-    () => isValidLiarsBid(snapshot.currentBid, bidQty, bidFace, snapshot.totalDiceCount),
-    [snapshot.currentBid, bidQty, bidFace, snapshot.totalDiceCount]
+    () => isValidLiarsBid(snapshot.currentBid, bidQty, bidFace, snapshot.totalDiceCount, halfRule),
+    [snapshot.currentBid, bidQty, bidFace, snapshot.totalDiceCount, halfRule]
   );
 
   const heroOwnMatchCount = useMemo(() => {
@@ -172,9 +186,25 @@ export const LiarsDiceTable: React.FC<LiarsDiceTableProps> = ({
       setBidFace(face);
       return;
     }
-    if (isValidLiarsBid(cur, bidQty, face, total)) {
+    if (halfRule && cur.face !== 1 && face === 1) {
+      const halfQty = Math.max(1, Math.ceil(cur.quantity / 2));
+      setBidQty(halfQty);
+      setBidFace(1);
+      return;
+    }
+    if (halfRule && cur.face === 1 && face !== 1) {
+      const doublePlusOne = Math.min(total, cur.quantity * 2 + 1);
+      if (isValidLiarsBid(cur, Math.max(bidQty, doublePlusOne), face, total, true)) {
+        setBidQty(Math.max(bidQty, doublePlusOne));
+        setBidFace(face);
+      } else if (cur.quantity + 1 <= total) {
+        setBidFace(face);
+      }
+      return;
+    }
+    if (isValidLiarsBid(cur, bidQty, face, total, halfRule)) {
       setBidFace(face);
-    } else if (face > cur.face && isValidLiarsBid(cur, cur.quantity, face, total)) {
+    } else if (face > cur.face && isValidLiarsBid(cur, cur.quantity, face, total, halfRule)) {
       setBidQty(cur.quantity);
       setBidFace(face);
     } else if (cur.quantity + 1 <= total) {
@@ -200,6 +230,16 @@ export const LiarsDiceTable: React.FC<LiarsDiceTableProps> = ({
             거짓말 주사위
           </span>
           <span className="font-semibold text-xs sm:text-sm text-white truncate">{snapshot.roomName}</span>
+          {allowSpotOn && (
+            <span className="hidden sm:inline rounded border border-emerald-400/40 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200 whitespace-nowrap">
+              스팟온
+            </span>
+          )}
+          {halfRule && (
+            <span className="hidden sm:inline rounded border border-sky-400/40 bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-200 whitespace-nowrap">
+              ★1 절반
+            </span>
+          )}
           <div className="hidden md:flex items-center gap-2 text-xs text-[#9AA8A0] whitespace-nowrap tabular-nums shrink-0">
             <span>매치 #{snapshot.matchNumber} · R{snapshot.roundNumber}</span>
             <span>·</span>
@@ -278,7 +318,9 @@ export const LiarsDiceTable: React.FC<LiarsDiceTableProps> = ({
                       {snapshot.phase === 'REVEAL' && snapshot.lastReveal && (
                         <div className="relative z-30 animate-callout-pop max-w-md rounded-xl border-2 border-[#D4AF37]/70 bg-[#0A1812]/95 px-5 py-3 short:px-3.5 short:py-1.5 shadow-2xl">
                           <div className="text-xs font-bold text-amber-300">
-                            {snapshot.lastReveal.challengerName} “거짓말!” 도전
+                            {snapshot.lastReveal.callType === 'spot_on'
+                              ? `${snapshot.lastReveal.challengerName} “딱! (스팟온)” 도전`
+                              : `${snapshot.lastReveal.challengerName} “거짓말!” 도전`}
                           </div>
                           <div className="mt-1 flex items-center justify-center gap-2 text-sm sm:text-base font-extrabold text-white">
                             <span>선언 {snapshot.lastReveal.bid.quantity}개</span>
@@ -287,8 +329,11 @@ export const LiarsDiceTable: React.FC<LiarsDiceTableProps> = ({
                             <DiceFace value={snapshot.lastReveal.bid.face} size="xs" wildStar />
                           </div>
                           <div className="mt-1 text-xs font-semibold text-rose-300">
-                            {snapshot.lastReveal.wasLiar ? '거짓말 적발!' : '진짜였다! 도전자 실패!'} ·{' '}
-                            {snapshot.lastReveal.loserName} 주사위 -1 (남은 {snapshot.lastReveal.loserRemainingDice}개)
+                            {snapshot.lastReveal.callType === 'spot_on'
+                              ? snapshot.lastReveal.spotOnSuccess
+                                ? '정확히 적중! 도전자 제외 전원 주사위 -1'
+                                : `빗나갔다! ${snapshot.lastReveal.loserName} 주사위 -1 (남은 ${snapshot.lastReveal.loserRemainingDice}개)`
+                              : `${snapshot.lastReveal.wasLiar ? '거짓말 적발!' : '진짜였다! 도전자 실패!'} · ${snapshot.lastReveal.loserName} 주사위 -1 (남은 ${snapshot.lastReveal.loserRemainingDice}개)`}
                           </div>
                         </div>
                       )}
@@ -546,18 +591,33 @@ export const LiarsDiceTable: React.FC<LiarsDiceTableProps> = ({
               </button>
 
               {snapshot.currentBid && (
-                <button
-                  type="button"
-                  data-liars-challenge="true"
-                  onClick={() => {
-                    pokerSound.unlock();
-                    onChallenge();
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-400/50 bg-rose-600 px-4 py-2 short:px-3 short:py-1.5 text-xs sm:text-sm short:text-xs font-extrabold text-white shadow-lg hover:bg-rose-500 whitespace-nowrap"
-                >
-                  <AlertTriangle className="h-4 w-4" />
-                  <span>거짓말!</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    data-liars-challenge="true"
+                    onClick={() => {
+                      pokerSound.unlock();
+                      onChallenge();
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-400/50 bg-rose-600 px-4 py-2 short:px-3 short:py-1.5 text-xs sm:text-sm short:text-xs font-extrabold text-white shadow-lg hover:bg-rose-500 whitespace-nowrap"
+                  >
+                    <AlertTriangle className="h-4 w-4" />
+                    <span>거짓말!</span>
+                  </button>
+                  {allowSpotOn && onSpotOn && (
+                    <button
+                      type="button"
+                      data-liars-spot-on="true"
+                      onClick={() => {
+                        pokerSound.unlock();
+                        onSpotOn();
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/55 bg-emerald-700 px-3.5 py-2 short:px-2.5 short:py-1.5 text-xs sm:text-sm short:text-xs font-extrabold text-white shadow-lg hover:bg-emerald-600 whitespace-nowrap"
+                    >
+                      <span>딱! (스팟온)</span>
+                    </button>
+                  )}
+                </>
               )}
             </div>
           ) : (

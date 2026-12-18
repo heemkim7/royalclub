@@ -761,13 +761,13 @@ export const LexioTable: React.FC<LexioTableProps> = ({
 
           {/* Hero Hand Area */}
           {heroSeat && heroSeat.hand && heroSeat.hand.length > 0 && snapshot.phase === 'PLAYING' && (
-            <section className="rounded-xl border border-white/12 bg-[#0D1622]/94 px-3 py-2 short:py-1 shadow-xl shrink-0">
-              <div className="mb-1.5 short:mb-0.5 flex items-center justify-between gap-2 text-xs">
+            <section className="rounded-xl border border-white/12 bg-[#0D1622]/94 px-2.5 sm:px-3 py-2 short:py-1 shadow-xl shrink-0">
+              <div className="mb-1 short:mb-0.5 flex items-center justify-between gap-2 text-xs">
                 <span className="font-semibold text-[#F5E0A3] whitespace-nowrap truncate">
                   내 타일 ({heroSeat.hand.length}장)
                   <span className="hidden sm:inline text-[#9BB0C7] font-normal"> · 구름&lt;별&lt;달&lt;해 · 3→{snapshot.maxNumberInDeck}→1→2</span>
                 </span>
-                {selectionCheck && (
+                {selectionCheck ? (
                   <span
                     className={`font-bold truncate ${
                       selectionCheck.valid ? 'text-emerald-300' : 'text-rose-300'
@@ -775,19 +775,44 @@ export const LexioTable: React.FC<LexioTableProps> = ({
                   >
                     {selectionCheck.valid ? `준비: ${selectionCheck.labelKo}` : selectionCheck.error}
                   </span>
+                ) : (
+                  heroSeat.hand.length > 5 && (
+                    <span className="sm:hidden text-[10px] font-medium text-[#9BB0C7] whitespace-nowrap">
+                      ← 밀어서 보기 →
+                    </span>
+                  )
                 )}
               </div>
-              <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-1 pt-2 short:pt-1 no-scrollbar">
-                {heroSeat.hand.map((tile) => (
-                  <LexioTileView
-                    key={tile.id}
-                    tile={tile}
-                    size="md"
-                    selected={selectedIds.includes(tile.id)}
-                    clickable={isHeroTurn}
-                    onClick={() => toggleTile(tile.id)}
-                  />
-                ))}
+              <div className="relative">
+                <div
+                  data-lexio-hand="true"
+                  className={`flex items-center overflow-x-auto pb-2 pt-2.5 short:pt-1 px-1 hand-scrollbar ${
+                    heroSeat.hand.length > 5 ? '-space-x-3 sm:space-x-0 sm:gap-2' : 'gap-1.5 sm:gap-2 justify-center sm:justify-start'
+                  }`}
+                >
+                  {heroSeat.hand.map((tile) => {
+                    const isSelected = selectedIds.includes(tile.id);
+                    return (
+                      <div
+                        key={tile.id}
+                        className={`relative shrink-0 transition-all ${
+                          isSelected ? 'z-20' : 'hover:z-10'
+                        }`}
+                      >
+                        <LexioTileView
+                          tile={tile}
+                          size="md"
+                          selected={isSelected}
+                          clickable={isHeroTurn}
+                          onClick={() => toggleTile(tile.id)}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+                {heroSeat.hand.length > 6 && (
+                  <div className="pointer-events-none sm:hidden absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-[#0D1622]/90 to-transparent" />
+                )}
               </div>
             </section>
           )}

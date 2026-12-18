@@ -422,3 +422,119 @@ test('Auto-acts after disconnect timeout when turnTimeoutSec is 0 (Holdem, Seven
     engine.dispose();
   }
 });
+
+test('RealtimeEngine validates seven_choice integers, wires Go-Stop/Liar rules, and recovers on Liar’s Dice timeout with orphaned bid', async () => {
+  const engine = new RealtimeEngine({
+    pingIntervalMs: 0,
+    disconnectTurnTimeoutMs: 60,
+  });
+
+  try {
+    // 1. Seven Poker seven_choice rejects NaN / missing / non-integer over WebSocket
+    {
+      const s1 = connectClient(engine);
+      sendMsg(s1.handle, {
+        type: 'create_room',
+        gameType: 'seven_poker',
+        playerName: 'S1',
+        settings: { startingChips: 10000, ante: 100, turnTimeoutSec: 0, maxSeats: 2 },
+        initialBots: 1,
+      });
+      sendMsg(s1.handle, { type: 'start_game', clientSeq: 1 });
+      sendMsg(s1.handle, { type: 'seven_choice', discardIndex: 'bad', openIndex: 1, clientSeq: 2 });
+      const errMsg = s1.ws.latestOf<{ message: string }>('error');
+      assert.ok(errMsg?.message.includes('정수'));
+      const stillChoice = s1.ws.latestOf<{ snapshot: { phase: string } }>('state')!;
+      assert.equal(stillChoice.snapshot.phase, 'CHOICE');
+    }
+
+    // 2. Go-Stop optional rules propagate from create_room into snapshot
+    {
+      const g1 = connectClient(engine);
+      sendMsg(g1.handle, {
+        type: 'create_room',
+        gameType: 'gostop',
+        playerName: 'G1',
+        settings: {
+          maxSeats: 2,
+          pointValue: 100,
+          startingChips: 20000,
+          gostopEnableBomb: true,
+          gostopEnableChongtong: true,
+          gostopEnableGobak: true,
+          gostopEnableNagariCarryover: true,
+        },
+      });
+      const gSnap = g1.ws.latestOf<{
+        snapshot: {
+          rules: { enableBomb: boolean; enableChongtong: boolean; enableGobak: boolean; enableNagariCarryover: boolean };
+        };
+      }>('state')!;
+      assert.deepEqual(gSnap.snapshot.rules, {
+        enableBomb: true,
+        enableChongtong: true,
+        enableGobak: true,
+        enableNagariCarryover: true,
+      });
+    }
+
+    // 3. Liar’s Dice optional rules + liars_spot_on + timeout fallback when orphaned bid occurs
+    {
+      const l1 = connectClient(engine);
+      sendMsg(l1.handle, {
+        type: 'create_room',
+        gameType: 'liars_dice',
+        playerName: 'L1',
+        settings: {
+          startingChips: 10000,
+          ante: 100,
+          turnTimeoutSec: 0,
+          maxSeats: 3,
+          liarsAllowSpotOn: true,
+          liarsHalfRuleForOnes: true,
+        },
+      });
+      const { roomId } = l1.ws.latestOf<{ roomId: string }>('session')!;
+      const l2 = connectClient(engine);
+      sendMsg(l2.handle, { type: 'join_room', roomId, playerName: 'L2' });
+      const l3 = connectClient(engine);
+      sendMsg(l3.handle, { type: 'join_room', roomId, playerName: 'L3' });
+
+      sendMsg(l1.handle, { type: 'start_game', clientSeq: 1 });
+      const startSnap = l1.ws.latestOf<{
+        snapshot: {
+          currentTurnIndex: number;
+          rules: { allowSpotOn: boolean; halfRuleForOnes: boolean };
+        };
+      }>('state')!;
+      assert.deepEqual(startSnap.snapshot.rules, { allowSpotOn: true, halfRuleForOnes: true });
+
+      // L1 places a bid (turn -> L2)
+      sendMsg(l1.handle, { type: 'liars_bid', quantity: 4, face: 3, clientSeq: 2 });
+      // Verify halfRuleForOnes works over WS: L2 bids ★1 x 2
+      sendMsg(l2.handle, { type: 'liars_bid', quantity: 2, face: 1, clientSeq: 3 });
+
+      // Now it's L3's turn, L2 leaves room (making currentBid bidder seat empty!), AND L3 disconnects so timeout fires!
+      sendMsg(l2.handle, { type: 'leave_room', clientSeq: 4 });
+      l3.handle.onClose();
+      await new Promise((r) => setTimeout(r, 140));
+
+      const recovered = l1.ws.latestOf<{
+        snapshot: { phase: string; currentTurnIndex: number; currentBid: { seatIndex: number } | null };
+      }>('state')!;
+      assert.equal(recovered.snapshot.phase, 'BIDDING');
+      assert.equal(recovered.snapshot.currentTurnIndex, 0, 'Timeout fallback must void orphaned bid, open fresh bid, and advance turn to L1');
+      assert.equal(recovered.snapshot.currentBid?.seatIndex, 2);
+
+      // L1 can call Spot-On over WS cleanly
+      sendMsg(l1.handle, { type: 'liars_spot_on', clientSeq: 5 });
+      const afterSpot = l1.ws.latestOf<{
+        snapshot: { phase: string; lastReveal: { callType: string } | null };
+      }>('state')!;
+      assert.equal(afterSpot.snapshot.lastReveal?.callType, 'spot_on');
+    }
+  } finally {
+    engine.dispose();
+  }
+});
+

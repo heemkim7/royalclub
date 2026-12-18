@@ -160,7 +160,8 @@ export function pickBestSeotdaPairFrom3(cards: HwatuCard[]): { indices: [number,
 }
 
 export function resolveSeotdaComparison(
-  entries: { playerId: string; pair: [HwatuCard, HwatuCard] }[]
+  entries: { playerId: string; pair: [HwatuCard, HwatuCard] }[],
+  allowRematch = true
 ): { isRematch: boolean; reasonKo?: string; winnerIds: string[]; winningNameKo: string; evalByPlayer: Record<string, SeotdaEvaluation> } {
   const evalByPlayer: Record<string, SeotdaEvaluation> = {};
   for (const e of entries) {
@@ -175,7 +176,7 @@ export function resolveSeotdaComparison(
   const hasJangDdang = evals.some((v) => v.score === 810);
 
   // 멍텅구리 구사 check (rematch if <= 9땡, i.e., no 장땡 or 광땡)
-  if (evals.some((v) => v.special === 'GUSA_MEONG') && !has38Gwang && !has13or18Gwang && !hasJangDdang) {
+  if (allowRematch && evals.some((v) => v.special === 'GUSA_MEONG') && !has38Gwang && !has13or18Gwang && !hasJangDdang) {
     return {
       isRematch: true,
       reasonKo: '멍텅구리 구사! 재경기 진행',
@@ -186,7 +187,7 @@ export function resolveSeotdaComparison(
   }
 
   // 일반 구사 check (rematch if highest hand < 알리 (706))
-  if (evals.some((v) => v.special === 'GUSA_94') && maxNormalScore < 706) {
+  if (allowRematch && evals.some((v) => v.special === 'GUSA_94') && maxNormalScore < 706) {
     return {
       isRematch: true,
       reasonKo: '구사! 재경기 진행',
@@ -600,7 +601,7 @@ export function submitSeotdaPick2(
   const seat = state.seats[seatIndex];
   if (!seat || seat.folded || seat.cards.length !== 3) return { ok: false, error: '선택할 수 없습니다.' };
   const [i1, i2] = indices;
-  if (i1 < 0 || i1 > 2 || i2 < 0 || i2 > 2 || i1 === i2) {
+  if (!Number.isInteger(i1) || !Number.isInteger(i2) || i1 < 0 || i1 > 2 || i2 < 0 || i2 > 2 || i1 === i2) {
     return { ok: false, error: '서로 다른 2장을 선택하세요.' };
   }
   seat.chosenIndices = [i1, i2];
@@ -651,7 +652,7 @@ export function resolveSeotdaShowdown(state: SeotdaState): void {
   for (let pIdx = 0; pIdx < pots.length; pIdx++) {
     const pot = pots[pIdx];
     const eligibleEntries = activePairs.filter((e) => pot.eligiblePlayerIds.includes(e.playerId));
-    const outcome = resolveSeotdaComparison(eligibleEntries);
+    const outcome = resolveSeotdaComparison(eligibleEntries, pIdx === 0);
     if (outcome.isRematch && pIdx === 0) {
       state.isRematch = true;
       state.rematchReasonKo = outcome.reasonKo ?? '구사 재경기!';

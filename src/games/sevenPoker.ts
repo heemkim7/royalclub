@@ -216,15 +216,19 @@ export function submitSevenPokerChoice(
 ): { ok: boolean; error?: string } {
   if (state.phase !== 'CHOICE') return { ok: false, error: '초이스 단계가 아닙니다.' };
   const seat = state.seats[seatIndex];
-  if (!seat || seat.folded || seat.choiceDone) return { ok: false, error: '선택할 수 없습니다.' };
+  if (!seat || seat.folded || seat.choiceDone || seat.cards.length < 4) {
+    return { ok: false, error: '선택할 수 없습니다.' };
+  }
   if (
+    !Number.isInteger(discardIndex) ||
+    !Number.isInteger(openIndex) ||
     discardIndex < 0 ||
     discardIndex >= 4 ||
     openIndex < 0 ||
     openIndex >= 4 ||
     discardIndex === openIndex
   ) {
-    return { ok: false, error: '버릴 카드와 공개할 카드를 서로 다르게 선택하세요.' };
+    return { ok: false, error: '0~3 범위의 정수로 버릴 카드와 공개할 카드를 서로 다르게 선택하세요.' };
   }
 
   const kept: SevenPokerCardEntry[] = [];
