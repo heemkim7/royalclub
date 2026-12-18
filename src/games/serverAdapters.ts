@@ -947,6 +947,8 @@ export function buildLiarSnapshot(
   const viewerSeat = viewerSeatIndex >= 0 ? state.seats[viewerSeatIndex] : null;
   const revealAll = state.phase === 'ROUND_END' || state.phase === 'LIAR_GUESS';
 
+  const revealVotes = state.phase !== 'VOTING';
+
   const publicSeats: (LiarPublicSeat | null)[] = state.seats.map((seat, idx) => {
     if (!seat) return null;
     const isSelf = seat.playerId === viewerPlayerId;
@@ -961,8 +963,8 @@ export function buildLiarSnapshot(
       isLiar: revealAll || isSelf ? seat.isLiar : null,
       checkedWord: seat.checkedWord,
       hintText: seat.hintText,
-      votedTargetIndex: seat.votedTargetIndex,
-      votesReceived: seat.votesReceived,
+      votedTargetIndex: revealVotes || isSelf ? seat.votedTargetIndex : null,
+      votesReceived: revealVotes ? seat.votesReceived : 0,
       chipDelta: seat.chipDelta,
       isTurn: state.currentTurnIndex === idx,
     };

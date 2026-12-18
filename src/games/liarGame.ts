@@ -486,6 +486,33 @@ export function forfeitLiarSeat(state: LiarGameState, seatIndex: number): void {
   seat.inRound = false;
   const remaining = state.seats.filter((s): s is LiarSeat => Boolean(s && s.inRound));
   if (remaining.length < 2) {
+    if (state.phase !== 'ROUND_END' && state.pot > 0) {
+      if (remaining.length === 1) {
+        const survivor = remaining[0];
+        survivor.chips += state.pot;
+        survivor.chipDelta += state.pot;
+        state.lastEventBanner = `${survivor.name}님 외 전원 퇴장으로 판돈 ${state.pot.toLocaleString()} 반환`;
+        addLog(state, state.lastEventBanner);
+      } else {
+        const contributors = state.seats.filter((s): s is LiarSeat => Boolean(s && s.chipDelta < 0));
+        if (contributors.length > 0) {
+          let left = state.pot;
+          for (const c of contributors) {
+            const refund = Math.min(left, Math.abs(c.chipDelta));
+            c.chips += refund;
+            c.chipDelta += refund;
+            left -= refund;
+          }
+          if (left > 0) {
+            contributors[0].chips += left;
+            contributors[0].chipDelta += left;
+          }
+        }
+        state.lastEventBanner = '참가자 이탈로 라운드가 종료되어 판돈이 반환되었습니다.';
+        addLog(state, state.lastEventBanner);
+      }
+      state.pot = 0;
+    }
     state.phase = 'ROUND_END';
     state.currentTurnIndex = -1;
     state.turnDeadline = null;

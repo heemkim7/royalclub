@@ -58,7 +58,7 @@ const SUIT_CHOICES: { suit: Suit; symbol: string; label: string; cls: string }[]
 
 const OneCardCardView: React.FC<{
   card: OneCardCard;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg' | 'hand';
   fourColor?: boolean;
   highlighted?: boolean;
   dimmed?: boolean;
@@ -72,7 +72,9 @@ const OneCardCardView: React.FC<{
         ? 'w-12 h-[68px] rounded-[6px]'
         : size === 'lg'
           ? 'w-[64px] h-[92px] sm:w-[76px] sm:h-[108px] rounded-[10px]'
-          : 'w-[60px] h-[84px] sm:w-[68px] sm:h-[96px] rounded-[8px]';
+          : size === 'hand'
+            ? 'w-[42px] h-[60px] sm:w-[68px] sm:h-[96px] rounded-[7px] sm:rounded-[8px]'
+            : 'w-[60px] h-[84px] sm:w-[68px] sm:h-[96px] rounded-[8px]';
     const node = (
       <div
         className={`relative flex flex-col items-center justify-between p-1.5 border select-none transition-transform duration-150 ${dimCls} ${
@@ -547,15 +549,28 @@ export const OneCardTable: React.FC<OneCardTableProps> = ({
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-1.5 pt-2">
+              <div
+                data-onecard-hand="true"
+                className={`flex items-center overflow-x-auto pb-1.5 pt-2 px-0.5 sm:px-1 hand-scrollbar ${
+                  (mySeat.hand?.length ?? 0) >= 16
+                    ? '-space-x-[25px] sm:space-x-0 sm:gap-2'
+                    : (mySeat.hand?.length ?? 0) >= 13
+                      ? '-space-x-[22px] sm:space-x-0 sm:gap-2'
+                      : (mySeat.hand?.length ?? 0) >= 10
+                        ? '-space-x-4 sm:space-x-0 sm:gap-2'
+                        : (mySeat.hand?.length ?? 0) >= 7
+                          ? '-space-x-3 sm:space-x-0 sm:gap-2'
+                          : 'gap-1.5 sm:gap-2 justify-center sm:justify-start'
+                }`}
+              >
                 {mySeat.hand && mySeat.hand.length > 0 ? (
                   mySeat.hand.map((card) => {
                     const playable = isMyTurn && playableSet.has(card.id);
                     return (
-                      <div key={card.id} className="shrink-0">
+                      <div key={card.id} className="relative shrink-0 hover:z-10">
                         <OneCardCardView
                           card={card}
-                          size="md"
+                          size="hand"
                           fourColor={fourColor}
                           highlighted={playable}
                           dimmed={isMyTurn && !playable}

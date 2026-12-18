@@ -62,7 +62,7 @@ function getInitialActiveRoom(): { roomId: string; playerName: string } | null {
   try {
     const params = new URLSearchParams(window.location.search);
     if (params.get('room') || params.get('autostart') === '1') return null;
-    const raw = sessionStorage.getItem(ACTIVE_ROOM_KEY);
+    const raw = localStorage.getItem(ACTIVE_ROOM_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { roomId?: string; playerName?: string };
     if (parsed?.roomId && getSavedSeatToken(parsed.roomId)) {
@@ -80,9 +80,9 @@ function getInitialActiveRoom(): { roomId: string; playerName: string } | null {
 function saveActiveRoom(room: { roomId: string; playerName: string } | null): void {
   try {
     if (!room) {
-      sessionStorage.removeItem(ACTIVE_ROOM_KEY);
+      localStorage.removeItem(ACTIVE_ROOM_KEY);
     } else {
-      sessionStorage.setItem(ACTIVE_ROOM_KEY, JSON.stringify(room));
+      localStorage.setItem(ACTIVE_ROOM_KEY, JSON.stringify(room));
     }
   } catch {
     // ignore storage errors
@@ -248,7 +248,13 @@ export function usePokerSocket() {
             });
           }, 2800);
         } else if (data.type === 'error') {
-          setErrorMessage(String(data.message || '오류가 발생했습니다.'));
+          const msgText = String(data.message || '오류가 발생했습니다.');
+          if (msgText.includes('찾을 수 없습니다') && lastRoomRef.current?.roomId) {
+            removeSeatSession(lastRoomRef.current.roomId);
+            lastRoomRef.current = null;
+            saveActiveRoom(null);
+          }
+          setErrorMessage(msgText);
           setTimeout(() => setErrorMessage(null), 4000);
         }
       } catch {

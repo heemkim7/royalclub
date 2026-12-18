@@ -177,15 +177,51 @@ export function createOneCardState(params: {
 
 function replenishDeckIfNeeded(state: OneCardState): void {
   if (state.deck.length > 0) return;
-  if (state.discardPile.length <= 1) return;
-  const top = state.discardPile[state.discardPile.length - 1];
-  const rest = state.discardPile.slice(0, -1);
-  for (let i = rest.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [rest[i], rest[j]] = [rest[j], rest[i]];
+  const pool: OneCardCard[] = [];
+
+  if (state.discardPile.length > 1) {
+    const top = state.discardPile[state.discardPile.length - 1];
+    pool.push(...state.discardPile.slice(0, -1));
+    state.discardPile = [top];
   }
-  state.deck = rest;
-  state.discardPile = [top];
+
+  for (const seat of state.seats) {
+    if (seat && seat.busted && seat.hand.length > 0) {
+      pool.push(...seat.hand);
+      seat.hand = [];
+    }
+  }
+
+  if (pool.length === 0) return;
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  state.deck = pool;
+}
+
+function settleOneCardStalemateIfStuck(state: OneCardState): boolean {
+  if (state.phase !== 'PLAYING') return false;
+  replenishDeckIfNeeded(state);
+  if (state.deck.length > 0) return false;
+
+  const alive = state.seats.filter((s): s is OneCardSeat => Boolean(s && s.inRound && !s.busted));
+  if (alive.length === 0) return false;
+  if (alive.length === 1) {
+    settleOneCardWin(state, alive[0].seatIndex, '최후 생존');
+    return true;
+  }
+
+  const anyPlayable =
+    state.attackPending > 0
+      ? Boolean(state.seats[state.currentTurnIndex]?.hand.some((c) => canPlayOneCard(state, c)))
+      : alive.some((s) => s.hand.some((c) => canPlayOneCard(state, c)));
+  if (anyPlayable) return false;
+
+  const sorted = [...alive].sort((a, b) => a.hand.length - b.hand.length || a.seatIndex - b.seatIndex);
+  const winner = sorted[0];
+  settleOneCardWin(state, winner.seatIndex, `덱 소진 · 최소 손패(${winner.hand.length}장) 판정승`);
+  return true;
 }
 
 function drawFromDeck(state: OneCardState, count: number): OneCardCard[] {
@@ -513,6 +549,7 @@ export function drawOneCardAction(
 
   state.currentTurnIndex = getNextActiveSeatIndex(state, seatIndex, 1);
   state.turnDeadline = Date.now() + state.turnTimeoutSec * 1000;
+  settleOneCardStalemateIfStuck(state);
   return { ok: true };
 }
 
@@ -631,4 +668,5 @@ export function forfeitOneCardSeat(state: OneCardState, seatIndex: number): void
     state.currentTurnIndex = getNextActiveSeatIndex(state, seatIndex, 1);
   }
   state.turnDeadline = Date.now() + state.turnTimeoutSec * 1000;
+  settleOneCardStalemateIfStuck(state);
 }

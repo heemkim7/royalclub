@@ -5,7 +5,7 @@ import type { Card, Suit } from '../poker/types';
 interface PlayingCardProps {
   card?: Card | null;
   faceDown?: boolean;
-  size?: 'xs' | 'sm' | 'md' | 'lg';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'hand';
   fourColor?: boolean;
   highlighted?: boolean;
   dimmed?: boolean;
@@ -17,6 +17,7 @@ const SIZE_CLASSES: Record<NonNullable<PlayingCardProps['size']>, string> = {
   sm: 'w-12 h-[68px] short:w-9 short:h-[50px] rounded-[6px]',
   md: 'w-[60px] h-[84px] sm:w-[68px] sm:h-[96px] short:w-11 short:h-[62px] rounded-[8px]',
   lg: 'w-[60px] h-[84px] sm:w-[72px] sm:h-[100px] short:w-12 short:h-[68px] rounded-[9px]',
+  hand: 'w-[42px] h-[60px] sm:w-[68px] sm:h-[96px] short:w-11 short:h-[62px] rounded-[7px] sm:rounded-[8px]',
 };
 
 const RANK_TEXT_SIZE: Record<NonNullable<PlayingCardProps['size']>, string> = {
@@ -24,6 +25,7 @@ const RANK_TEXT_SIZE: Record<NonNullable<PlayingCardProps['size']>, string> = {
   sm: 'text-[15px] short:text-[12px] leading-none',
   md: 'text-[18px] sm:text-[20px] short:text-[14px] leading-none',
   lg: 'text-[19px] sm:text-[22px] short:text-[15px] leading-none',
+  hand: 'text-[13px] sm:text-[20px] short:text-[14px] leading-none',
 };
 
 const CORNER_PIP_SIZE: Record<NonNullable<PlayingCardProps['size']>, string> = {
@@ -31,6 +33,7 @@ const CORNER_PIP_SIZE: Record<NonNullable<PlayingCardProps['size']>, string> = {
   sm: 'w-3 h-3 short:w-2 short:h-2',
   md: 'w-3.5 h-3.5 sm:w-4 sm:h-4 short:w-2.5 short:h-2.5',
   lg: 'w-3.5 h-3.5 sm:w-4 sm:h-4 short:w-2.5 short:h-2.5',
+  hand: 'w-2.5 h-2.5 sm:w-4 sm:h-4 short:w-2.5 short:h-2.5',
 };
 
 const CENTER_PIP_SIZE: Record<NonNullable<PlayingCardProps['size']>, string> = {
@@ -38,6 +41,7 @@ const CENTER_PIP_SIZE: Record<NonNullable<PlayingCardProps['size']>, string> = {
   sm: 'w-5 h-5 short:w-4 short:h-4',
   md: 'w-7 h-7 sm:w-8 sm:h-8 short:w-5 short:h-5',
   lg: 'w-7 h-7 sm:w-9 sm:h-9 short:w-5 short:h-5',
+  hand: 'w-5 h-5 sm:w-8 sm:h-8 short:w-5 short:h-5',
 };
 
 function getSuitColorClass(suit: Suit, fourColor: boolean): string {
@@ -119,7 +123,11 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
       aria-label={`${rankLabel}${card.suit}`}
     >
       {/* Top-left rank & suit */}
-      <div className={`flex flex-col items-center self-start pl-1.5 pt-1 ${colorClass}`}>
+      <div
+        className={`flex flex-col items-center self-start ${
+          size === 'hand' ? 'pl-1 pt-0.5 sm:pl-1.5 sm:pt-1' : 'pl-1.5 pt-1'
+        } ${colorClass}`}
+      >
         <span className={`font-bold tracking-tighter tabular-nums ${RANK_TEXT_SIZE[size]}`}>
           {rankLabel}
         </span>

@@ -24,6 +24,23 @@ function startStandaloneServer() {
     path: '/ws',
     maxPayload: MAX_WS_PAYLOAD_BYTES,
   });
+  wss.on('error', (err) => {
+    console.error('[wss] error:', err instanceof Error ? err.message : err);
+  });
+  wss.on('connection', (ws) => {
+    ws.on('error', (err) => {
+      console.warn('[ws] socket error:', err instanceof Error ? err.message : err);
+      try {
+        if (ws.readyState === ws.OPEN || ws.readyState === ws.CONNECTING) {
+          ws.close(1009, 'WebSocket protocol/payload error');
+        } else {
+          ws.terminate();
+        }
+      } catch {
+        // ignore close/terminate errors
+      }
+    });
+  });
   engine.attachToWebSocketServer(wss);
 
   const port = Number(process.env.PORT) || 3001;

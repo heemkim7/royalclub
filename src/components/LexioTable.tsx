@@ -154,8 +154,8 @@ const LexioTileView: React.FC<{
   const theme = SUIT_THEME[tile.suit];
   const dim =
     size === 'sm'
-      ? 'w-[44px] h-[64px] sm:w-[48px] sm:h-[70px] short:w-[38px] short:h-[54px] rounded-[7px]'
-      : 'w-[54px] h-[80px] sm:w-[62px] sm:h-[92px] short:w-[44px] short:h-[64px] rounded-[9px]';
+      ? 'w-[40px] h-[58px] sm:w-[48px] sm:h-[70px] short:w-[38px] short:h-[54px] rounded-[7px]'
+      : 'w-[40px] h-[60px] sm:w-[62px] sm:h-[92px] short:w-[44px] short:h-[64px] rounded-[7px] sm:rounded-[9px]';
 
   const body = (
     <div
@@ -171,17 +171,17 @@ const LexioTileView: React.FC<{
       <div className="pointer-events-none absolute inset-x-0 top-0 h-[28%] bg-gradient-to-b from-white/14 to-transparent" />
 
       {/* Top row: number badge */}
-      <div className="relative z-10 flex w-full items-center justify-between px-1.5 pt-1 short:px-1 short:pt-0.5">
+      <div className="relative z-10 flex w-full items-center justify-between px-1 sm:px-1.5 pt-1 short:px-1 short:pt-0.5">
         <span
           className={`font-mono-num font-black leading-none tracking-tight ${
-            size === 'sm' ? 'text-sm short:text-xs' : 'text-base sm:text-lg short:text-sm'
+            size === 'sm' ? 'text-xs sm:text-sm short:text-xs' : 'text-xs sm:text-lg short:text-sm'
           }`}
           style={{ color: tile.number === 2 ? '#FFFFFF' : theme.color }}
         >
           {tile.number}
         </span>
         {tile.number === 2 && (
-          <span className="rounded bg-white/15 px-1 text-[8px] font-extrabold text-amber-200 leading-tight">
+          <span className="rounded bg-white/15 px-0.5 sm:px-1 text-[7px] sm:text-[8px] font-extrabold text-amber-200 leading-tight">
             ★
           </span>
         )}
@@ -193,18 +193,18 @@ const LexioTileView: React.FC<{
           suit={tile.suit}
           className={
             size === 'sm'
-              ? 'h-5 w-5 sm:h-6 sm:w-6 short:h-4 short:w-4'
-              : 'h-6 w-6 sm:h-7 sm:w-7 short:h-5 short:w-5'
+              ? 'h-4 w-4 sm:h-6 sm:w-6 short:h-4 short:w-4'
+              : 'h-5 w-5 sm:h-7 sm:w-7 short:h-5 short:w-5'
           }
         />
       </div>
 
       {/* Bottom hanja + suit label bar */}
-      <div className="relative z-10 flex w-full items-center justify-between px-1.5 pb-1 short:px-1 short:pb-0.5">
-        <span className="text-[8px] sm:text-[9px] short:text-[7px] font-bold opacity-80" style={{ color: theme.color }}>
+      <div className="relative z-10 flex w-full items-center justify-between px-1 sm:px-1.5 pb-1 short:px-1 short:pb-0.5">
+        <span className="text-[7px] sm:text-[9px] short:text-[7px] font-bold opacity-80" style={{ color: theme.color }}>
           {theme.label}
         </span>
-        <span className="text-[10px] sm:text-[11px] short:text-[9px] font-black leading-none" style={{ color: theme.color }}>
+        <span className="text-[9px] sm:text-[11px] short:text-[9px] font-black leading-none" style={{ color: theme.color }}>
           {theme.hanja}
         </span>
       </div>
@@ -776,7 +776,7 @@ export const LexioTable: React.FC<LexioTableProps> = ({
                     {selectionCheck.valid ? `준비: ${selectionCheck.labelKo}` : selectionCheck.error}
                   </span>
                 ) : (
-                  heroSeat.hand.length > 5 && (
+                  heroSeat.hand.length > 15 && (
                     <span className="sm:hidden text-[10px] font-medium text-[#9BB0C7] whitespace-nowrap">
                       ← 밀어서 보기 →
                     </span>
@@ -786,8 +786,14 @@ export const LexioTable: React.FC<LexioTableProps> = ({
               <div className="relative">
                 <div
                   data-lexio-hand="true"
-                  className={`flex items-center overflow-x-auto pb-2 pt-2.5 short:pt-1 px-1 hand-scrollbar ${
-                    heroSeat.hand.length > 5 ? '-space-x-3 sm:space-x-0 sm:gap-2' : 'gap-1.5 sm:gap-2 justify-center sm:justify-start'
+                  className={`flex items-center overflow-x-auto pb-2 pt-2.5 short:pt-1 px-0.5 sm:px-1 hand-scrollbar ${
+                    heroSeat.hand.length >= 14
+                      ? '-space-x-[20px] sm:space-x-0 sm:gap-2'
+                      : heroSeat.hand.length >= 11
+                        ? '-space-x-4 sm:space-x-0 sm:gap-2'
+                        : heroSeat.hand.length >= 8
+                          ? '-space-x-2.5 sm:space-x-0 sm:gap-2'
+                          : 'gap-1 sm:gap-2 justify-center sm:justify-start'
                   }`}
                 >
                   {heroSeat.hand.map((tile) => {
@@ -810,7 +816,7 @@ export const LexioTable: React.FC<LexioTableProps> = ({
                     );
                   })}
                 </div>
-                {heroSeat.hand.length > 6 && (
+                {heroSeat.hand.length > 15 && (
                   <div className="pointer-events-none sm:hidden absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-[#0D1622]/90 to-transparent" />
                 )}
               </div>

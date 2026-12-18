@@ -23,6 +23,7 @@ import {
   chooseLiarBotVote,
   confirmLiarWordCheck,
   createLiarGameState,
+  forfeitLiarSeat,
   generateLiarBotHint,
   startLiarGameRound,
   submitLiarFinalGuess,
@@ -34,6 +35,7 @@ import {
   chooseOneCardBotAction,
   createOneCardState,
   drawOneCardAction,
+  forfeitOneCardSeat,
   pickOneCardSuit,
   playOneCardCard,
   startOneCardRound,
@@ -254,4 +256,240 @@ test('BlueMarble executes full world-tour match with city purchases, golden keys
   if (getPhase() === 'BUY_OR_BUILD') applyMarbleBuyOrBuild(state, state.currentTurnIndex, 1);
   if (getPhase() === 'GOLDEN_KEY_MODAL') resolveMarbleGoldenKey(state, state.currentTurnIndex);
   if (getPhase() === 'WORLD_TRAVEL') applyMarbleWorldTravel(state, state.currentTurnIndex, 23);
+});
+
+test('OneCard recycles busted hands, settles deadlocked empty-deck stalemates, and runs 150 randomized rounds with 0 hangs', () => {
+  // 1. Deterministic test: deck empty + discardPile <= 1 + busted player holds cards -> recycled on draw
+  {
+    const seats = [
+      makeOneCardSeat(0, 'p0', 'P0', 10000, false),
+      makeOneCardSeat(1, 'p1', 'P1', 10000, false),
+      makeOneCardSeat(2, 'p2', 'P2', 10000, false),
+    ];
+    const state = createOneCardState({
+      roomId: 'OC-RECYCLE',
+      hostId: 'p0',
+      roomName: 'OneCard Recycle',
+      maxSeats: 3,
+      ante: 100,
+      startingChips: 10000,
+      turnTimeoutSec: 0,
+      seats,
+    });
+    startOneCardRound(state);
+    state.deck = [];
+    state.discardPile = [{ id: 's-9', suit: 's', rank: 9 }];
+    state.topCard = { id: 's-9', suit: 's', rank: 9 };
+    state.declaredSuit = 's';
+    state.attackPending = 0;
+    state.attackTier = 0;
+    state.currentTurnIndex = 0;
+
+    seats[0].hand = [{ id: 'h-4', suit: 'h', rank: 4 }, { id: 'c-5', suit: 'c', rank: 5 }];
+    seats[1].hand = [{ id: 'd-6', suit: 'd', rank: 6 }];
+    // Busted seat holds 3 cards that must be recycled into deck
+    seats[2].busted = true;
+    seats[2].hand = [
+      { id: 'c-8', suit: 'c', rank: 8 },
+      { id: 'd-10', suit: 'd', rank: 10 },
+      { id: 'h-12', suit: 'h', rank: 12 },
+    ];
+
+    const drawRes = drawOneCardAction(state, 0);
+    assert.equal(drawRes.ok, true);
+    assert.equal(seats[0].hand.length, 3, 'Should have drawn 1 recycled card from busted player hand');
+    assert.equal(seats[2].hand.length, 0, 'Busted seat hand must be cleared after recycling');
+    assert.equal(state.deck.length, 2, 'Remaining 2 recycled cards must stay in deck');
+  }
+
+  // 2. Deterministic stalemate test: deck=0, discard=1, no busted cards, nobody can play any card -> settles lowest hand count
+  {
+    const seats = [
+      makeOneCardSeat(0, 'p0', 'P0', 10000, false),
+      makeOneCardSeat(1, 'p1', 'P1', 10000, false),
+    ];
+    const state = createOneCardState({
+      roomId: 'OC-STALEMATE',
+      hostId: 'p0',
+      roomName: 'OneCard Stalemate',
+      maxSeats: 2,
+      ante: 200,
+      startingChips: 10000,
+      turnTimeoutSec: 0,
+      seats,
+    });
+    startOneCardRound(state);
+    state.deck = [];
+    state.discardPile = [{ id: 's-9', suit: 's', rank: 9 }];
+    state.topCard = { id: 's-9', suit: 's', rank: 9 };
+    state.declaredSuit = 's';
+    state.attackPending = 0;
+    state.attackTier = 0;
+    state.currentTurnIndex = 0;
+
+    // Neither player holds spades, rank 9, or joker -> total deadlock without stalemate check!
+    seats[0].hand = [
+      { id: 'h-4', suit: 'h', rank: 4 },
+      { id: 'h-5', suit: 'h', rank: 5 },
+      { id: 'c-6', suit: 'c', rank: 6 },
+    ];
+    seats[1].hand = [{ id: 'd-8', suit: 'd', rank: 8 }];
+
+    const res = drawOneCardAction(state, 0);
+    assert.equal(res.ok, true);
+    assert.equal(state.phase, 'ROUND_END');
+    assert.equal(state.winnerSeatIndex, 1, 'Player with fewest cards (1 vs 3) must win stalemate');
+    assert.equal(seats[0].chips + seats[1].chips, 20000);
+  }
+
+  // 3. Randomized 150-round simulation across 2..6 seats verifying 0 deadlocks and 100% chip conservation
+  let seed = 20261218;
+  const rand = (n: number) => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed % n;
+  };
+
+  for (let round = 0; round < 150; round++) {
+    const playerCount = 2 + (round % 5); // 2, 3, 4, 5, 6 players
+    const seats = Array.from({ length: playerCount }, (_, idx) =>
+      makeOneCardSeat(idx, `oc-${idx}`, `원카드${idx}`, 10000, true)
+    );
+    const state = createOneCardState({
+      roomId: `OC-SIM-${round}`,
+      hostId: 'oc-0',
+      roomName: 'Sim',
+      maxSeats: playerCount,
+      ante: 100,
+      startingChips: 10000,
+      turnTimeoutSec: 0,
+      seats,
+    });
+    const expectedTotal = seats.reduce((acc, s) => acc + s.chips, 0);
+    assert.equal(startOneCardRound(state).started, true);
+
+    let safety = 0;
+    while (state.phase !== 'ROUND_END') {
+      assert.ok(safety < 600, `OneCard deadlocked at round=${round} (${playerCount}p)`);
+      if (state.phase === 'SUIT_PICK') {
+        const idx = state.pendingSuitSeatIndex;
+        const suits = ['s', 'h', 'd', 'c'] as const;
+        assert.equal(pickOneCardSuit(state, idx, suits[rand(4)]).ok, true);
+      } else {
+        const idx = state.currentTurnIndex;
+        const seat = state.seats[idx]!;
+        // Mix bot heuristics with occasional random legal plays / draws to hit edge cases
+        const playable = seat.hand.filter((c) => canPlayOneCard(state, c));
+        if (seat.hand.length === 1 && !seat.calledOneCard && rand(2) === 0) {
+          callOneCardShout(state, idx);
+        } else if (playable.length > 0 && rand(5) !== 0) {
+          const chosen = playable[rand(playable.length)];
+          assert.equal(playOneCardCard(state, idx, chosen.id).ok, true);
+        } else if (rand(4) === 0 && playable.length === 0) {
+          assert.equal(drawOneCardAction(state, idx).ok, true);
+        } else {
+          const move = chooseOneCardBotAction(state, idx);
+          if (move.type === 'SUIT') pickOneCardSuit(state, idx, move.suit);
+          else if (move.type === 'CALL_ONECARD') callOneCardShout(state, idx);
+          else if (move.type === 'PLAY') playOneCardCard(state, idx, move.cardId);
+          else drawOneCardAction(state, idx);
+        }
+      }
+      safety += 1;
+    }
+
+    const endTotal = seats.reduce((acc, s) => acc + s.chips, 0);
+    assert.equal(endTotal, expectedTotal, `OneCard round #${round} failed chip conservation`);
+    assert.ok(state.winnerName);
+  }
+
+  // Smoke-check forfeitOneCardSeat: forfeiting seat with empty hand triggers stalemate; non-empty hand recycles into deck
+  {
+    const seats = [
+      makeOneCardSeat(0, 'p0', 'P0', 10000, false),
+      makeOneCardSeat(1, 'p1', 'P1', 10000, false),
+      makeOneCardSeat(2, 'p2', 'P2', 10000, false),
+    ];
+    const s = createOneCardState({
+      roomId: 'OC-FORFEIT',
+      hostId: 'p0',
+      roomName: 'Forfeit',
+      maxSeats: 3,
+      ante: 100,
+      startingChips: 10000,
+      turnTimeoutSec: 0,
+      seats,
+    });
+    startOneCardRound(s);
+    s.deck = [];
+    s.discardPile = [{ id: 's-9', suit: 's', rank: 9 }];
+    s.topCard = { id: 's-9', suit: 's', rank: 9 };
+    s.declaredSuit = 's';
+    s.attackPending = 0;
+    s.attackTier = 0;
+    s.currentTurnIndex = 0;
+    seats[0].hand = [{ id: 'h-4', suit: 'h', rank: 4 }];
+    seats[1].hand = [{ id: 'd-5', suit: 'd', rank: 5 }, { id: 'c-6', suit: 'c', rank: 6 }];
+    seats[2].hand = [];
+    forfeitOneCardSeat(s, 2);
+    assert.equal(s.phase, 'ROUND_END');
+    assert.equal(s.winnerSeatIndex, 0);
+  }
+});
+
+test('LiarGame refunds pot to remaining participant (or contributors) when forfeits leave fewer than 2 players', () => {
+  // Case A: 3-player round, 2 non-liar players leave -> survivor receives entire pot
+  const seatsA = [
+    makeLiarSeat(0, 'p0', 'Hero', 10000, false),
+    makeLiarSeat(1, 'p1', 'Other1', 10000, false),
+    makeLiarSeat(2, 'p2', 'Other2', 10000, false),
+  ];
+  const stateA = createLiarGameState({
+    roomId: 'LG-POT-1',
+    hostId: 'p0',
+    roomName: 'Liar Pot',
+    maxSeats: 3,
+    ante: 500,
+    startingChips: 10000,
+    turnTimeoutSec: 0,
+    seats: seatsA,
+  });
+  assert.equal(startLiarGameRound(stateA).started, true);
+  assert.equal(stateA.pot, 1500);
+  // Make sure seat 0 is NOT one of the two leaving seats and pick non-liars first, or put liar at seat 0
+  stateA.liarSeatIndex = 0;
+  seatsA.forEach((s, idx) => { s.isLiar = idx === 0; });
+  forfeitLiarSeat(stateA, 1);
+  assert.equal(stateA.phase, 'WORD_CHECK');
+  assert.equal(stateA.pot, 1500);
+  forfeitLiarSeat(stateA, 2);
+  assert.equal(stateA.phase, 'ROUND_END');
+  assert.equal(stateA.pot, 0);
+  assert.equal(seatsA[0].chips, 11000);
+  assert.equal(seatsA[1].chips, 9500);
+  assert.equal(seatsA[2].chips, 9500);
+  assert.equal(seatsA[0].chips + seatsA[1].chips + seatsA[2].chips, 30000);
+
+  // Case B: Already <2 remaining and final player forfeits -> contributors refunded without losing pot
+  const seatsB = [
+    makeLiarSeat(0, 'p0', 'OnlyLeft', 10000, false),
+    makeLiarSeat(1, 'p1', 'Gone1', 10000, false),
+    makeLiarSeat(2, 'p2', 'Gone2', 10000, false),
+  ];
+  const stateB = createLiarGameState({
+    roomId: 'LG-POT-0',
+    hostId: 'p0',
+    roomName: 'Liar Pot 0',
+    maxSeats: 3,
+    ante: 400,
+    startingChips: 10000,
+    turnTimeoutSec: 0,
+    seats: seatsB,
+  });
+  assert.equal(startLiarGameRound(stateB).started, true);
+  seatsB[1].inRound = false;
+  seatsB[2].inRound = false;
+  forfeitLiarSeat(stateB, 0);
+  assert.equal(stateB.phase, 'ROUND_END');
+  assert.equal(stateB.pot, 0);
+  assert.equal(seatsB[0].chips + seatsB[1].chips + seatsB[2].chips, 30000);
 });

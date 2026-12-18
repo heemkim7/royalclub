@@ -259,6 +259,7 @@ export function startPresidentRound(
   }
 
   // Tax exchange from previous round if titles exist
+  const taxNotes: string[] = [];
   const prevPres = activeSeats.find((s) => s.prevTitle === '대통령');
   const prevBeggar = activeSeats.find((s) => s.prevTitle === '꼴찌');
   if (prevPres && prevBeggar && prevPres.seatIndex !== prevBeggar.seatIndex && prevBeggar.hand.length >= 2 && prevPres.hand.length >= 2) {
@@ -268,7 +269,23 @@ export function startPresidentRound(
     prevBeggar.hand.push(...presReturn);
     prevPres.hand = sortPresidentHand(prevPres.hand, false);
     prevBeggar.hand = sortPresidentHand(prevBeggar.hand, false);
-    state.lastEventBanner = `세금 상납: ${prevBeggar.name} → ${prevPres.name} 최고 패 2장 조공!`;
+    taxNotes.push(`${prevBeggar.name} → ${prevPres.name} 최고 패 2장`);
+  }
+  if (activeSeats.length >= 4) {
+    const prevVp = activeSeats.find((s) => s.prevTitle === '부통령');
+    const prevPeon = activeSeats.find((s) => s.prevTitle === '빈민');
+    if (prevVp && prevPeon && prevVp.seatIndex !== prevPeon.seatIndex && prevPeon.hand.length >= 1 && prevVp.hand.length >= 1) {
+      const vpTaxGive = prevPeon.hand.splice(-1, 1);
+      const vpReturn = prevVp.hand.splice(0, 1);
+      prevVp.hand.push(...vpTaxGive);
+      prevPeon.hand.push(...vpReturn);
+      prevVp.hand = sortPresidentHand(prevVp.hand, false);
+      prevPeon.hand = sortPresidentHand(prevPeon.hand, false);
+      taxNotes.push(`${prevPeon.name} → ${prevVp.name} 최고 패 1장`);
+    }
+  }
+  if (taxNotes.length > 0) {
+    state.lastEventBanner = `세금 상납: ${taxNotes.join(' · ')} 조공!`;
     addLog(state, state.lastEventBanner, 'info');
   }
 

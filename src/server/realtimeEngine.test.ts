@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
+import WebSocket, { WebSocketServer } from 'ws';
 import { MAX_WS_PAYLOAD_BYTES, RealtimeEngine } from './realtimeEngine.ts';
 import type { ConnectionHandle, RealtimeSocket } from './realtimeEngine.ts';
 
@@ -537,4 +539,160 @@ test('RealtimeEngine validates seven_choice integers, wires Go-Stop/Liar rules, 
     engine.dispose();
   }
 });
+
+test('WebSocketServer survives 20KB (>16KB) message cleanly without crashing server or killing existing rooms', async () => {
+  const engine = new RealtimeEngine({ pingIntervalMs: 0 });
+  const server = http.createServer();
+  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: MAX_WS_PAYLOAD_BYTES });
+  engine.attachToWebSocketServer(wss);
+
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const wsUrl = `ws://127.0.0.1:${address.port}/ws`;
+
+  const openWs = () =>
+    new Promise<WebSocket>((resolve, reject) => {
+      const sock = new WebSocket(wsUrl);
+      sock.once('open', () => resolve(sock));
+      sock.once('error', reject);
+    });
+
+  const nextMsg = (sock: WebSocket, predicate: (msg: Record<string, unknown>) => boolean, timeoutMs = 2000) =>
+    new Promise<Record<string, unknown>>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        sock.off('message', onMsg);
+        reject(new Error('Timed out waiting for WebSocket message'));
+      }, timeoutMs);
+      const onMsg = (raw: WebSocket.RawData) => {
+        const parsed = JSON.parse(raw.toString()) as Record<string, unknown>;
+        if (predicate(parsed)) {
+          clearTimeout(timer);
+          sock.off('message', onMsg);
+          resolve(parsed);
+        }
+      };
+      sock.on('message', onMsg);
+    });
+
+  const clientA = await openWs();
+  const clientB = await openWs();
+
+  try {
+    const aSessionPromise = nextMsg(clientA, (m) => m.type === 'session');
+    clientA.send(
+      JSON.stringify({
+        type: 'create_room',
+        gameType: 'holdem',
+        playerName: '생존방장',
+        settings: { startingChips: 10000, smallBlind: 50, bigBlind: 100, turnTimeoutSec: 0 },
+        initialBots: 1,
+        clientSeq: 1,
+      })
+    );
+    const aSession = (await aSessionPromise) as { roomId: string };
+    assert.ok(aSession.roomId);
+
+    // Connect offending client B and wait for close event after sending 20KB payload (>16KB)
+    const bClosed = new Promise<number>((resolve) => {
+      clientB.once('close', (code) => resolve(code));
+      clientB.once('error', () => {
+        // Ignore client-side ECONNRESET / close errors during oversize test
+      });
+    });
+    const oversizePayload = JSON.stringify({
+      type: 'chat',
+      text: 'x'.repeat(20 * 1024),
+      clientSeq: 1,
+    });
+    assert.ok(Buffer.byteLength(oversizePayload, 'utf8') > MAX_WS_PAYLOAD_BYTES);
+    clientB.send(oversizePayload);
+
+    const closeCode = await bClosed;
+    assert.ok(closeCode >= 1000, 'Offending socket should be closed cleanly');
+
+    // Verify server and Client A's existing room remain alive and responsive
+    const chatStatePromise = nextMsg(
+      clientA,
+      (m) =>
+        m.type === 'state' &&
+        Array.isArray((m.snapshot as { chatMessages?: { text?: string }[] }).chatMessages) &&
+        (m.snapshot as { chatMessages: { text: string }[] }).chatMessages.some((c) => c.text === '서버 정상 작동')
+    );
+    clientA.send(JSON.stringify({ type: 'chat', text: '서버 정상 작동', clientSeq: 2 }));
+    const chatState = await chatStatePromise;
+    assert.equal((chatState.snapshot as { roomId: string }).roomId, aSession.roomId);
+  } finally {
+    clientA.terminate();
+    clientB.terminate();
+    wss.close();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    engine.dispose();
+  }
+});
+
+test('Liar Game hides other players votes during VOTING and reveals them once voting ends', () => {
+  const engine = new RealtimeEngine({ pingIntervalMs: 0 });
+  try {
+    const p1 = connectClient(engine);
+    sendMsg(p1.handle, {
+      type: 'create_room',
+      gameType: 'liar_game',
+      playerName: 'L1',
+      settings: { startingChips: 10000, ante: 200, maxSeats: 3, turnTimeoutSec: 0 },
+    });
+    const { roomId, playerId: id1 } = p1.ws.latestOf<{ roomId: string; playerId: string }>('session')!;
+    const p2 = connectClient(engine);
+    sendMsg(p2.handle, { type: 'join_room', roomId, playerName: 'L2' });
+    const { playerId: id2 } = p2.ws.latestOf<{ playerId: string }>('session')!;
+    const p3 = connectClient(engine);
+    sendMsg(p3.handle, { type: 'join_room', roomId, playerName: 'L3' });
+    const { playerId: id3 } = p3.ws.latestOf<{ playerId: string }>('session')!;
+
+    sendMsg(p1.handle, { type: 'start_game', clientSeq: 1 });
+    sendMsg(p1.handle, { type: 'liar_word_checked', clientSeq: 2 });
+    sendMsg(p2.handle, { type: 'liar_word_checked', clientSeq: 1 });
+    sendMsg(p3.handle, { type: 'liar_word_checked', clientSeq: 1 });
+
+    for (let step = 0; step < 3; step++) {
+      const snap = p1.ws.latestOf<{ snapshot: { phase: string; currentTurnIndex: number } }>('state')!;
+      if (snap.snapshot.phase !== 'HINTING') break;
+      const actor = [p1, p2, p3][snap.snapshot.currentTurnIndex];
+      sendMsg(actor.handle, { type: 'liar_hint', hint: `힌트-${step}`, clientSeq: 10 + step });
+    }
+
+    const votingSnap = p1.ws.latestOf<{ snapshot: { phase: string } }>('state')!;
+    assert.equal(votingSnap.snapshot.phase, 'VOTING');
+
+    // P1 votes for seat 1 (L2)
+    sendMsg(p1.handle, { type: 'liar_vote', targetSeatIndex: 1, clientSeq: 20 });
+
+    // During VOTING, P1 sees its own vote; P2 must NOT see P1's vote or votesReceived counts
+    const p1MidSnap = p1.ws.latestOf<{
+      snapshot: { phase: string; seats: ({ playerId: string; votedTargetIndex: number | null; votesReceived: number } | null)[] };
+    }>('state')!;
+    const p2MidSnap = p2.ws.latestOf<{
+      snapshot: { phase: string; seats: ({ playerId: string; votedTargetIndex: number | null; votesReceived: number } | null)[] };
+    }>('state')!;
+    assert.equal(p1MidSnap.snapshot.phase, 'VOTING');
+    assert.equal(p1MidSnap.snapshot.seats.find((s) => s?.playerId === id1)?.votedTargetIndex, 1);
+    assert.equal(p2MidSnap.snapshot.seats.find((s) => s?.playerId === id1)?.votedTargetIndex, null);
+    assert.equal(p2MidSnap.snapshot.seats.find((s) => s?.playerId === id2)?.votesReceived, 0);
+
+    // Remaining players cast votes -> voting resolves -> votes revealed!
+    sendMsg(p2.handle, { type: 'liar_vote', targetSeatIndex: 0, clientSeq: 20 });
+    sendMsg(p3.handle, { type: 'liar_vote', targetSeatIndex: 1, clientSeq: 20 });
+
+    const endSnap = p2.ws.latestOf<{
+      snapshot: { phase: string; seats: ({ playerId: string; votedTargetIndex: number | null; votesReceived: number } | null)[] };
+    }>('state')!;
+    assert.notEqual(endSnap.snapshot.phase, 'VOTING');
+    assert.equal(endSnap.snapshot.seats.find((s) => s?.playerId === id1)?.votedTargetIndex, 1);
+    assert.equal(endSnap.snapshot.seats.find((s) => s?.playerId === id3)?.votedTargetIndex, 1);
+    assert.equal(endSnap.snapshot.seats.find((s) => s?.playerId === id2)?.votesReceived, 2);
+  } finally {
+    engine.dispose();
+  }
+});
+
 

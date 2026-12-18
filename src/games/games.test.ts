@@ -1421,3 +1421,45 @@ test('Part B.3: Go-Stop optional rules (폭탄, 총통, 고박, 나가리 2배 �
   assert.equal(gsNagari.carryOverMultiplier, 1);
 });
 
+test('President 4+ players exchanges 2 cards (대통령↔꼴찌) AND 1 card (부통령↔빈민)', () => {
+  const seats: (PresidentSeat | null)[] = [0, 1, 2, 3].map((i) =>
+    makePresidentSeat(i, `tx-${i}`, `T${i}`, 10000, false)
+  );
+  // Set previous-round titles
+  seats[0]!.title = '대통령';
+  seats[1]!.title = '부통령';
+  seats[2]!.title = '빈민';
+  seats[3]!.title = '꼴찌';
+
+  const state: PresidentState = {
+    roomId: 'TAX-4P',
+    hostId: 'tx-0',
+    roomName: '세금 테스트',
+    maxSeats: 4,
+    ante: 100,
+    startingChips: 10000,
+    turnTimeoutSec: 0,
+    handNumber: 1,
+    phase: 'ROUND_END',
+    paused: false,
+    seats,
+    revolution: false,
+    currentTrick: null,
+    lastPlayedSeatIndex: -1,
+    currentTurnIndex: -1,
+    turnDeadline: null,
+    finishCount: 0,
+    lastEventBanner: null,
+    actionSeq: 0,
+    lastSoundEvent: null,
+    handLogs: [],
+  };
+
+  assert.equal(startPresidentRound(state), true);
+  assert.ok(state.lastEventBanner?.includes('T3 → T0 최고 패 2장'));
+  assert.ok(state.lastEventBanner?.includes('T2 → T1 최고 패 1장'));
+  assert.equal(seats[0]!.hand.length + seats[1]!.hand.length + seats[2]!.hand.length + seats[3]!.hand.length, 54);
+  assert.equal(state.currentTurnIndex, 3, 'Previous 꼴찌 must lead the next round');
+});
+
+

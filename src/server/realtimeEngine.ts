@@ -525,8 +525,22 @@ export class RealtimeEngine {
   }
 
   attachToWebSocketServer(wss: WebSocketServer): void {
+    wss.on('error', (err) => {
+      console.error('[realtime] wss error:', err instanceof Error ? err.message : err);
+    });
     wss.on('connection', (ws) => {
       const handle = this.acceptSocket(ws);
+      ws.on('error', () => {
+        try {
+          if (ws.readyState === ws.OPEN || ws.readyState === ws.CONNECTING) {
+            ws.close(1009, 'WebSocket error');
+          } else {
+            ws.terminate();
+          }
+        } catch {
+          // ignore close/terminate errors
+        }
+      });
       ws.on('message', (raw) => handle.onMessage(raw));
       ws.on('pong', () => handle.onPong());
       ws.on('close', () => handle.onClose());

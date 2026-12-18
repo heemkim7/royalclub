@@ -60,7 +60,7 @@ function titleBadgeStyle(title: PresidentTitle | null): { text: string; cls: str
 
 const PresidentCardView: React.FC<{
   card: PresidentCard;
-  size?: 'sm' | 'md';
+  size?: 'sm' | 'md' | 'hand';
   fourColor?: boolean;
   selected?: boolean;
   clickable?: boolean;
@@ -70,7 +70,9 @@ const PresidentCardView: React.FC<{
     const dim =
       size === 'sm'
         ? 'w-12 h-[68px] short:w-9 short:h-[50px] rounded-[6px]'
-        : 'w-[60px] h-[84px] sm:w-[68px] sm:h-[96px] short:w-11 short:h-[62px] rounded-[8px]';
+        : size === 'hand'
+          ? 'w-[42px] h-[60px] sm:w-[68px] sm:h-[96px] short:w-11 short:h-[62px] rounded-[7px] sm:rounded-[8px]'
+          : 'w-[60px] h-[84px] sm:w-[68px] sm:h-[96px] short:w-11 short:h-[62px] rounded-[8px]';
     const content = (
       <div
         className={`relative flex flex-col items-center justify-center bg-gradient-to-b from-[#2A1042] via-[#180828] to-[#0E0518] border select-none transition-transform duration-150 ${dim} ${
@@ -578,7 +580,7 @@ export const PresidentTable: React.FC<PresidentTableProps> = ({
                     {selectionCheck.valid ? `준비: ${selectionCheck.labelKo}` : selectionCheck.error}
                   </span>
                 ) : (
-                  heroSeat.hand.length > 5 && (
+                  heroSeat.hand.length > 18 && (
                     <span className="sm:hidden text-[10px] font-medium text-[#C8BBE0] whitespace-nowrap">
                       ← 밀어서 보기 →
                     </span>
@@ -588,8 +590,16 @@ export const PresidentTable: React.FC<PresidentTableProps> = ({
               <div className="relative">
                 <div
                   data-president-hand="true"
-                  className={`flex items-center overflow-x-auto pb-2 pt-2.5 short:pt-1 px-1 hand-scrollbar ${
-                    heroSeat.hand.length > 5 ? '-space-x-4 sm:space-x-0 sm:gap-2' : 'gap-1.5 sm:gap-2 justify-center sm:justify-start'
+                  className={`flex items-center overflow-x-auto pb-2 pt-2.5 short:pt-1 px-0.5 sm:px-1 hand-scrollbar ${
+                    heroSeat.hand.length >= 16
+                      ? '-space-x-[25px] sm:space-x-0 sm:gap-2'
+                      : heroSeat.hand.length >= 13
+                        ? '-space-x-[22px] sm:space-x-0 sm:gap-2'
+                        : heroSeat.hand.length >= 10
+                          ? '-space-x-4 sm:space-x-0 sm:gap-2'
+                          : heroSeat.hand.length >= 7
+                            ? '-space-x-3 sm:space-x-0 sm:gap-2'
+                            : 'gap-1.5 sm:gap-2 justify-center sm:justify-start'
                   }`}
                 >
                   {heroSeat.hand.map((card) => {
@@ -603,7 +613,7 @@ export const PresidentTable: React.FC<PresidentTableProps> = ({
                       >
                         <PresidentCardView
                           card={card}
-                          size="md"
+                          size="hand"
                           fourColor={fourColor}
                           selected={isSelected}
                           clickable={isHeroTurn}
@@ -613,7 +623,7 @@ export const PresidentTable: React.FC<PresidentTableProps> = ({
                     );
                   })}
                 </div>
-                {heroSeat.hand.length > 6 && (
+                {heroSeat.hand.length > 18 && (
                   <div className="pointer-events-none sm:hidden absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-[#160C22]/90 to-transparent" />
                 )}
               </div>
