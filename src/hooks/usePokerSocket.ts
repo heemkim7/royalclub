@@ -3,17 +3,101 @@ import type { GameType } from '../games/registry';
 import type { AnyGameSnapshot, CreateRoomPayload } from '../games/snapshotTypes';
 import type { ActionKind, SeatReaction } from '../poker/types';
 
-function getOrCreatePlayerId(): string {
+interface SavedSeatSession {
+  seatToken: string;
+  playerId: string;
+  playerName: string;
+  updatedAt: number;
+}
+
+const SEAT_SESSIONS_KEY = 'royal_club_seat_sessions';
+const ACTIVE_ROOM_KEY = 'royal_club_active_room';
+
+function readSeatSessions(): Record<string, SavedSeatSession> {
   try {
-    const key = 'royal_holdem_player_id';
-    const existing = sessionStorage.getItem(key);
-    if (existing) return existing;
-    const id = `p-${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
-    sessionStorage.setItem(key, id);
-    return id;
+    const raw = localStorage.getItem(SEAT_SESSIONS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, SavedSeatSession>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
   } catch {
-    return `p-${Math.random().toString(36).slice(2, 10)}`;
+    return {};
   }
+}
+
+export function getSavedSeatToken(roomId: string): string | undefined {
+  const clean = roomId.toUpperCase().trim();
+  if (!clean) return undefined;
+  return readSeatSessions()[clean]?.seatToken;
+}
+
+function saveSeatSession(roomId: string, session: SavedSeatSession): void {
+  const clean = roomId.toUpperCase().trim();
+  if (!clean) return;
+  try {
+    const all = readSeatSessions();
+    all[clean] = session;
+    const entries = Object.entries(all).sort((a, b) => (b[1]?.updatedAt || 0) - (a[1]?.updatedAt || 0));
+    const trimmed = Object.fromEntries(entries.slice(0, 20));
+    localStorage.setItem(SEAT_SESSIONS_KEY, JSON.stringify(trimmed));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function removeSeatSession(roomId: string): void {
+  const clean = roomId.toUpperCase().trim();
+  if (!clean) return;
+  try {
+    const all = readSeatSessions();
+    if (clean in all) {
+      delete all[clean];
+      localStorage.setItem(SEAT_SESSIONS_KEY, JSON.stringify(all));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function getInitialActiveRoom(): { roomId: string; playerName: string } | null {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('room') || params.get('autostart') === '1') return null;
+    const raw = sessionStorage.getItem(ACTIVE_ROOM_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { roomId?: string; playerName?: string };
+    if (parsed?.roomId && getSavedSeatToken(parsed.roomId)) {
+      return {
+        roomId: parsed.roomId.toUpperCase().trim(),
+        playerName: (parsed.playerName || '플레이어').trim(),
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function saveActiveRoom(room: { roomId: string; playerName: string } | null): void {
+  try {
+    if (!room) {
+      sessionStorage.removeItem(ACTIVE_ROOM_KEY);
+    } else {
+      sessionStorage.setItem(ACTIVE_ROOM_KEY, JSON.stringify(room));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function resolveWebSocketUrl(): string {
+  const configured = (import.meta.env.VITE_WS_URL || '').trim();
+  if (configured) {
+    if (configured.startsWith('https://')) return configured.replace(/^https:/, 'wss:');
+    if (configured.startsWith('http://')) return configured.replace(/^http:/, 'ws:');
+    return configured;
+  }
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${protocol}//${window.location.host}/ws`;
 }
 
 export function getSavedNickname(): string {
@@ -33,7 +117,7 @@ export function saveNickname(name: string): void {
 }
 
 export function usePokerSocket() {
-  const [playerId] = useState<string>(() => getOrCreatePlayerId());
+  const [playerId, setPlayerId] = useState<string>('');
   const [connected, setConnected] = useState(false);
   const [snapshot, setSnapshot] = useState<AnyGameSnapshot | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -41,13 +125,24 @@ export function usePokerSocket() {
 
   const wsRef = useRef<WebSocket | null>(null);
   const queueRef = useRef<string[]>([]);
-  const lastRoomRef = useRef<{ roomId: string; playerName: string } | null>(null);
+  const lastRoomRef = useRef<{ roomId: string; playerName: string } | null>(getInitialActiveRoom());
+  const playerIdRef = useRef<string>('');
+  const clientInstanceIdRef = useRef<string>(
+    `c-${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`
+  );
+  const clientSeqRef = useRef<number>(0);
+  const reconnectAttemptRef = useRef<number>(0);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reactionTimersRef = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
   const unmountedRef = useRef(false);
 
   const sendRaw = useCallback((payload: Record<string, unknown>) => {
-    const serialized = JSON.stringify(payload);
+    const nextSeq = ++clientSeqRef.current;
+    const serialized = JSON.stringify({
+      ...payload,
+      clientSeq: nextSeq,
+      clientInstanceId: clientInstanceIdRef.current,
+    });
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(serialized);
@@ -58,24 +153,35 @@ export function usePokerSocket() {
 
   const connect = useCallback(() => {
     if (unmountedRef.current) return;
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}/ws`;
+    const wsUrl = resolveWebSocketUrl();
     const ws = new WebSocket(wsUrl);
     wsRef.current = ws;
 
     ws.onopen = () => {
+      if (wsRef.current !== ws || unmountedRef.current) {
+        ws.close();
+        return;
+      }
+      reconnectAttemptRef.current = 0;
       setConnected(true);
       setErrorMessage(null);
+
       if (lastRoomRef.current) {
+        const roomId = lastRoomRef.current.roomId;
+        const playerName = lastRoomRef.current.playerName;
+        const seatToken = getSavedSeatToken(roomId);
         ws.send(
           JSON.stringify({
             type: 'join_room',
-            roomId: lastRoomRef.current.roomId,
-            playerId,
-            playerName: lastRoomRef.current.playerName,
+            roomId,
+            playerName,
+            seatToken,
+            clientSeq: ++clientSeqRef.current,
+            clientInstanceId: clientInstanceIdRef.current,
           })
         );
       }
+
       while (queueRef.current.length > 0) {
         const msg = queueRef.current.shift();
         if (msg) ws.send(msg);
@@ -83,18 +189,45 @@ export function usePokerSocket() {
     };
 
     ws.onmessage = (event) => {
+      if (wsRef.current !== ws) return;
       try {
         const data = JSON.parse(event.data as string);
-        if (data.type === 'state') {
+        if (data.type === 'session') {
+          const roomId = String(data.roomId || '').toUpperCase().trim();
+          const serverPlayerId = String(data.playerId || '');
+          const seatToken = String(data.seatToken || '');
+          if (serverPlayerId) {
+            playerIdRef.current = serverPlayerId;
+            setPlayerId(serverPlayerId);
+          }
+          if (roomId && seatToken && serverPlayerId) {
+            const name = lastRoomRef.current?.playerName || getSavedNickname() || '플레이어';
+            saveSeatSession(roomId, {
+              seatToken,
+              playerId: serverPlayerId,
+              playerName: name,
+              updatedAt: Date.now(),
+            });
+            lastRoomRef.current = { roomId, playerName: name };
+            saveActiveRoom(lastRoomRef.current);
+          }
+        } else if (data.type === 'state') {
           const snap = data.snapshot as AnyGameSnapshot;
+          if (snap.youPlayerId) {
+            playerIdRef.current = snap.youPlayerId;
+            setPlayerId(snap.youPlayerId);
+          }
           setSnapshot(snap);
+          const resolvedPid = snap.youPlayerId || playerIdRef.current;
+          const resolvedName =
+            snap.seats.find((s) => s?.playerId === resolvedPid)?.name ||
+            lastRoomRef.current?.playerName ||
+            '플레이어';
           lastRoomRef.current = {
             roomId: snap.roomId,
-            playerName:
-              snap.seats.find((s) => s?.playerId === playerId)?.name ||
-              lastRoomRef.current?.playerName ||
-              '플레이어',
+            playerName: resolvedName,
           };
+          saveActiveRoom(lastRoomRef.current);
         } else if (data.type === 'reaction') {
           const reaction = data.reaction as SeatReaction;
           setReactions((prev) => ({ ...prev, [reaction.seatIndex]: reaction }));
@@ -118,12 +251,18 @@ export function usePokerSocket() {
     };
 
     ws.onclose = () => {
+      if (wsRef.current !== ws) return;
+      wsRef.current = null;
       setConnected(false);
       if (!unmountedRef.current) {
-        reconnectTimerRef.current = setTimeout(connect, 1500);
+        const attempt = reconnectAttemptRef.current;
+        reconnectAttemptRef.current = Math.min(attempt + 1, 10);
+        const delayMs = Math.min(30000, 1000 * Math.pow(2, attempt)) + Math.floor(Math.random() * 400);
+        if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = setTimeout(connect, delayMs);
       }
     };
-  }, [playerId]);
+  }, []);
 
   useEffect(() => {
     unmountedRef.current = false;
@@ -151,33 +290,41 @@ export function usePokerSocket() {
       initialBots = 0
     ) => {
       saveNickname(playerName);
-      sendRaw({ type: 'create_room', gameType, playerId, playerName, settings, initialBots });
+      lastRoomRef.current = { roomId: '', playerName };
+      sendRaw({ type: 'create_room', gameType, playerName, settings, initialBots });
     },
-    [playerId, sendRaw]
+    [sendRaw]
   );
 
   const quickPractice = useCallback(
     (gameType: GameType, playerName: string) => {
       saveNickname(playerName);
-      sendRaw({ type: 'quick_practice', gameType, playerId, playerName });
+      lastRoomRef.current = { roomId: '', playerName };
+      sendRaw({ type: 'quick_practice', gameType, playerName });
     },
-    [playerId, sendRaw]
+    [sendRaw]
   );
 
   const joinRoom = useCallback(
     (roomId: string, playerName: string) => {
+      const cleanRoomId = roomId.toUpperCase().trim();
       saveNickname(playerName);
-      lastRoomRef.current = { roomId: roomId.toUpperCase().trim(), playerName };
-      sendRaw({ type: 'join_room', roomId: roomId.toUpperCase().trim(), playerId, playerName });
+      lastRoomRef.current = { roomId: cleanRoomId, playerName };
+      saveActiveRoom(lastRoomRef.current);
+      const seatToken = getSavedSeatToken(cleanRoomId);
+      sendRaw({ type: 'join_room', roomId: cleanRoomId, playerName, seatToken });
     },
-    [playerId, sendRaw]
+    [sendRaw]
   );
 
   const leaveRoom = useCallback(() => {
+    const activeRoomId = lastRoomRef.current?.roomId || snapshot?.roomId;
+    if (activeRoomId) removeSeatSession(activeRoomId);
     lastRoomRef.current = null;
+    saveActiveRoom(null);
     sendRaw({ type: 'leave_room' });
     setSnapshot(null);
-  }, [sendRaw]);
+  }, [sendRaw, snapshot?.roomId]);
 
   const sendAction = useCallback(
     (action: ActionKind, amount?: number) => {
