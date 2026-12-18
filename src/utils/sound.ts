@@ -670,34 +670,52 @@ class PokerSoundEngine {
     osc.stop(now + 0.06);
   }
 
-  private triggerHwatuMatchAt(ctx: AudioContext, out: AudioNode, at: number, accent = false): void {
-    // Crisp hard-PVC/lacquered Hwatu tile-on-tile impact ("탁!" / "딱!") — zero muddy bass
-    const pitch = 0.96 + Math.random() * 0.08;
-    const level = accent ? 1.12 : 1.0;
+  private lastHapticAt = 0;
 
-    // 1. Razor-sharp dry transient burst (22ms)
-    const snapLen = Math.floor(ctx.sampleRate * 0.022);
+  public triggerHaptic(pattern: number | number[] = 14): void {
+    if (this.muted || typeof navigator === 'undefined') return;
+    const userActivation = (navigator as Navigator & { userActivation?: { hasBeenActive?: boolean } }).userActivation;
+    if (userActivation ? !userActivation.hasBeenActive : !this.audioUnlocked) return;
+    const now = Date.now();
+    if (now - this.lastHapticAt < 45) return;
+    this.lastHapticAt = now;
+    try {
+      if (typeof navigator.vibrate === 'function') {
+        navigator.vibrate(pattern);
+      }
+    } catch {
+      // ignore unsupported/blocked vibration calls
+    }
+  }
+
+  private triggerHwatuMatchAt(ctx: AudioContext, out: AudioNode, at: number, accent = false): void {
+    // Crisp hard-PVC/lacquered Hwatu tile-on-tile impact ("찰진 딱! / 탁!")
+    const pitch = 0.94 + Math.random() * 0.12;
+    const level = accent ? 1.18 : 1.05;
+
+    // 1. Razor-sharp dry transient burst (24ms)
+    const snapLen = Math.floor(ctx.sampleRate * 0.024);
     const snapBuf = ctx.createBuffer(1, snapLen, ctx.sampleRate);
     const snapData = snapBuf.getChannelData(0);
     for (let i = 0; i < snapLen; i++) {
-      snapData[i] = (Math.random() * 2 - 1) * Math.exp(-i / (snapLen * 0.13));
+      snapData[i] = (Math.random() * 2 - 1) * Math.exp(-i / (snapLen * 0.12));
     }
     const snapNoise = ctx.createBufferSource();
     snapNoise.buffer = snapBuf;
 
     const hp = ctx.createBiquadFilter();
     hp.type = 'highpass';
-    hp.frequency.setValueAtTime(920, at);
+    hp.frequency.setValueAtTime(860, at);
 
     const snapBp = ctx.createBiquadFilter();
     snapBp.type = 'peaking';
-    snapBp.frequency.setValueAtTime(2480 * pitch, at);
-    snapBp.Q.value = 1.4;
-    snapBp.gain.value = 7;
+    snapBp.frequency.setValueAtTime(2560 * pitch, at);
+    snapBp.Q.value = 1.45;
+    snapBp.gain.value = 8;
 
     const snapGain = ctx.createGain();
-    snapGain.gain.setValueAtTime(0.62 * level, at);
-    snapGain.gain.exponentialRampToValueAtTime(0.001, at + 0.022);
+    snapGain.gain.setValueAtTime(0.68 * level, at);
+    snapGain.gain.exponentialRampToValueAtTime(0.001, at + 0.024);
 
     snapNoise.connect(hp);
     hp.connect(snapBp);
@@ -705,32 +723,45 @@ class PokerSoundEngine {
     snapGain.connect(out);
     snapNoise.start(at);
 
-    // 2. Two tight modal plastic/acrylic tile pings (no sub-400Hz boom)
+    // 2. Tight felt/blanket punch under the acrylic snap (adds real physical weight without mud)
+    const punchOsc = ctx.createOscillator();
+    const punchGain = ctx.createGain();
+    punchOsc.type = 'triangle';
+    punchOsc.frequency.setValueAtTime(255 * pitch, at);
+    punchOsc.frequency.exponentialRampToValueAtTime(92 * pitch, at + 0.032);
+    punchGain.gain.setValueAtTime(0.28 * level, at);
+    punchGain.gain.exponentialRampToValueAtTime(0.001, at + 0.036);
+    punchOsc.connect(punchGain);
+    punchGain.connect(out);
+    punchOsc.start(at);
+    punchOsc.stop(at + 0.038);
+
+    // 3. Two tight modal plastic/acrylic tile pings
     const bodyOsc = ctx.createOscillator();
     const bodyGain = ctx.createGain();
     bodyOsc.type = 'sine';
-    bodyOsc.frequency.setValueAtTime(1280 * pitch, at);
-    bodyOsc.frequency.exponentialRampToValueAtTime(810 * pitch, at + 0.018);
-    bodyGain.gain.setValueAtTime(0.24 * level, at);
-    bodyGain.gain.exponentialRampToValueAtTime(0.001, at + 0.02);
+    bodyOsc.frequency.setValueAtTime(1340 * pitch, at);
+    bodyOsc.frequency.exponentialRampToValueAtTime(820 * pitch, at + 0.019);
+    bodyGain.gain.setValueAtTime(0.26 * level, at);
+    bodyGain.gain.exponentialRampToValueAtTime(0.001, at + 0.021);
     bodyOsc.connect(bodyGain);
     bodyGain.connect(out);
     bodyOsc.start(at);
-    bodyOsc.stop(at + 0.022);
+    bodyOsc.stop(at + 0.023);
 
     const rimOsc = ctx.createOscillator();
     const rimGain = ctx.createGain();
     rimOsc.type = 'triangle';
-    rimOsc.frequency.setValueAtTime(2760 * pitch, at);
-    rimOsc.frequency.exponentialRampToValueAtTime(1820 * pitch, at + 0.013);
-    rimGain.gain.setValueAtTime(0.15 * level, at);
-    rimGain.gain.exponentialRampToValueAtTime(0.001, at + 0.015);
+    rimOsc.frequency.setValueAtTime(2880 * pitch, at);
+    rimOsc.frequency.exponentialRampToValueAtTime(1850 * pitch, at + 0.014);
+    rimGain.gain.setValueAtTime(0.18 * level, at);
+    rimGain.gain.exponentialRampToValueAtTime(0.001, at + 0.016);
     rimOsc.connect(rimGain);
     rimGain.connect(out);
     rimOsc.start(at);
-    rimOsc.stop(at + 0.016);
+    rimOsc.stop(at + 0.017);
 
-    // 3. Micro-settle second click (+11ms) as tiles snap flush together
+    // 4. Micro-settle second click (+11ms) as tiles snap flush together
     const settleAt = at + 0.011;
     const settleLen = Math.floor(ctx.sampleRate * 0.011);
     const settleBuf = ctx.createBuffer(1, settleLen, ctx.sampleRate);
@@ -746,7 +777,7 @@ class PokerSoundEngine {
     settleHp.frequency.setValueAtTime(2850, settleAt);
 
     const settleGain = ctx.createGain();
-    settleGain.gain.setValueAtTime(0.16 * level, settleAt);
+    settleGain.gain.setValueAtTime(0.19 * level, settleAt);
     settleGain.gain.exponentialRampToValueAtTime(0.001, settleAt + 0.011);
 
     settleNoise.connect(settleHp);
@@ -758,7 +789,7 @@ class PokerSoundEngine {
   private triggerHwatuTossAt(ctx: AudioContext, out: AudioNode, at: number, soft = false): void {
     // Cushioned felt/blanket mat landing ("쓱-툭~") — clearly softer than tile-on-tile match
     const pitch = 0.95 + Math.random() * 0.1;
-    const level = soft ? 0.78 : 1.0;
+    const level = soft ? 0.8 : 1.05;
 
     // 1. Brief cloth/air slide swish (24ms)
     const slideLen = Math.floor(ctx.sampleRate * 0.024);
@@ -777,7 +808,7 @@ class PokerSoundEngine {
     slideBp.Q.value = 1.1;
 
     const slideGain = ctx.createGain();
-    slideGain.gain.setValueAtTime(0.08 * level, at);
+    slideGain.gain.setValueAtTime(0.09 * level, at);
     slideGain.gain.exponentialRampToValueAtTime(0.001, at + 0.024);
 
     slideNoise.connect(slideBp);
@@ -787,7 +818,7 @@ class PokerSoundEngine {
 
     // 2. Cloth-damped mat tap (+13ms)
     const landAt = at + 0.013;
-    const tapLen = Math.floor(ctx.sampleRate * 0.022);
+    const tapLen = Math.floor(ctx.sampleRate * 0.024);
     const tapBuf = ctx.createBuffer(1, tapLen, ctx.sampleRate);
     const tapData = tapBuf.getChannelData(0);
     for (let i = 0; i < tapLen; i++) {
@@ -798,29 +829,29 @@ class PokerSoundEngine {
 
     const tapLpf = ctx.createBiquadFilter();
     tapLpf.type = 'lowpass';
-    tapLpf.frequency.setValueAtTime(920, landAt);
+    tapLpf.frequency.setValueAtTime(980, landAt);
 
     const tapGain = ctx.createGain();
-    tapGain.gain.setValueAtTime(0.22 * level, landAt);
-    tapGain.gain.exponentialRampToValueAtTime(0.001, landAt + 0.022);
+    tapGain.gain.setValueAtTime(0.24 * level, landAt);
+    tapGain.gain.exponentialRampToValueAtTime(0.001, landAt + 0.024);
 
     tapNoise.connect(tapLpf);
     tapLpf.connect(tapGain);
     tapGain.connect(out);
     tapNoise.start(landAt);
 
-    // 3. Light cushioned felt body (brief 26ms, above sub-bass mud)
+    // 3. Light cushioned felt body (brief 28ms, above sub-bass mud)
     const matOsc = ctx.createOscillator();
     const matGain = ctx.createGain();
     matOsc.type = 'sine';
     matOsc.frequency.setValueAtTime(295 * pitch, landAt);
-    matOsc.frequency.exponentialRampToValueAtTime(128 * pitch, landAt + 0.025);
-    matGain.gain.setValueAtTime(0.14 * level, landAt);
-    matGain.gain.exponentialRampToValueAtTime(0.001, landAt + 0.027);
+    matOsc.frequency.exponentialRampToValueAtTime(125 * pitch, landAt + 0.026);
+    matGain.gain.setValueAtTime(0.16 * level, landAt);
+    matGain.gain.exponentialRampToValueAtTime(0.001, landAt + 0.028);
     matOsc.connect(matGain);
     matGain.connect(out);
     matOsc.start(landAt);
-    matOsc.stop(landAt + 0.029);
+    matOsc.stop(landAt + 0.03);
   }
 
   public playHwatuMatch(accent = false): void {
@@ -828,6 +859,7 @@ class PokerSoundEngine {
     const out = this.getOutput();
     if (!ctx || !out) return;
     this.triggerHwatuMatchAt(ctx, out, ctx.currentTime, accent);
+    this.triggerHaptic(accent ? [16, 20, 26] : 18);
   }
 
   public playHwatuToss(soft = false): void {
@@ -835,11 +867,22 @@ class PokerSoundEngine {
     const out = this.getOutput();
     if (!ctx || !out) return;
     this.triggerHwatuTossAt(ctx, out, ctx.currentTime, soft);
+    if (!soft) this.triggerHaptic(10);
   }
 
   public playHwatuSlap(heavy = false): void {
     if (heavy) this.playHwatuMatch(false);
     else this.playHwatuToss(false);
+  }
+
+  public playHwatuBomb(): void {
+    const ctx = this.ensureContext();
+    const out = this.getOutput();
+    if (!ctx || !out) return;
+    const base = ctx.currentTime;
+    this.triggerHwatuMatchAt(ctx, out, base, false);
+    this.triggerHwatuMatchAt(ctx, out, base + 0.075, true);
+    this.triggerHaptic([20, 28, 32]);
   }
 
   public playHwatuDeal(cardCount = 4): void {
@@ -853,29 +896,274 @@ class PokerSoundEngine {
     }
   }
 
-  public playCardFlip(): void {
+  public playCardFlip(staggerIndex = 0): void {
+    const ctx = this.ensureContext();
+    const out = this.getOutput();
+    if (!ctx || !out) return;
+    const now = ctx.currentTime + staggerIndex * 0.085;
+    const pitch = 0.93 + Math.random() * 0.14;
+
+    // 1. Crisp finger flick / edge snap (16ms)
+    const flickLen = Math.floor(ctx.sampleRate * 0.016);
+    const flickBuf = ctx.createBuffer(1, flickLen, ctx.sampleRate);
+    const flickData = flickBuf.getChannelData(0);
+    for (let i = 0; i < flickLen; i++) {
+      flickData[i] = (Math.random() * 2 - 1) * Math.exp(-i / (flickLen * 0.18));
+    }
+    const flick = ctx.createBufferSource();
+    flick.buffer = flickBuf;
+    const flickHp = ctx.createBiquadFilter();
+    flickHp.type = 'bandpass';
+    flickHp.frequency.setValueAtTime(2900 * pitch, now);
+    flickHp.Q.value = 1.6;
+    const flickGain = ctx.createGain();
+    flickGain.gain.setValueAtTime(0.28, now);
+    flickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.016);
+    flick.connect(flickHp);
+    flickHp.connect(flickGain);
+    flickGain.connect(out);
+    flick.start(now);
+
+    // 2. Air turn swoosh (+12ms -> +45ms)
+    const airAt = now + 0.012;
+    const airLen = Math.floor(ctx.sampleRate * 0.036);
+    const airBuf = ctx.createBuffer(1, airLen, ctx.sampleRate);
+    const airData = airBuf.getChannelData(0);
+    for (let i = 0; i < airLen; i++) {
+      airData[i] = (Math.random() * 2 - 1) * Math.sin((Math.PI * i) / airLen);
+    }
+    const air = ctx.createBufferSource();
+    air.buffer = airBuf;
+    const airBp = ctx.createBiquadFilter();
+    airBp.type = 'bandpass';
+    airBp.frequency.setValueAtTime(1650 * pitch, airAt);
+    airBp.frequency.exponentialRampToValueAtTime(2400 * pitch, airAt + 0.034);
+    airBp.Q.value = 1.2;
+    const airGain = ctx.createGain();
+    airGain.gain.setValueAtTime(0.16, airAt);
+    airGain.gain.exponentialRampToValueAtTime(0.001, airAt + 0.036);
+    air.connect(airBp);
+    airBp.connect(airGain);
+    airGain.connect(out);
+    air.start(airAt);
+
+    // 3. Crisp face-up landing snap on felt (+42ms)
+    const landAt = now + 0.042;
+    const landLen = Math.floor(ctx.sampleRate * 0.022);
+    const landBuf = ctx.createBuffer(1, landLen, ctx.sampleRate);
+    const landData = landBuf.getChannelData(0);
+    for (let i = 0; i < landLen; i++) {
+      landData[i] = (Math.random() * 2 - 1) * Math.exp(-i / (landLen * 0.22));
+    }
+    const land = ctx.createBufferSource();
+    land.buffer = landBuf;
+    const landBp = ctx.createBiquadFilter();
+    landBp.type = 'bandpass';
+    landBp.frequency.setValueAtTime(1450 * pitch, landAt);
+    landBp.Q.value = 1.1;
+    const landGain = ctx.createGain();
+    landGain.gain.setValueAtTime(0.28, landAt);
+    landGain.gain.exponentialRampToValueAtTime(0.001, landAt + 0.022);
+    land.connect(landBp);
+    landBp.connect(landGain);
+    landGain.connect(out);
+    land.start(landAt);
+
+    const thud = ctx.createOscillator();
+    const thudGain = ctx.createGain();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(185 * pitch, landAt);
+    thud.frequency.exponentialRampToValueAtTime(76 * pitch, landAt + 0.034);
+    thudGain.gain.setValueAtTime(0.17, landAt);
+    thudGain.gain.exponentialRampToValueAtTime(0.001, landAt + 0.036);
+    thud.connect(thudGain);
+    thudGain.connect(out);
+    thud.start(landAt);
+    thud.stop(landAt + 0.038);
+
+    if (staggerIndex === 0) this.triggerHaptic(12);
+  }
+
+  public playTileSelect(): void {
     const ctx = this.ensureContext();
     const out = this.getOutput();
     if (!ctx || !out) return;
     const now = ctx.currentTime;
-    const len = Math.floor(ctx.sampleRate * 0.055);
-    const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
+    const pitch = 0.94 + Math.random() * 0.12;
+
+    // Crisp engraved ivory/acrylic pickup click ("톡")
+    const len = Math.floor(ctx.sampleRate * 0.015);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
     for (let i = 0; i < len; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.3));
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.14));
     }
     const noise = ctx.createBufferSource();
-    noise.buffer = buffer;
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.setValueAtTime(1600, now);
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.22, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
-    noise.connect(hp);
-    hp.connect(gain);
-    gain.connect(out);
+    noise.buffer = buf;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(3400 * pitch, now);
+    bp.Q.value = 2.4;
+
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.24, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.015);
+    noise.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(out);
     noise.start(now);
+
+    const osc = ctx.createOscillator();
+    const oGain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1180 * pitch, now);
+    osc.frequency.exponentialRampToValueAtTime(720 * pitch, now + 0.016);
+    oGain.gain.setValueAtTime(0.14, now);
+    oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.018);
+    osc.connect(oGain);
+    oGain.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.02);
+
+    this.triggerHaptic(8);
+  }
+
+  public playTileSlam(tileCount = 1, isStrongCombo = false): void {
+    const ctx = this.ensureContext();
+    const out = this.getOutput();
+    if (!ctx || !out) return;
+    const base = ctx.currentTime;
+    const count = Math.max(1, Math.min(5, tileCount));
+
+    for (let i = 0; i < count; i++) {
+      const t = base + i * 0.038;
+      const pitch = 0.94 + i * 0.04 + Math.random() * 0.06;
+
+      // Heavy carved bakelite/ceramic tile crack
+      const len = Math.floor(ctx.sampleRate * 0.024);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let j = 0; j < len; j++) {
+        data[j] = (Math.random() * 2 - 1) * Math.exp(-j / (len * 0.14));
+      }
+      const noise = ctx.createBufferSource();
+      noise.buffer = buf;
+
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(780, t);
+
+      const peak = ctx.createBiquadFilter();
+      peak.type = 'peaking';
+      peak.frequency.setValueAtTime(2200 * pitch, t);
+      peak.Q.value = 1.6;
+      peak.gain.value = 7;
+
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.48, t);
+      nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.024);
+
+      noise.connect(hp);
+      hp.connect(peak);
+      peak.connect(nGain);
+      nGain.connect(out);
+      noise.start(t);
+
+      // Ceramic ping + table thud
+      const ping = ctx.createOscillator();
+      const pingGain = ctx.createGain();
+      ping.type = 'triangle';
+      ping.frequency.setValueAtTime(1420 * pitch, t);
+      ping.frequency.exponentialRampToValueAtTime(920 * pitch, t + 0.02);
+      pingGain.gain.setValueAtTime(0.18, t);
+      pingGain.gain.exponentialRampToValueAtTime(0.001, t + 0.022);
+      ping.connect(pingGain);
+      pingGain.connect(out);
+      ping.start(t);
+      ping.stop(t + 0.024);
+
+      if (i === 0 || i === count - 1) {
+        const thud = ctx.createOscillator();
+        const thudGain = ctx.createGain();
+        thud.type = 'sine';
+        thud.frequency.setValueAtTime(isStrongCombo ? 190 : 165, t);
+        thud.frequency.exponentialRampToValueAtTime(58, t + 0.048);
+        thudGain.gain.setValueAtTime(isStrongCombo ? 0.3 : 0.22, t);
+        thudGain.gain.exponentialRampToValueAtTime(0.001, t + 0.052);
+        thud.connect(thudGain);
+        thudGain.connect(out);
+        thud.start(t);
+        thud.stop(t + 0.055);
+      }
+    }
+
+    if (isStrongCombo) {
+      const shimmerAt = base + count * 0.036;
+      [523.25, 659.25].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, shimmerAt + idx * 0.045);
+        gain.gain.setValueAtTime(0.13, shimmerAt + idx * 0.045);
+        gain.gain.exponentialRampToValueAtTime(0.001, shimmerAt + idx * 0.045 + 0.16);
+        osc.connect(gain);
+        gain.connect(out);
+        osc.start(shimmerAt + idx * 0.045);
+        osc.stop(shimmerAt + idx * 0.045 + 0.18);
+      });
+    }
+
+    this.triggerHaptic(isStrongCombo ? [18, 22, 26] : 18);
+  }
+
+  public playCardSlam(cardCount = 1, isStrongCombo = false): void {
+    const ctx = this.ensureContext();
+    const out = this.getOutput();
+    if (!ctx || !out) return;
+    const base = ctx.currentTime;
+    const count = Math.max(1, Math.min(4, cardCount));
+
+    for (let i = 0; i < count; i++) {
+      const t = base + i * 0.042;
+      const pitch = 0.94 + Math.random() * 0.12;
+      const len = Math.floor(ctx.sampleRate * 0.032);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let j = 0; j < len; j++) {
+        data[j] = (Math.random() * 2 - 1) * Math.exp(-j / (len * 0.2));
+      }
+      const noise = ctx.createBufferSource();
+      noise.buffer = buf;
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1700 * pitch, t);
+      bp.Q.value = 1.1;
+
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.36, t);
+      nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.032);
+
+      noise.connect(bp);
+      bp.connect(nGain);
+      nGain.connect(out);
+      noise.start(t);
+    }
+
+    const thud = ctx.createOscillator();
+    const thudGain = ctx.createGain();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(isStrongCombo ? 195 : 160, base);
+    thud.frequency.exponentialRampToValueAtTime(56, base + 0.06);
+    thudGain.gain.setValueAtTime(isStrongCombo ? 0.28 : 0.2, base);
+    thudGain.gain.exponentialRampToValueAtTime(0.001, base + 0.065);
+    thud.connect(thudGain);
+    thudGain.connect(out);
+    thud.start(base);
+    thud.stop(base + 0.07);
+
+    this.triggerHaptic(isStrongCombo ? [16, 22, 24] : 16);
   }
 
   public playSpecialCallout(): void {
@@ -944,6 +1232,7 @@ class PokerSoundEngine {
       osc.start(t);
       osc.stop(t + 0.036);
     });
+    this.triggerHaptic([10, 20, 14]);
   }
 
   public playDiceHold(locked = true): void {
@@ -962,6 +1251,7 @@ class PokerSoundEngine {
     gain.connect(out);
     osc.start(now);
     osc.stop(now + 0.09);
+    this.triggerHaptic(8);
   }
 
   public playScoreChime(isJackpot = false): void {
@@ -1006,6 +1296,165 @@ class PokerSoundEngine {
     sub.start(now);
     sub.stop(now + 0.46);
     this.playScoreChime(true);
+    this.triggerHaptic([24, 30, 36]);
+  }
+
+  public playBlackjackBust(): void {
+    const ctx = this.ensureContext();
+    const out = this.getOutput();
+    if (!ctx || !out) return;
+    const now = ctx.currentTime;
+    [220, 146.83].forEach((freq, idx) => {
+      const t = now + idx * 0.095;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.68, t + 0.16);
+      const lpf = ctx.createBiquadFilter();
+      lpf.type = 'lowpass';
+      lpf.frequency.value = 620;
+      gain.gain.setValueAtTime(0.22, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      osc.connect(lpf);
+      lpf.connect(gain);
+      gain.connect(out);
+      osc.start(t);
+      osc.stop(t + 0.19);
+    });
+    this.triggerHaptic([28, 30, 42]);
+  }
+
+  public playOneCardAttackStack(tier = 1): void {
+    const ctx = this.ensureContext();
+    const out = this.getOutput();
+    if (!ctx || !out) return;
+    this.playCardSlam(1, true);
+    const now = ctx.currentTime;
+    const baseFreq = 260 + tier * 95;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.45, now + 0.14);
+    const lpf = ctx.createBiquadFilter();
+    lpf.type = 'lowpass';
+    lpf.frequency.value = 1400;
+    gain.gain.setValueAtTime(0.2, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.connect(lpf);
+    lpf.connect(gain);
+    gain.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.17);
+    this.triggerHaptic([20, 20, 32]);
+  }
+
+  public playOneCardShout(): void {
+    const ctx = this.ensureContext();
+    const out = this.getOutput();
+    if (!ctx || !out) return;
+    const now = ctx.currentTime;
+    [587.33, 880].forEach((freq, i) => {
+      const t = now + i * 0.08;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.26, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(t);
+      osc.stop(t + 0.24);
+    });
+    this.triggerHaptic([24, 24, 34]);
+  }
+
+  public playLiarSiren(): void {
+    const ctx = this.ensureContext();
+    const out = this.getOutput();
+    if (!ctx || !out) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(310, now);
+    osc.frequency.linearRampToValueAtTime(490, now + 0.16);
+    osc.frequency.linearRampToValueAtTime(310, now + 0.34);
+    gain.gain.setValueAtTime(0.18, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    osc.connect(gain);
+    gain.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.38);
+    this.triggerHaptic([18, 25, 18]);
+  }
+
+  public playMarbleStepHop(steps = 4): void {
+    const ctx = this.ensureContext();
+    const out = this.getOutput();
+    if (!ctx || !out) return;
+    const now = ctx.currentTime;
+    const count = Math.max(1, Math.min(8, steps));
+    for (let i = 0; i < count; i++) {
+      const t = now + i * 0.065;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(440 + i * 42, t);
+      osc.frequency.exponentialRampToValueAtTime(620 + i * 45, t + 0.04);
+      gain.gain.setValueAtTime(0.12, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(t);
+      osc.stop(t + 0.055);
+    }
+    this.triggerHaptic(12);
+  }
+
+  public playMarbleBuild(level = 1): void {
+    const ctx = this.ensureContext();
+    const out = this.getOutput();
+    if (!ctx || !out) return;
+    const now = ctx.currentTime;
+    const notes = level >= 3 ? [392, 493.88, 587.33, 783.99] : [392, 523.25];
+    notes.forEach((f, idx) => {
+      const t = now + idx * 0.055;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, t);
+      gain.gain.setValueAtTime(0.2, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(t);
+      osc.stop(t + 0.26);
+    });
+    this.triggerHaptic([16, 20, 24]);
+  }
+
+  public playMarbleGoldenKey(): void {
+    const ctx = this.ensureContext();
+    const out = this.getOutput();
+    if (!ctx || !out) return;
+    const now = ctx.currentTime;
+    [659.25, 830.61, 987.77, 1318.51].forEach((f, i) => {
+      const t = now + i * 0.055;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, t);
+      gain.gain.setValueAtTime(0.16, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(t);
+      osc.stop(t + 0.36);
+    });
+    this.triggerHaptic([14, 18, 28]);
   }
 }
 

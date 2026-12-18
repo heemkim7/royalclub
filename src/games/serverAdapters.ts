@@ -1,22 +1,41 @@
 import { evaluateBestHand } from '../poker/evaluator.ts';
 import type { ChatMessage, EvaluatedHand } from '../poker/types.ts';
+import {
+  canDoubleBlackjackHand,
+  canSplitBlackjackHand,
+  evaluateBlackjackHand,
+} from './blackjack.ts';
+import type { BlackjackSeat, BlackjackState } from './blackjack.ts';
+import { getSeatNetWorth } from './bluemarble.ts';
+import type { MarbleSeat, MarbleState } from './bluemarble.ts';
 import { evaluateGostopScore } from './gostop.ts';
 import type { GostopSeat, GostopState } from './gostop.ts';
 import type { LexioSeat, LexioState } from './lexio.ts';
+import type { LiarGameState, LiarSeat } from './liarGame.ts';
 import { getTotalDiceCount } from './liarsDice.ts';
 import type { LiarsDiceSeat, LiarsDiceState } from './liarsDice.ts';
+import { canPlayOneCard } from './onecard.ts';
+import type { OneCardSeat, OneCardState } from './onecard.ts';
 import type { PresidentSeat, PresidentState } from './president.ts';
 import { evaluateSeotdaPair, getSeotdaValidActions, pickBestSeotdaPairFrom3 } from './seotda.ts';
 import type { SeotdaSeat, SeotdaState } from './seotda.ts';
 import { getSevenValidActions } from './sevenPoker.ts';
 import type { SevenPokerSeat, SevenPokerState } from './sevenPoker.ts';
 import type {
+  BlackjackPublicSeat,
+  BlackjackSnapshot,
   GostopPublicSeat,
   GostopSnapshot,
   LexioPublicSeat,
   LexioSnapshot,
+  LiarGameSnapshot,
+  LiarPublicSeat,
   LiarsDicePublicSeat,
   LiarsDiceSnapshot,
+  MarblePublicSeat,
+  MarbleSnapshot,
+  OneCardPublicSeat,
+  OneCardSnapshot,
   PresidentPublicSeat,
   PresidentSnapshot,
   SeotdaPublicSeat,
@@ -695,6 +714,359 @@ export function buildLexioSnapshot(
     mustPlayCloud3: state.mustPlayCloud3,
     turnDeadline: state.turnDeadline,
     serverNow: Date.now(),
+    lastEventBanner: state.lastEventBanner,
+    lastSoundEvent: state.lastSoundEvent,
+    handLogs: state.handLogs.slice(-30),
+    chatMessages: chatMessages.slice(-40),
+  };
+}
+
+export function makeBlackjackSeat(
+  seatIndex: number,
+  playerId: string,
+  name: string,
+  chips: number,
+  isBot: boolean
+): BlackjackSeat {
+  return {
+    seatIndex,
+    playerId,
+    name,
+    chips,
+    isBot,
+    connected: true,
+    inRound: false,
+    betConfirmed: false,
+    pendingBet: 0,
+    hands: [],
+    activeHandIndex: 0,
+    netDelta: 0,
+    lastActionText: null,
+  };
+}
+
+export function buildBlackjackSnapshot(
+  state: BlackjackState,
+  viewerPlayerId: string,
+  chatMessages: ChatMessage[]
+): BlackjackSnapshot {
+  const viewerSeatIndex = state.seats.findIndex((s) => s?.playerId === viewerPlayerId);
+  const viewerSeat = viewerSeatIndex >= 0 ? state.seats[viewerSeatIndex] : null;
+  const isViewerTurn = state.phase === 'PLAYING' && viewerSeatIndex >= 0 && state.currentTurnIndex === viewerSeatIndex;
+
+  const publicSeats: (BlackjackPublicSeat | null)[] = state.seats.map((seat, idx) => {
+    if (!seat) return null;
+    return {
+      seatIndex: idx,
+      playerId: seat.playerId,
+      name: seat.name,
+      chips: seat.chips,
+      isBot: seat.isBot,
+      connected: seat.connected,
+      inRound: seat.inRound,
+      betConfirmed: seat.betConfirmed,
+      pendingBet: seat.pendingBet,
+      hands: seat.hands,
+      activeHandIndex: seat.activeHandIndex,
+      netDelta: seat.netDelta,
+      lastActionText: seat.lastActionText,
+      isTurn: state.phase === 'PLAYING' && state.currentTurnIndex === idx,
+    };
+  });
+
+  const dealerCards = state.dealerCards.map((c, idx) =>
+    idx === 1 && !state.dealerHoleRevealed ? null : c
+  );
+  const visibleDealerCards = dealerCards.filter((c): c is NonNullable<typeof c> => Boolean(c));
+  const dealerEval =
+    visibleDealerCards.length > 0
+      ? evaluateBlackjackHand(visibleDealerCards, state.dealerHoleRevealed)
+      : null;
+
+  return {
+    gameType: 'blackjack',
+    roomId: state.roomId,
+    hostId: state.hostId,
+    roomName: state.roomName,
+    youPlayerId: viewerPlayerId,
+    youSeatIndex: viewerSeatIndex,
+    maxSeats: state.maxSeats,
+    ante: state.ante,
+    startingChips: state.startingChips,
+    turnTimeoutSec: state.turnTimeoutSec,
+    handNumber: state.handNumber,
+    phase: state.phase,
+    paused: state.paused,
+    seats: publicSeats,
+    dealerCards,
+    dealerEval,
+    dealerHoleRevealed: state.dealerHoleRevealed,
+    currentTurnIndex: state.currentTurnIndex,
+    canHit: isViewerTurn,
+    canStand: isViewerTurn,
+    canDouble: isViewerTurn && Boolean(viewerSeat && canDoubleBlackjackHand(viewerSeat)),
+    canSplit: isViewerTurn && Boolean(viewerSeat && canSplitBlackjackHand(viewerSeat)),
+    turnDeadline: state.turnDeadline,
+    serverNow: Date.now(),
+    lastEventBanner: state.lastEventBanner,
+    lastSoundEvent: state.lastSoundEvent,
+    handLogs: state.handLogs.slice(-30),
+    chatMessages: chatMessages.slice(-40),
+  };
+}
+
+export function makeOneCardSeat(
+  seatIndex: number,
+  playerId: string,
+  name: string,
+  chips: number,
+  isBot: boolean
+): OneCardSeat {
+  return {
+    seatIndex,
+    playerId,
+    name,
+    chips,
+    isBot,
+    connected: true,
+    inRound: false,
+    hand: [],
+    calledOneCard: false,
+    busted: false,
+    chipDelta: 0,
+    lastActionText: null,
+  };
+}
+
+export function buildOneCardSnapshot(
+  state: OneCardState,
+  viewerPlayerId: string,
+  chatMessages: ChatMessage[]
+): OneCardSnapshot {
+  const viewerSeatIndex = state.seats.findIndex((s) => s?.playerId === viewerPlayerId);
+  const viewerSeat = viewerSeatIndex >= 0 ? state.seats[viewerSeatIndex] : null;
+  const revealAll = state.phase === 'ROUND_END';
+
+  const publicSeats: (OneCardPublicSeat | null)[] = state.seats.map((seat, idx) => {
+    if (!seat) return null;
+    const isSelf = seat.playerId === viewerPlayerId;
+    return {
+      seatIndex: idx,
+      playerId: seat.playerId,
+      name: seat.name,
+      chips: seat.chips,
+      isBot: seat.isBot,
+      connected: seat.connected,
+      inRound: seat.inRound,
+      hand: isSelf || revealAll ? seat.hand : null,
+      handCount: seat.hand.length,
+      calledOneCard: seat.calledOneCard,
+      busted: seat.busted,
+      chipDelta: seat.chipDelta,
+      lastActionText: seat.lastActionText,
+      isTurn: state.currentTurnIndex === idx,
+    };
+  });
+
+  const playableCardIds =
+    state.phase === 'PLAYING' && viewerSeat && viewerSeatIndex === state.currentTurnIndex
+      ? viewerSeat.hand.filter((c) => canPlayOneCard(state, c)).map((c) => c.id)
+      : [];
+
+  return {
+    gameType: 'onecard',
+    roomId: state.roomId,
+    hostId: state.hostId,
+    roomName: state.roomName,
+    youPlayerId: viewerPlayerId,
+    youSeatIndex: viewerSeatIndex,
+    maxSeats: state.maxSeats,
+    ante: state.ante,
+    startingChips: state.startingChips,
+    turnTimeoutSec: state.turnTimeoutSec,
+    handNumber: state.handNumber,
+    phase: state.phase,
+    paused: state.paused,
+    seats: publicSeats,
+    deckCount: state.deck.length,
+    topCard: state.topCard,
+    declaredSuit: state.declaredSuit,
+    direction: state.direction,
+    attackPending: state.attackPending,
+    attackTier: state.attackTier,
+    playableCardIds,
+    currentTurnIndex: state.currentTurnIndex,
+    pendingSuitSeatIndex: state.pendingSuitSeatIndex,
+    oneCardVulnerableSeatIndex: state.oneCardVulnerableSeatIndex,
+    winnerSeatIndex: state.winnerSeatIndex,
+    winnerName: state.winnerName,
+    turnDeadline: state.turnDeadline,
+    serverNow: Date.now(),
+    lastEventBanner: state.lastEventBanner,
+    lastSoundEvent: state.lastSoundEvent,
+    handLogs: state.handLogs.slice(-30),
+    chatMessages: chatMessages.slice(-40),
+  };
+}
+
+export function makeLiarSeat(
+  seatIndex: number,
+  playerId: string,
+  name: string,
+  chips: number,
+  isBot: boolean
+): LiarSeat {
+  return {
+    seatIndex,
+    playerId,
+    name,
+    chips,
+    isBot,
+    connected: true,
+    inRound: false,
+    isLiar: false,
+    checkedWord: false,
+    hintText: null,
+    votedTargetIndex: null,
+    votesReceived: 0,
+    chipDelta: 0,
+  };
+}
+
+export function buildLiarSnapshot(
+  state: LiarGameState,
+  viewerPlayerId: string,
+  chatMessages: ChatMessage[]
+): LiarGameSnapshot {
+  const viewerSeatIndex = state.seats.findIndex((s) => s?.playerId === viewerPlayerId);
+  const viewerSeat = viewerSeatIndex >= 0 ? state.seats[viewerSeatIndex] : null;
+  const revealAll = state.phase === 'ROUND_END' || state.phase === 'LIAR_GUESS';
+
+  const publicSeats: (LiarPublicSeat | null)[] = state.seats.map((seat, idx) => {
+    if (!seat) return null;
+    const isSelf = seat.playerId === viewerPlayerId;
+    return {
+      seatIndex: idx,
+      playerId: seat.playerId,
+      name: seat.name,
+      chips: seat.chips,
+      isBot: seat.isBot,
+      connected: seat.connected,
+      inRound: seat.inRound,
+      isLiar: revealAll || isSelf ? seat.isLiar : null,
+      checkedWord: seat.checkedWord,
+      hintText: seat.hintText,
+      votedTargetIndex: seat.votedTargetIndex,
+      votesReceived: seat.votesReceived,
+      chipDelta: seat.chipDelta,
+      isTurn: state.currentTurnIndex === idx,
+    };
+  });
+
+  const youAreLiar = Boolean(viewerSeat?.isLiar);
+  return {
+    gameType: 'liar_game',
+    roomId: state.roomId,
+    hostId: state.hostId,
+    roomName: state.roomName,
+    youPlayerId: viewerPlayerId,
+    youSeatIndex: viewerSeatIndex,
+    maxSeats: state.maxSeats,
+    ante: state.ante,
+    startingChips: state.startingChips,
+    turnTimeoutSec: state.turnTimeoutSec,
+    handNumber: state.handNumber,
+    phase: state.phase,
+    paused: state.paused,
+    seats: publicSeats,
+    pot: state.pot,
+    categoryNameKo: state.categoryNameKo,
+    yourSecretWord: viewerSeat && viewerSeat.inRound && !youAreLiar ? state.secretWord : null,
+    revealedSecretWord: state.phase === 'ROUND_END' ? state.secretWord : null,
+    youAreLiar,
+    candidateWords:
+      state.phase === 'LIAR_GUESS' || state.phase === 'ROUND_END' ? state.candidateWords : [],
+    liarSeatIndex: revealAll ? state.liarSeatIndex : null,
+    liarGuessWord: state.liarGuessWord,
+    accusedSeatIndex: state.accusedSeatIndex,
+    liarWon: state.liarWon,
+    currentTurnIndex: state.currentTurnIndex,
+    turnDeadline: state.turnDeadline,
+    serverNow: Date.now(),
+    lastEventBanner: state.lastEventBanner,
+    lastSoundEvent: state.lastSoundEvent,
+    handLogs: state.handLogs.slice(-30),
+    chatMessages: chatMessages.slice(-40),
+  };
+}
+
+export function makeMarbleSeat(
+  seatIndex: number,
+  playerId: string,
+  name: string,
+  chips: number,
+  isBot: boolean
+): MarbleSeat {
+  return {
+    seatIndex,
+    playerId,
+    name,
+    chips,
+    isBot,
+    connected: true,
+    inMatch: false,
+    position: 0,
+    islandTurnsLeft: 0,
+    escapeCards: 0,
+    consecutiveDoubles: 0,
+    bankrupt: false,
+    lastActionText: null,
+  };
+}
+
+export function buildMarbleSnapshot(
+  state: MarbleState,
+  viewerPlayerId: string,
+  chatMessages: ChatMessage[]
+): MarbleSnapshot {
+  const viewerSeatIndex = state.seats.findIndex((s) => s?.playerId === viewerPlayerId);
+  const publicSeats: (MarblePublicSeat | null)[] = state.seats.map((seat, idx) => {
+    if (!seat) return null;
+    return {
+      ...seat,
+      netWorth: getSeatNetWorth(state, seat),
+      isTurn: state.currentTurnIndex === idx,
+    };
+  });
+
+  return {
+    gameType: 'bluemarble',
+    roomId: state.roomId,
+    hostId: state.hostId,
+    roomName: state.roomName,
+    youPlayerId: viewerPlayerId,
+    youSeatIndex: viewerSeatIndex,
+    maxSeats: state.maxSeats,
+    ante: state.ante,
+    startingChips: state.startingChips,
+    turnTimeoutSec: state.turnTimeoutSec,
+    matchNumber: state.matchNumber,
+    roundNumber: state.roundNumber,
+    maxRounds: state.maxRounds,
+    phase: state.phase,
+    paused: state.paused,
+    seats: publicSeats,
+    board: state.board,
+    dice: state.dice,
+    extraTurnPending: state.extraTurnPending,
+    olympicTileIndex: state.olympicTileIndex,
+    welfarePot: state.welfarePot,
+    activeGoldenKey: state.activeGoldenKey,
+    currentTurnIndex: state.currentTurnIndex,
+    turnDeadline: state.turnDeadline,
+    serverNow: Date.now(),
+    winnerSeatIndex: state.winnerSeatIndex,
+    winnerName: state.winnerName,
     lastEventBanner: state.lastEventBanner,
     lastSoundEvent: state.lastSoundEvent,
     handLogs: state.handLogs.slice(-30),

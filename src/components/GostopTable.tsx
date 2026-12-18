@@ -20,6 +20,7 @@ import type { SeatReaction } from '../poker/types';
 import { pokerSound } from '../utils/sound';
 import { HwatuCardView } from './HwatuCardView';
 import { SideRankingsPanel } from './SideRankingsPanel';
+import { FlipHwatu3D, ImpactBurst } from './TactileEffects';
 
 interface GostopTableProps {
   snapshot: GostopSnapshot;
@@ -67,6 +68,11 @@ export const GostopTable: React.FC<GostopTableProps> = ({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<'chat' | 'log'>('chat');
   const [chatText, setChatText] = useState('');
+  const [deckFlipSeq, setDeckFlipSeq] = useState(0);
+  const [tableThudSeq, setTableThudSeq] = useState(0);
+  const [floorBurst, setFloorBurst] = useState<{ month: number; seq: number; label: string; heavy: boolean } | null>(null);
+  const [recentCapturedIds, setRecentCapturedIds] = useState<Set<string>>(() => new Set());
+  const [recentFlippedFloorIds, setRecentFlippedFloorIds] = useState<Set<string>>(() => new Set());
 
   const prevSnapRef = useRef<GostopSnapshot | null>(null);
   const prevHeroTurnRef = useRef(false);
@@ -74,6 +80,7 @@ export const GostopTable: React.FC<GostopTableProps> = ({
   const lastSoundSeqRef = useRef(0);
   const prevTurnSeatRef = useRef<number | null>(null);
   const flipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const burstClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const isHost = snapshot.hostId === snapshot.youPlayerId;
   const heroSeat = snapshot.youSeatIndex >= 0 ? snapshot.seats[snapshot.youSeatIndex] : null;
@@ -120,6 +127,7 @@ export const GostopTable: React.FC<GostopTableProps> = ({
   useEffect(() => {
     return () => {
       if (flipTimerRef.current) clearTimeout(flipTimerRef.current);
+      if (burstClearTimerRef.current) clearTimeout(burstClearTimerRef.current);
     };
   }, []);
 
@@ -138,8 +146,36 @@ export const GostopTable: React.FC<GostopTableProps> = ({
       return;
     }
 
+    // Track newly landed floor cards & newly captured hero cards for tactile animations
+    const prevFloorIds = new Set(prev.floor.map((c) => c.id));
+    const addedFloor = snapshot.floor.filter((c) => !prevFloorIds.has(c.id));
+    const prevCapturedIds = new Set([
+      ...(prev.seats[snapshot.youSeatIndex]?.captured.gwang ?? []),
+      ...(prev.seats[snapshot.youSeatIndex]?.captured.animal ?? []),
+      ...(prev.seats[snapshot.youSeatIndex]?.captured.ribbon ?? []),
+      ...(prev.seats[snapshot.youSeatIndex]?.captured.pi ?? []),
+    ].map((c) => c.id));
+    const curSeat = snapshot.youSeatIndex >= 0 ? snapshot.seats[snapshot.youSeatIndex] : null;
+    const addedCaptured = curSeat
+      ? [
+          ...curSeat.captured.gwang,
+          ...curSeat.captured.animal,
+          ...curSeat.captured.ribbon,
+          ...curSeat.captured.pi,
+        ]
+          .filter((c) => !prevCapturedIds.has(c.id))
+          .map((c) => c.id)
+      : [];
+
+    if (addedCaptured.length > 0 && snapshot.handNumber === prev.handNumber) {
+      setRecentCapturedIds(new Set(addedCaptured));
+      setTimeout(() => setRecentCapturedIds(new Set()), 680);
+    }
+
     if (snapshot.handNumber > prev.handNumber) {
       lastSoundSeqRef.current = snapshot.lastSoundEvent?.seq ?? 0;
+      setFloorBurst(null);
+      setRecentFlippedFloorIds(new Set());
       pokerSound.playHwatuDeal(6);
       pokerSound.playChipSweep();
     } else {
@@ -154,9 +190,34 @@ export const GostopTable: React.FC<GostopTableProps> = ({
           if (soundEv.handSound === 'match') pokerSound.playHwatuMatch(false);
           else pokerSound.playHwatuToss(false);
         }
+
+        const anyMatch = soundEv.handSound === 'match' || soundEv.flipSound === 'match';
+        if (anyMatch) {
+          setTableThudSeq((s) => s + 1);
+        }
+        if (addedFloor.length > 0) {
+          const targetMonth = addedFloor[addedFloor.length - 1].month;
+          setFloorBurst({
+            month: targetMonth,
+            seq: soundEv.seq,
+            label: anyMatch ? '짝!' : '착!',
+            heavy: anyMatch,
+          });
+          if (soundEv.flipSound) {
+            setRecentFlippedFloorIds(new Set([addedFloor[addedFloor.length - 1].id]));
+          }
+          if (burstClearTimerRef.current) clearTimeout(burstClearTimerRef.current);
+          burstClearTimerRef.current = setTimeout(() => {
+            setFloorBurst(null);
+            setRecentFlippedFloorIds(new Set());
+          }, 560);
+        }
+
         if (soundEv.flipSound) {
+          setDeckFlipSeq((s) => s + 1);
           const delay = soundEv.handSound ? 195 : 135;
           flipTimerRef.current = setTimeout(() => {
+            pokerSound.playCardFlip();
             if (soundEv.flipSound === 'match') pokerSound.playHwatuMatch(true);
             else pokerSound.playHwatuToss(false);
           }, delay);
@@ -175,6 +236,11 @@ export const GostopTable: React.FC<GostopTableProps> = ({
     }
 
     if (snapshot.lastEventBanner && snapshot.lastEventBanner !== prev.lastEventBanner) {
+      const heavyBanner = /(폭탄|따닥|싹쓸|판쓸|쓰리고|포고|쪽|뻑)/.test(snapshot.lastEventBanner);
+      if (heavyBanner) {
+        pokerSound.playHwatuBomb();
+        setTableThudSeq((s) => s + 1);
+      }
       pokerSound.playSpecialCallout();
     }
 
@@ -199,11 +265,22 @@ export const GostopTable: React.FC<GostopTableProps> = ({
     if (!isHeroTurn || snapshot.phase !== 'PLAY_HAND') return;
     pokerSound.unlock();
     lastHeroPlayAtRef.current = Date.now();
-    if (floorMonthSet.has(card.month)) {
+    const isMatch = floorMonthSet.has(card.month);
+    if (isMatch) {
       pokerSound.playHwatuMatch(false);
+      setTableThudSeq((s) => s + 1);
     } else {
       pokerSound.playHwatuToss(false);
     }
+    setFloorBurst({
+      month: card.month,
+      seq: Date.now(),
+      label: isMatch ? '딱!' : '착!',
+      heavy: isMatch,
+    });
+    if (burstClearTimerRef.current) clearTimeout(burstClearTimerRef.current);
+    burstClearTimerRef.current = setTimeout(() => setFloorBurst(null), 540);
+
     const callShake = wantShake && shakeableMonths.has(card.month);
     onPlayCard(card.id, callShake);
   };
@@ -469,11 +546,19 @@ export const GostopTable: React.FC<GostopTableProps> = ({
               )}
 
               {/* Deck + Grouped Floor Cards */}
-              <div className="flex flex-wrap short:flex-nowrap items-center justify-center gap-3 sm:gap-5 short:gap-2.5 rounded-2xl border border-[#D4AF37]/25 bg-[#2A0B10]/55 px-3.5 py-2.5 sm:px-6 sm:py-3.5 short:px-3 short:py-1.5 shadow-inner max-w-full overflow-x-auto no-scrollbar">
-                {/* Center Draw Pile */}
+              <div
+                key={`floor-tray-${tableThudSeq}`}
+                className={`flex flex-wrap short:flex-nowrap items-center justify-center gap-3 sm:gap-5 short:gap-2.5 rounded-2xl border border-[#D4AF37]/25 bg-[#2A0B10]/55 px-3.5 py-2.5 sm:px-6 sm:py-3.5 short:px-3 short:py-1.5 shadow-inner max-w-full overflow-x-auto no-scrollbar ${
+                  tableThudSeq > 0 ? 'animate-table-thud' : ''
+                }`}
+              >
+                {/* Center Draw Pile (pops when flipped!) */}
                 <div className="flex flex-col items-center gap-1 pr-3 short:pr-2 border-r border-white/15 shrink-0">
-                  <div className="relative">
+                  <div key={`deck-${deckFlipSeq}`} className={`relative ${deckFlipSeq > 0 ? 'animate-deck-pop' : ''}`}>
                     <HwatuCardView faceDown size="sm" />
+                    {deckFlipSeq > 0 && (
+                      <ImpactBurst burstKey={deckFlipSeq} label="뒤집!" tone="gold" />
+                    )}
                     <span className="absolute -bottom-1.5 -right-1.5 whitespace-nowrap rounded-md bg-black/85 border border-[#D4AF37]/50 px-1.5 py-0.5 short:px-1 short:py-[1px] font-mono-num text-[10px] short:text-[9px] font-bold text-[#F5E0A3]">
                       {snapshot.deckCount}장
                     </span>
@@ -488,18 +573,33 @@ export const GostopTable: React.FC<GostopTableProps> = ({
                   ) : (
                     floorByMonth.map(([month, cards]) => {
                       const isMatchHover = hoveredMonth === month;
+                      const isBurstHere = floorBurst?.month === month;
                       return (
                         <div
                           key={month}
-                          className={`flex items-center -space-x-4 sm:-space-x-4 short:-space-x-3 rounded-lg p-1 short:p-0.5 transition-transform shrink-0 ${
+                          className={`relative flex items-center -space-x-4 sm:-space-x-4 short:-space-x-3 rounded-lg p-1 short:p-0.5 transition-transform shrink-0 ${
                             isMatchHover ? 'ring-2 ring-emerald-400 bg-emerald-900/35 scale-105' : ''
                           }`}
                         >
-                          {cards.map((c) => (
-                            <div key={c.id} className="animate-hwatu-slam">
-                              <HwatuCardView card={c} size="sm" highlighted={isMatchHover} />
-                            </div>
-                          ))}
+                          {isBurstHere && floorBurst && (
+                            <ImpactBurst
+                              burstKey={floorBurst.seq}
+                              label={floorBurst.label}
+                              tone={floorBurst.heavy ? 'crimson' : 'gold'}
+                              heavy={floorBurst.heavy}
+                            />
+                          )}
+                          {cards.map((c) =>
+                            recentFlippedFloorIds.has(c.id) ? (
+                              <div key={c.id}>
+                                <FlipHwatu3D card={c} size="sm" highlighted={isMatchHover} flipKey={`flip-${c.id}`} />
+                              </div>
+                            ) : (
+                              <div key={c.id} className="animate-hwatu-slam">
+                                <HwatuCardView card={c} size="sm" highlighted={isMatchHover} />
+                              </div>
+                            )
+                          )}
                         </div>
                       );
                     })
@@ -562,7 +662,12 @@ export const GostopTable: React.FC<GostopTableProps> = ({
                   {grp.cards.length > 0 ? (
                     <div className="flex items-center -space-x-2 sm:-space-x-1.5 short:-space-x-1.5">
                       {grp.cards.map((c) => (
-                        <HwatuCardView key={c.id} card={c} size="sm" />
+                        <div
+                          key={c.id}
+                          className={recentCapturedIds.has(c.id) ? 'animate-hwatu-slam' : ''}
+                        >
+                          <HwatuCardView card={c} size="sm" highlighted={recentCapturedIds.has(c.id)} />
+                        </div>
                       ))}
                     </div>
                   ) : (

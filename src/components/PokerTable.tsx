@@ -25,8 +25,8 @@ import type {
 import { pokerSound } from '../utils/sound';
 import { ChipStack, PotChipPile } from './ChipStack';
 import { PlayerSeat } from './PlayerSeat';
-import { PlayingCard } from './PlayingCard';
 import { SideRankingsPanel } from './SideRankingsPanel';
+import { FlipCard3D, ImpactBurst } from './TactileEffects';
 
 interface PokerTableProps {
   snapshot: TableSnapshot;
@@ -105,12 +105,38 @@ export const PokerTable: React.FC<PokerTableProps> = ({
   const [drawerTab, setDrawerTab] = useState<'chat' | 'log'>('chat');
   const [chatText, setChatText] = useState('');
   const [nowMs, setNowMs] = useState(Date.now());
+  const [tableThud, setTableThud] = useState(false);
+  const [centerBurst, setCenterBurst] = useState<{
+    key: number;
+    label?: string;
+    tone: 'gold' | 'emerald' | 'crimson' | 'orange';
+    heavy?: boolean;
+  } | null>(null);
 
   const prevSnapRef = useRef<TableSnapshot | null>(null);
   const prevTurnActiveRef = useRef(false);
   const lastHeroClickActionRef = useRef<{ hand: number; street: string; time: number } | null>(null);
   const lastTickSecRef = useRef<number>(-1);
   const lastTurnIndexRef = useRef<number | null>(null);
+  const thudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const burstSeqRef = useRef(0);
+
+  const triggerImpact = useCallback((label: string | undefined, tone: 'gold' | 'emerald' | 'crimson' | 'orange', heavy = false) => {
+    burstSeqRef.current += 1;
+    setCenterBurst({ key: burstSeqRef.current, label, tone, heavy });
+    setTableThud(false);
+    if (thudTimerRef.current) clearTimeout(thudTimerRef.current);
+    requestAnimationFrame(() => {
+      setTableThud(true);
+      thudTimerRef.current = setTimeout(() => setTableThud(false), 210);
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (thudTimerRef.current) clearTimeout(thudTimerRef.current);
+    };
+  }, []);
 
   const isHost = snapshot.hostId === snapshot.youPlayerId;
   const maxSeats = snapshot.settings.maxSeats;
@@ -197,8 +223,17 @@ export const PokerTable: React.FC<PokerTableProps> = ({
     const newCards = snapshot.communityCards.length - prev.communityCards.length;
     if (newCards > 0 && snapshot.handNumber === prev.handNumber) {
       for (let i = 0; i < newCards; i++) {
-        pokerSound.playCardDeal(i);
+        pokerSound.playCardFlip(i);
       }
+      const boardLabel =
+        snapshot.communityCards.length === 3
+          ? '플랍!'
+          : snapshot.communityCards.length === 4
+            ? '턴!'
+            : snapshot.communityCards.length === 5
+              ? '리버!'
+              : undefined;
+      triggerImpact(boardLabel, 'gold', false);
     }
 
     // 3. Individual player actions (friends & AI bots)
@@ -213,6 +248,10 @@ export const PokerTable: React.FC<PokerTableProps> = ({
           prevSeat.betThisRound !== seat.betThisRound;
 
         if (!changed) return;
+
+        if (seat.lastAction === 'ALL_IN') {
+          triggerImpact('올인!', 'crimson', true);
+        }
 
         // Avoid double-playing Hero's own just-clicked action sound
         const isHero = seat.playerId === snapshot.youPlayerId;
@@ -243,11 +282,15 @@ export const PokerTable: React.FC<PokerTableProps> = ({
 
     // 5. Showdown win fanfare or pot sweep
     if (snapshot.street === 'SHOWDOWN' && prev.street !== 'SHOWDOWN') {
+      if (!snapshot.wonByFold) {
+        pokerSound.playCardFlip(0);
+      }
+      triggerImpact(snapshot.wonByFold ? '승리!' : '쇼다운!', 'emerald', !snapshot.wonByFold);
       const won = snapshot.winners.some((w) => w.winnerIds.includes(snapshot.youPlayerId));
       if (won) pokerSound.playWinFanfare();
       else if (snapshot.winners.length > 0) pokerSound.playChipSweep();
     }
-  }, [snapshot]);
+  }, [snapshot, triggerImpact]);
 
   useEffect(() => {
     const isTurnNow = Boolean(snapshot.validActions);
@@ -463,7 +506,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
               <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_40%,rgba(4,20,13,0.55)_100%)]" />
 
               {/* Center Community Zone */}
-              <div className="relative flex h-full w-full flex-col items-center justify-center px-4">
+              <div className={`relative flex h-full w-full flex-col items-center justify-center px-4 ${tableThud ? 'animate-table-thud' : ''}`}>
                 {snapshot.street !== 'WAITING' && (
                   <>
                     {/* Total Pot with Stacked Chip Pile */}
@@ -489,7 +532,15 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                     </div>
 
                     {/* 5 Community Card Slots */}
-                    <div className="flex items-center justify-center gap-1.5 sm:gap-2.5 short:gap-1" data-testid="community-cards">
+                    <div className="relative flex items-center justify-center gap-1.5 sm:gap-2.5 short:gap-1" data-testid="community-cards">
+                      {centerBurst && (
+                        <ImpactBurst
+                          burstKey={centerBurst.key}
+                          label={centerBurst.label}
+                          tone={centerBurst.tone}
+                          heavy={centerBurst.heavy}
+                        />
+                      )}
                       {Array.from({ length: 5 }).map((_, idx) => {
                         const card = snapshot.communityCards[idx];
                         if (!card) {
@@ -503,19 +554,16 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                         }
                         const isWinCard = winningCardKeys.size > 0 && winningCardKeys.has(cardKey(card));
                         return (
-                          <div
+                          <FlipCard3D
                             key={`${card.rank}-${card.suit}`}
-                            className="animate-card-flip"
-                            style={{ animationDelay: `${(idx < 3 ? idx : 0) * 85}ms` }}
-                          >
-                            <PlayingCard
-                              card={card}
-                              size="md"
-                              fourColor={fourColor}
-                              highlighted={isWinCard}
-                              dimmed={winningCardKeys.size > 0 && !isWinCard}
-                            />
-                          </div>
+                            card={card}
+                            size="md"
+                            fourColor={fourColor}
+                            highlighted={isWinCard}
+                            dimmed={winningCardKeys.size > 0 && !isWinCard}
+                            flipKey={`comm-${snapshot.handNumber}-${card.rank}-${card.suit}`}
+                            delayMs={(idx < 3 ? idx : 0) * 90}
+                          />
                         );
                       })}
                     </div>
@@ -668,6 +716,8 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                   isHost={isHost}
                   canSitHere={canSitAnywhere}
                   fourColor={fourColor}
+                  handNumber={snapshot.handNumber}
+                  street={snapshot.street}
                   turnProgress={turnProgress}
                   winAmount={seat ? (winAmountByPlayer[seat.playerId] ?? 0) : 0}
                   winningCardKeys={winningCardKeys}

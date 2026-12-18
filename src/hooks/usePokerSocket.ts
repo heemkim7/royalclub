@@ -226,6 +226,34 @@ export function usePokerSocket() {
       sendRaw({ type: 'lexio_play', tileIds }),
     sendLexioPass: () =>
       sendRaw({ type: 'lexio_pass' }),
+    sendBlackjackBet: (amount?: number) =>
+      sendRaw({ type: 'blackjack_bet', amount }),
+    sendBlackjackAction: (action: 'HIT' | 'STAND' | 'DOUBLE' | 'SPLIT') =>
+      sendRaw({ type: 'blackjack_action', action }),
+    sendOneCardPlay: (cardId: string) =>
+      sendRaw({ type: 'onecard_play', cardId }),
+    sendOneCardDraw: () =>
+      sendRaw({ type: 'onecard_draw' }),
+    sendOneCardSuit: (suit: 's' | 'h' | 'd' | 'c') =>
+      sendRaw({ type: 'onecard_suit', suit }),
+    sendOneCardCall: () =>
+      sendRaw({ type: 'onecard_call' }),
+    sendLiarWordChecked: () =>
+      sendRaw({ type: 'liar_word_checked' }),
+    sendLiarHint: (hint: string) =>
+      sendRaw({ type: 'liar_hint', hint }),
+    sendLiarVote: (targetSeatIndex: number) =>
+      sendRaw({ type: 'liar_vote', targetSeatIndex }),
+    sendLiarGuess: (guess: string) =>
+      sendRaw({ type: 'liar_guess', guess }),
+    sendMarbleRoll: (payBail = false) =>
+      sendRaw({ type: 'marble_roll', payBail }),
+    sendMarbleBuy: (targetLevel: number) =>
+      sendRaw({ type: 'marble_buy', targetLevel }),
+    sendMarbleKeyOk: () =>
+      sendRaw({ type: 'marble_key_ok' }),
+    sendMarbleTravel: (targetTileIndex: number) =>
+      sendRaw({ type: 'marble_travel', targetTileIndex }),
     sitDown: (seatIndex: number) => sendRaw({ type: 'sit_down', seatIndex }),
     standUp: () => sendRaw({ type: 'stand_up' }),
     addBot: (seatIndex?: number) => sendRaw({ type: 'add_bot', seatIndex }),

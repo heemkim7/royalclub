@@ -1,0 +1,693 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BookOpen,
+  Bot,
+  MessageSquare,
+  Pause,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  Send,
+  Settings,
+  Sparkles,
+  UserPlus,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import { evaluateBlackjackHand } from '../games/blackjack';
+import type { BlackjackHand, BlackjackOutcome } from '../games/blackjack';
+import type { BlackjackSnapshot } from '../games/snapshotTypes';
+import type { SeatReaction } from '../poker/types';
+import { pokerSound } from '../utils/sound';
+import { SideRankingsPanel } from './SideRankingsPanel';
+import { FlipCard3D, ImpactBurst } from './TactileEffects';
+
+interface BlackjackTableProps {
+  snapshot: BlackjackSnapshot;
+  reactions: Record<number, SeatReaction>;
+  fourColor: boolean;
+  muted: boolean;
+  onToggleMuted: () => void;
+  onOpenRankings: () => void;
+  onOpenSettings: () => void;
+  onConfirmBet: (amount?: number) => void;
+  onAction: (action: 'HIT' | 'STAND' | 'DOUBLE' | 'SPLIT') => void;
+  onSitDown: (seatIndex: number) => void;
+  onAddBot: (seatIndex?: number) => void;
+  onRemoveBot: (seatIndex: number) => void;
+  onStartGame: () => void;
+  onNextHand: () => void;
+  onRebuy: () => void;
+  onSendChat: (text: string) => void;
+  onSendReaction: (text: string) => void;
+}
+
+const QUICK_REACTIONS = ['🂡 블랙잭!', '🔥 더블 다운!', '😬 16인데 받나?', '👏 딜러 버스트!'];
+
+function outcomeBadge(outcome: BlackjackOutcome): { text: string; cls: string } | null {
+  switch (outcome) {
+    case 'BLACKJACK':
+      return { text: 'BLACKJACK 3:2', cls: 'border-[#F5E0A3] bg-amber-500/30 text-[#FFF4D2]' };
+    case 'WIN':
+      return { text: '승리 WIN', cls: 'border-emerald-400/75 bg-emerald-500/25 text-emerald-100' };
+    case 'PUSH':
+      return { text: '푸시 무승부', cls: 'border-sky-400/60 bg-sky-500/20 text-sky-100' };
+    case 'BUST':
+      return { text: '버스트 BUST', cls: 'border-rose-400/75 bg-rose-900/50 text-rose-200' };
+    case 'LOSE':
+      return { text: '패배 LOSE', cls: 'border-rose-400/50 bg-rose-950/50 text-rose-300' };
+    default:
+      return null;
+  }
+}
+
+export const BlackjackTable: React.FC<BlackjackTableProps> = ({
+  snapshot,
+  reactions,
+  fourColor,
+  muted,
+  onToggleMuted,
+  onOpenRankings,
+  onOpenSettings,
+  onConfirmBet,
+  onAction,
+  onSitDown,
+  onAddBot,
+  onRemoveBot,
+  onStartGame,
+  onNextHand,
+  onRebuy,
+  onSendChat,
+  onSendReaction,
+}) => {
+  const minBet = Math.max(10, snapshot.ante);
+  const mySeat = snapshot.youSeatIndex >= 0 ? snapshot.seats[snapshot.youSeatIndex] : null;
+  const maxMyBet = mySeat ? Math.max(minBet, mySeat.chips) : minBet;
+  const [betAmount, setBetAmount] = useState<number>(minBet);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<'chat' | 'log'>('chat');
+  const [chatText, setChatText] = useState('');
+  const [burstCue, setBurstCue] = useState<{
+    key: number;
+    label: string;
+    tone: 'gold' | 'emerald' | 'crimson' | 'orange';
+    heavy?: boolean;
+  } | null>(null);
+
+  const lastSoundSeqRef = useRef<number>(0);
+
+  useEffect(() => {
+    setBetAmount((prev) => {
+      const clamped = Math.max(minBet, Math.min(maxMyBet, prev || minBet));
+      return clamped;
+    });
+  }, [minBet, maxMyBet, snapshot.handNumber]);
+
+  useEffect(() => {
+    const ev = snapshot.lastSoundEvent;
+    if (!ev || ev.seq <= lastSoundSeqRef.current) return;
+    lastSoundSeqRef.current = ev.seq;
+
+    if (ev.kind === 'bet') {
+      pokerSound.playChipBet(false);
+    } else if (ev.kind === 'deal') {
+      pokerSound.playCardDeal(0);
+      pokerSound.playCardDeal(1);
+    } else if (ev.kind === 'hit') {
+      pokerSound.playCardFlip(0);
+      setBurstCue({ key: ev.seq, label: '히트!', tone: 'emerald' });
+    } else if (ev.kind === 'stand') {
+      pokerSound.playCheck();
+    } else if (ev.kind === 'double') {
+      pokerSound.playAllIn();
+      pokerSound.playCardSlam(1, true);
+      setBurstCue({ key: ev.seq, label: '더블 다운 ×2!', tone: 'gold', heavy: true });
+    } else if (ev.kind === 'blackjack') {
+      pokerSound.playScoreChime(true);
+      pokerSound.playWinFanfare();
+      setBurstCue({ key: ev.seq, label: 'BLACKJACK 21!', tone: 'gold', heavy: true });
+    } else if (ev.kind === 'bust') {
+      pokerSound.playBlackjackBust();
+      setBurstCue({ key: ev.seq, label: '버스트 💥', tone: 'crimson', heavy: true });
+    } else if (ev.kind === 'win') {
+      pokerSound.playWinFanfare();
+      setBurstCue({ key: ev.seq, label: '라운드 정산 승리!', tone: 'gold', heavy: true });
+    } else if (ev.kind === 'push' || ev.kind === 'lose') {
+      pokerSound.playChipSweep();
+    }
+  }, [snapshot.lastSoundEvent]);
+
+  const isHost = snapshot.hostId === snapshot.youPlayerId;
+  const activeSeatsCount = useMemo(
+    () => snapshot.seats.filter((s) => Boolean(s)).length,
+    [snapshot.seats]
+  );
+
+  const isMyBettingTurn =
+    snapshot.phase === 'BETTING' &&
+    Boolean(mySeat && mySeat.inRound && !mySeat.betConfirmed && mySeat.chips > 0);
+  const isMyPlayTurn =
+    snapshot.phase === 'PLAYING' &&
+    snapshot.youSeatIndex >= 0 &&
+    snapshot.currentTurnIndex === snapshot.youSeatIndex;
+
+  const myHandHint = useMemo(() => {
+    if (!mySeat || mySeat.hands.length === 0) return null;
+    const h = mySeat.hands[mySeat.activeHandIndex] ?? mySeat.hands[0];
+    if (!h) return null;
+    return evaluateBlackjackHand(h.cards, mySeat.hands.length === 1).labelKo;
+  }, [mySeat]);
+
+  const betPresets = useMemo(() => {
+    const raw = [minBet, minBet * 2, minBet * 5, minBet * 10];
+    return [...new Set(raw.map((v) => Math.min(maxMyBet, v)).filter((v) => v >= minBet || v === maxMyBet))];
+  }, [minBet, maxMyBet]);
+
+  const handleSendChatSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = chatText.trim();
+    if (!clean) return;
+    onSendChat(clean);
+    setChatText('');
+  };
+
+  return (
+    <div className="relative flex h-[100dvh] w-full overflow-hidden bg-[#040B08] text-[#F5F2EB] select-none">
+      {/* Main Table Stage */}
+      <div className="relative flex flex-1 min-w-0 flex-col justify-between overflow-hidden">
+        {/* Casino Blackjack Felt Backdrop */}
+        <div className="pointer-events-none absolute inset-0">
+          <img
+            src="/src/assets/images/blackjack_felt_table_1797466304094.jpg"
+            alt="블랙잭 카지노 테이블"
+            referrerPolicy="no-referrer"
+            className="h-full w-full object-cover object-center opacity-50"
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#040D09]/85 via-[#071F15]/60 to-[#040B08]/95" />
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(212,175,55,0.12),transparent_65%)]" />
+        </div>
+
+        {/* Top Header */}
+        <header className="relative z-20 flex items-center justify-between gap-2 border-b border-[#D4AF37]/20 bg-[#05110C]/85 px-3 py-2 sm:px-5 backdrop-blur-md">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4AF37]/40 bg-[#12261D] px-2.5 py-1 text-xs font-extrabold text-[#F5E0A3] whitespace-nowrap">
+              <span>🂡</span>
+              <span>블랙잭</span>
+            </span>
+            <div className="min-w-0">
+              <div className="truncate text-xs sm:text-sm font-bold text-white">{snapshot.roomName}</div>
+              <div className="text-[10px] sm:text-[11px] text-[#9AA8A0] tabular-nums truncate">
+                방 #{snapshot.roomId} · R{snapshot.handNumber} · 최소베팅 {snapshot.ante.toLocaleString()}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isHost && (snapshot.phase === 'WAITING' || snapshot.phase === 'ROUND_END') && (
+              <button
+                type="button"
+                onClick={snapshot.phase === 'WAITING' ? onStartGame : onNextHand}
+                disabled={activeSeatsCount === 0}
+                className="inline-flex items-center gap-1 rounded-lg bg-[#D4AF37] px-3 py-1.5 text-xs font-extrabold text-[#09120E] hover:bg-[#E2BE4C] disabled:opacity-45 whitespace-nowrap shadow-md"
+              >
+                <Play className="h-3.5 w-3.5 fill-current" />
+                <span>{snapshot.phase === 'WAITING' ? '게임 시작' : '다음 라운드'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setDrawerOpen((v) => !v)}
+              aria-label="채팅 및 로그"
+              className="rounded-lg border border-white/15 bg-[#0C1D16] p-2 text-[#D4DDD8] hover:border-[#D4AF37]/50 hover:text-white"
+            >
+              <MessageSquare className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onOpenRankings}
+              aria-label="블랙잭 규칙 보기"
+              className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#0C1D16] px-2.5 py-2 text-xs font-semibold text-[#F5E0A3] hover:border-[#D4AF37]/50"
+            >
+              <BookOpen className="h-4 w-4" />
+              <span className="hidden sm:inline">규칙</span>
+            </button>
+            <button
+              type="button"
+              onClick={onToggleMuted}
+              aria-label={muted ? '소리 켜기' : '음소거'}
+              className="rounded-lg border border-white/15 bg-[#0C1D16] p-2 text-[#D4DDD8] hover:border-[#D4AF37]/50"
+            >
+              {muted ? <VolumeX className="h-4 w-4 text-rose-400" /> : <Volume2 className="h-4 w-4 text-[#D4AF37]" />}
+            </button>
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              aria-label="테이블 설정"
+              className="rounded-lg border border-white/15 bg-[#0C1D16] p-2 text-[#D4DDD8] hover:border-[#D4AF37]/50"
+            >
+              <Settings className="h-4 w-4" />
+            </button>
+          </div>
+        </header>
+
+        {/* Table Center Content */}
+        <main className="relative z-10 flex flex-1 flex-col items-center justify-between overflow-y-auto px-3 py-3 sm:px-6 sm:py-4">
+          {/* Status Banner */}
+          {snapshot.lastEventBanner && (
+            <div className="mb-2 rounded-lg border border-[#D4AF37]/35 bg-[#091B13]/90 px-4 py-1.5 text-center text-xs sm:text-sm font-bold text-[#F5E0A3] shadow-lg">
+              {snapshot.lastEventBanner}
+            </div>
+          )}
+
+          {/* House Dealer Zone */}
+          <section
+            aria-label="딜러 영역"
+            className="relative flex w-full max-w-xl flex-col items-center rounded-2xl border border-[#D4AF37]/30 bg-[#071912]/80 px-4 py-3 sm:py-4 shadow-2xl"
+          >
+            {burstCue && (
+              <ImpactBurst
+                burstKey={burstCue.key}
+                label={burstCue.label}
+                tone={burstCue.tone}
+                heavy={burstCue.heavy}
+              />
+            )}
+
+            <div className="flex items-center gap-2 text-[11px] font-bold tracking-[0.16em] text-[#D4AF37] uppercase">
+              <span>ROYAL DEALER · 17 스탠드</span>
+              {snapshot.dealerEval && (
+                <span
+                  className={`rounded-md px-2 py-0.5 text-xs font-extrabold tracking-normal ${
+                    snapshot.dealerEval.isBust
+                      ? 'bg-rose-500/25 text-rose-200 border border-rose-400/50'
+                      : snapshot.dealerEval.isBlackjack
+                        ? 'bg-amber-400/25 text-[#FFF4D2] border border-[#F5E0A3]'
+                        : 'bg-[#133325] text-emerald-200 border border-emerald-400/40'
+                  }`}
+                >
+                  {snapshot.dealerEval.labelKo}
+                </span>
+              )}
+            </div>
+
+            <div className="mt-2.5 flex min-h-[88px] sm:min-h-[104px] items-center justify-center gap-2 sm:gap-2.5">
+              {snapshot.dealerCards.length === 0 ? (
+                <div className="flex items-center gap-2 text-xs text-[#8D9C94]">
+                  <div className="h-[80px] w-[58px] rounded-lg border border-dashed border-[#D4AF37]/35 bg-[#091F16]/60" />
+                  <div className="h-[80px] w-[58px] rounded-lg border border-dashed border-[#D4AF37]/35 bg-[#091F16]/60" />
+                </div>
+              ) : (
+                snapshot.dealerCards.map((c, idx) => (
+                  <FlipCard3D
+                    key={`dealer-${snapshot.handNumber}-${idx}-${c ? `${c.rank}-${c.suit}` : 'hole'}`}
+                    card={c}
+                    faceDown={!c}
+                    size="md"
+                    fourColor={fourColor}
+                    flipKey={c ? `d-${snapshot.handNumber}-${idx}-${c.rank}-${c.suit}` : undefined}
+                    delayMs={idx * 90}
+                  />
+                ))
+              )}
+            </div>
+          </section>
+
+          {/* Player Seats Grid */}
+          <section
+            aria-label="플레이어 좌석"
+            className="mt-3 grid w-full max-w-5xl grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3"
+          >
+            {snapshot.seats.map((seat, seatIdx) => {
+              if (!seat) {
+                return (
+                  <div
+                    key={`empty-${seatIdx}`}
+                    className="flex min-h-[118px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-white/15 bg-[#07150F]/60 p-3 text-center"
+                  >
+                    <span className="text-xs font-medium text-[#7D8C84]">좌석 #{seatIdx + 1} 비어 있음</span>
+                    <div className="flex items-center gap-2">
+                      {snapshot.youSeatIndex < 0 && (
+                        <button
+                          type="button"
+                          onClick={() => onSitDown(seatIdx)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#D4AF37] px-3 py-1.5 text-xs font-bold text-[#09120E] hover:bg-[#E2BE4C]"
+                        >
+                          <UserPlus className="h-3.5 w-3.5" />
+                          <span>앉기</span>
+                        </button>
+                      )}
+                      {isHost && (
+                        <button
+                          type="button"
+                          onClick={() => onAddBot(seatIdx)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#10241B] px-3 py-1.5 text-xs font-semibold text-[#D4DDD8] hover:border-[#D4AF37]/45"
+                        >
+                          <Bot className="h-3.5 w-3.5" />
+                          <span>AI 추가</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              }
+
+              const isMe = seatIdx === snapshot.youSeatIndex;
+              const seatReaction = reactions[seatIdx];
+
+              return (
+                <div
+                  key={seat.playerId}
+                  className={`relative flex flex-col justify-between rounded-2xl border p-3 transition-all ${
+                    seat.isTurn
+                      ? 'border-[#F5E0A3] bg-gradient-to-b from-[#133325]/95 to-[#091B13]/95 ring-2 ring-[#D4AF37]/70 shadow-[0_0_24px_rgba(212,175,55,0.28)]'
+                      : isMe
+                        ? 'border-emerald-400/45 bg-[#0A2017]/90'
+                        : 'border-white/12 bg-[#081711]/88'
+                  }`}
+                >
+                  {seatReaction && (
+                    <div className="pointer-events-none absolute -top-3 right-3 z-30 rounded-full border border-[#D4AF37]/60 bg-[#1B1206] px-2.5 py-0.5 text-[11px] font-bold text-[#FFF4D2] shadow-lg">
+                      {seatReaction.text}
+                    </div>
+                  )}
+
+                  {/* Seat Header */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="truncate text-xs sm:text-sm font-bold text-white">
+                        {seat.name}
+                        {isMe ? ' (나)' : ''}
+                      </span>
+                      {seat.isBot && (
+                        <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold text-[#C4CEC8]">
+                          AI
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="font-mono-num text-xs font-extrabold text-[#F5E0A3]">
+                        {seat.chips.toLocaleString()}
+                      </span>
+                      {isHost && seat.isBot && snapshot.phase === 'WAITING' && (
+                        <button
+                          type="button"
+                          onClick={() => onRemoveBot(seatIdx)}
+                          aria-label={`${seat.name} 제거`}
+                          className="rounded p-1 text-[#9AA8A0] hover:bg-rose-500/20 hover:text-rose-200"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Seat Hands */}
+                  <div className="mt-2.5 space-y-2">
+                    {seat.hands.length === 0 ? (
+                      <div className="flex h-[74px] items-center justify-center rounded-xl border border-white/10 bg-[#05100C]/65 text-xs text-[#9AA8A0]">
+                        {snapshot.phase === 'BETTING'
+                          ? seat.betConfirmed
+                            ? `베팅 확정: ${seat.pendingBet.toLocaleString()}`
+                            : '베팅 선택 중...'
+                          : seat.lastActionText ?? '대기 중'}
+                      </div>
+                    ) : (
+                      <div className={`grid gap-2 ${seat.hands.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                        {seat.hands.map((hand: BlackjackHand, hIdx: number) => {
+                          const ev = evaluateBlackjackHand(hand.cards, seat.hands.length === 1);
+                          const badge = outcomeBadge(hand.outcome);
+                          const activeHand = seat.isTurn && seat.activeHandIndex === hIdx;
+                          return (
+                            <div
+                              key={hIdx}
+                              className={`rounded-xl border p-2 ${
+                                activeHand
+                                  ? 'border-[#F5E0A3] bg-[#163829]/80'
+                                  : 'border-white/10 bg-[#05110C]/75'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-1 text-[10px] mb-1.5">
+                                <span className="font-mono-num font-bold text-[#D4AF37]">
+                                  베팅 {hand.bet.toLocaleString()}
+                                </span>
+                                <span
+                                  className={`rounded px-1.5 py-0.5 font-extrabold ${
+                                    ev.isBust
+                                      ? 'bg-rose-500/25 text-rose-200'
+                                      : ev.isBlackjack
+                                        ? 'bg-amber-400/25 text-[#FFF4D2]'
+                                        : 'bg-emerald-500/20 text-emerald-200'
+                                  }`}
+                                >
+                                  {ev.labelKo}
+                                </span>
+                              </div>
+                              <div className="flex items-center -space-x-2.5 overflow-visible py-0.5">
+                                {hand.cards.map((card, cIdx) => (
+                                  <FlipCard3D
+                                    key={`s-${seatIdx}-h-${hIdx}-c-${cIdx}-${card.rank}-${card.suit}`}
+                                    card={card}
+                                    size="sm"
+                                    fourColor={fourColor}
+                                    flipKey={`${snapshot.handNumber}-${seatIdx}-${hIdx}-${cIdx}-${card.rank}-${card.suit}`}
+                                    delayMs={cIdx * 65}
+                                  />
+                                ))}
+                              </div>
+                              {badge && (
+                                <div className={`mt-1.5 rounded border px-2 py-0.5 text-center text-[10px] font-extrabold ${badge.cls}`}>
+                                  {badge.text}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Footer Delta / Action Label */}
+                  <div className="mt-2 flex items-center justify-between gap-2 text-[11px]">
+                    <span className="truncate text-[#BCC7C1]">{seat.lastActionText ?? '준비 완료'}</span>
+                    {snapshot.phase === 'ROUND_END' && seat.inRound && (
+                      <span
+                        className={`font-mono-num font-extrabold ${
+                          seat.netDelta > 0
+                            ? 'text-emerald-300'
+                            : seat.netDelta < 0
+                              ? 'text-rose-300'
+                              : 'text-[#C4CEC8]'
+                        }`}
+                      >
+                        {seat.netDelta >= 0 ? `+${seat.netDelta.toLocaleString()}` : seat.netDelta.toLocaleString()}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </section>
+        </main>
+
+        {/* Bottom Interactive Action Dock */}
+        <footer className="relative z-20 border-t border-[#D4AF37]/25 bg-[#06130E]/94 px-3 py-2.5 sm:px-5 backdrop-blur-md">
+          {snapshot.paused ? (
+            <div className="flex items-center justify-center gap-2 py-2 text-xs sm:text-sm font-bold text-amber-200">
+              <Pause className="h-4 w-4" />
+              <span>방장이 게임을 일시정지했습니다.</span>
+            </div>
+          ) : isMyBettingTurn ? (
+            <div className="mx-auto flex max-w-3xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-bold text-[#F5E0A3] mr-1">베팅액:</span>
+                {betPresets.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => {
+                      pokerSound.playChipClick();
+                      setBetAmount(preset);
+                    }}
+                    className={`min-h-[38px] rounded-lg border px-2.5 py-1.5 text-xs font-mono-num font-bold transition-all ${
+                      betAmount === preset
+                        ? 'border-[#F5E0A3] bg-[#D4AF37]/25 text-[#FFF4D2]'
+                        : 'border-white/15 bg-[#0C1E17] text-[#C4CEC8] hover:border-[#D4AF37]/50'
+                    }`}
+                  >
+                    {preset.toLocaleString()}
+                  </button>
+                ))}
+                <input
+                  type="number"
+                  aria-label="직접 베팅 금액"
+                  min={minBet}
+                  max={maxMyBet}
+                  step={Math.max(10, Math.floor(minBet / 2))}
+                  value={betAmount}
+                  onChange={(e) => setBetAmount(Math.max(minBet, Math.min(maxMyBet, Number(e.target.value) || minBet)))}
+                  className="w-24 rounded-lg border border-white/15 bg-[#050E0A] px-2.5 py-1.5 text-xs font-mono-num font-bold text-[#F5E0A3] focus:border-[#D4AF37] focus:outline-none"
+                />
+              </div>
+              <button
+                type="button"
+                data-bj-confirm-bet="true"
+                onClick={() => onConfirmBet(betAmount)}
+                className="min-h-[44px] rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#F0CD63] px-5 py-2.5 text-sm font-extrabold text-[#09120E] shadow-lg hover:brightness-110 active:scale-95 transition-all whitespace-nowrap"
+              >
+                베팅 확정 ({betAmount.toLocaleString()})
+              </button>
+            </div>
+          ) : isMyPlayTurn ? (
+            <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                data-bj-action="HIT"
+                disabled={!snapshot.canHit}
+                onClick={() => onAction('HIT')}
+                className="min-h-[44px] flex-1 min-w-[92px] rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-extrabold text-[#042114] shadow-lg hover:bg-emerald-400 active:scale-95 disabled:opacity-40"
+              >
+                히트 (1장 더)
+              </button>
+              <button
+                type="button"
+                data-bj-action="STAND"
+                disabled={!snapshot.canStand}
+                onClick={() => onAction('STAND')}
+                className="min-h-[44px] flex-1 min-w-[92px] rounded-xl border border-amber-300/60 bg-[#2A1D08] px-4 py-2.5 text-sm font-extrabold text-[#FFF4D2] shadow-lg hover:bg-[#3A280A] active:scale-95 disabled:opacity-40"
+              >
+                스탠드 (멈춤)
+              </button>
+              <button
+                type="button"
+                data-bj-action="DOUBLE"
+                disabled={!snapshot.canDouble}
+                onClick={() => onAction('DOUBLE')}
+                className="min-h-[44px] flex-1 min-w-[92px] rounded-xl border border-[#D4AF37] bg-[#D4AF37]/20 px-4 py-2.5 text-sm font-extrabold text-[#F5E0A3] hover:bg-[#D4AF37]/30 active:scale-95 disabled:opacity-35"
+              >
+                더블 다운 (×2)
+              </button>
+              <button
+                type="button"
+                data-bj-action="SPLIT"
+                disabled={!snapshot.canSplit}
+                onClick={() => onAction('SPLIT')}
+                className="min-h-[44px] flex-1 min-w-[92px] rounded-xl border border-sky-400/50 bg-sky-950/50 px-4 py-2.5 text-sm font-extrabold text-sky-200 hover:bg-sky-900/60 active:scale-95 disabled:opacity-35"
+              >
+                스플릿 (분할)
+              </button>
+            </div>
+          ) : (
+            <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {QUICK_REACTIONS.map((txt) => (
+                  <button
+                    key={txt}
+                    type="button"
+                    onClick={() => onSendReaction(txt)}
+                    className="rounded-lg border border-white/12 bg-[#0D2118] px-2.5 py-1.5 text-[11px] font-semibold text-[#D4DDD8] hover:border-[#D4AF37]/45"
+                  >
+                    {txt}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-2">
+                {mySeat && mySeat.chips <= 0 && (
+                  <button
+                    type="button"
+                    onClick={onRebuy}
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/60 bg-emerald-500/20 px-3 py-2 text-xs font-bold text-emerald-200 hover:bg-emerald-500/30"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>칩 충전</span>
+                  </button>
+                )}
+                {isHost && (snapshot.phase === 'WAITING' || snapshot.phase === 'ROUND_END') && (
+                  <button
+                    type="button"
+                    onClick={snapshot.phase === 'WAITING' ? onStartGame : onNextHand}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#D4AF37] px-4 py-2.5 text-xs sm:text-sm font-extrabold text-[#09120E] hover:bg-[#E2BE4C]"
+                  >
+                    <RefreshCw className="h-4 w-4" />
+                    <span>{snapshot.phase === 'WAITING' ? '게임 시작' : '다음 라운드'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </footer>
+
+        {/* Slide-Out Chat & Log Drawer */}
+        {drawerOpen && (
+          <aside className="absolute right-0 top-12 bottom-16 z-30 flex w-72 sm:w-80 flex-col border-l border-[#D4AF37]/30 bg-[#07150F]/96 shadow-2xl backdrop-blur-md">
+            <div className="flex items-center justify-between border-b border-white/10 px-3 py-2">
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setDrawerTab('chat')}
+                  className={`rounded-md px-2.5 py-1 text-xs font-bold ${
+                    drawerTab === 'chat' ? 'bg-[#D4AF37] text-[#09120E]' : 'text-[#9AA8A0]'
+                  }`}
+                >
+                  채팅
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDrawerTab('log')}
+                  className={`rounded-md px-2.5 py-1 text-xs font-bold ${
+                    drawerTab === 'log' ? 'bg-[#D4AF37] text-[#09120E]' : 'text-[#9AA8A0]'
+                  }`}
+                >
+                  진행 로그
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(false)}
+                aria-label="창 닫기"
+                className="rounded p-1 text-[#9AA8A0] hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-3 space-y-2 text-xs">
+              {drawerTab === 'chat'
+                ? snapshot.chatMessages.map((m) => (
+                    <div key={m.id} className="rounded-lg bg-white/5 px-2.5 py-1.5">
+                      <span className="font-bold text-[#F5E0A3]">{m.playerName}: </span>
+                      <span className="text-[#E6EDE9]">{m.text}</span>
+                    </div>
+                  ))
+                : snapshot.handLogs.map((l) => (
+                    <div key={l.id} className="text-[11px] text-[#BCC7C1] border-b border-white/5 pb-1">
+                      {l.text}
+                    </div>
+                  ))}
+            </div>
+            {drawerTab === 'chat' && (
+              <form onSubmit={handleSendChatSubmit} className="flex gap-1.5 border-t border-white/10 p-2.5">
+                <input
+                  type="text"
+                  value={chatText}
+                  onChange={(e) => setChatText(e.target.value)}
+                  placeholder="메시지 입력..."
+                  className="flex-1 min-w-0 rounded-lg border border-white/15 bg-[#050E0A] px-2.5 py-1.5 text-xs text-white focus:border-[#D4AF37] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  aria-label="전송"
+                  className="rounded-lg bg-[#D4AF37] px-2.5 py-1.5 text-[#09120E]"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                </button>
+              </form>
+            )}
+          </aside>
+        )}
+      </div>
+
+      {/* Right Side Guide Panel */}
+      <SideRankingsPanel gameType="blackjack" currentHandHint={myHandHint} variant="emerald" />
+    </div>
+  );
+};

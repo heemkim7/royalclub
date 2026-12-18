@@ -9,6 +9,8 @@ import type {
   TableSnapshot,
   ValidActionsInfo,
 } from '../poker/types.ts';
+import type { BlackjackEval, BlackjackHand, BlackjackPhase } from './blackjack.ts';
+import type { MarbleGoldenKeyCard, MarblePhase, MarbleTileState } from './bluemarble.ts';
 import type {
   GostopCaptured,
   GostopPendingTurn,
@@ -19,7 +21,9 @@ import type {
 } from './gostop.ts';
 import type { HwatuCard } from './hwatuDeck.ts';
 import type { LexioPhase, LexioPlayCombo, LexioTile } from './lexio.ts';
+import type { LiarPhase } from './liarGame.ts';
 import type { LiarsDiceBid, LiarsDicePhase, LiarsDiceRevealResult } from './liarsDice.ts';
+import type { OneCardCard, OneCardPhase } from './onecard.ts';
 import type { PresidentCard, PresidentPhase, PresidentPlayCombo, PresidentTitle } from './president.ts';
 import type { GameType } from './registry.ts';
 import type { SeotdaEvaluation, SeotdaPhase, SeotdaWinResult } from './seotda.ts';
@@ -381,15 +385,221 @@ export interface LexioSnapshot {
   chatMessages: ChatMessage[];
 }
 
+export interface BlackjackPublicSeat {
+  seatIndex: number;
+  playerId: string;
+  name: string;
+  chips: number;
+  isBot: boolean;
+  connected: boolean;
+  inRound: boolean;
+  betConfirmed: boolean;
+  pendingBet: number;
+  hands: BlackjackHand[];
+  activeHandIndex: number;
+  netDelta: number;
+  lastActionText: string | null;
+  isTurn: boolean;
+}
+
+export interface BlackjackSnapshot {
+  gameType: 'blackjack';
+  roomId: string;
+  hostId: string;
+  roomName: string;
+  youPlayerId: string;
+  youSeatIndex: number;
+  maxSeats: number;
+  ante: number;
+  startingChips: number;
+  turnTimeoutSec: number;
+  handNumber: number;
+  phase: BlackjackPhase;
+  paused: boolean;
+  seats: (BlackjackPublicSeat | null)[];
+  dealerCards: (Card | null)[];
+  dealerEval: BlackjackEval | null;
+  dealerHoleRevealed: boolean;
+  currentTurnIndex: number;
+  canHit: boolean;
+  canStand: boolean;
+  canDouble: boolean;
+  canSplit: boolean;
+  turnDeadline: number | null;
+  serverNow: number;
+  lastEventBanner: string | null;
+  lastSoundEvent: {
+    seq: number;
+    kind: 'bet' | 'deal' | 'hit' | 'stand' | 'double' | 'blackjack' | 'bust' | 'win' | 'lose' | 'push';
+  } | null;
+  handLogs: HandLogEntry[];
+  chatMessages: ChatMessage[];
+}
+
+export interface OneCardPublicSeat {
+  seatIndex: number;
+  playerId: string;
+  name: string;
+  chips: number;
+  isBot: boolean;
+  connected: boolean;
+  inRound: boolean;
+  hand: OneCardCard[] | null;
+  handCount: number;
+  calledOneCard: boolean;
+  busted: boolean;
+  chipDelta: number;
+  lastActionText: string | null;
+  isTurn: boolean;
+}
+
+export interface OneCardSnapshot {
+  gameType: 'onecard';
+  roomId: string;
+  hostId: string;
+  roomName: string;
+  youPlayerId: string;
+  youSeatIndex: number;
+  maxSeats: number;
+  ante: number;
+  startingChips: number;
+  turnTimeoutSec: number;
+  handNumber: number;
+  phase: OneCardPhase;
+  paused: boolean;
+  seats: (OneCardPublicSeat | null)[];
+  deckCount: number;
+  topCard: OneCardCard | null;
+  declaredSuit: 's' | 'h' | 'd' | 'c' | null;
+  direction: 1 | -1;
+  attackPending: number;
+  attackTier: number;
+  playableCardIds: string[];
+  currentTurnIndex: number;
+  pendingSuitSeatIndex: number;
+  oneCardVulnerableSeatIndex: number;
+  winnerSeatIndex: number | null;
+  winnerName: string | null;
+  turnDeadline: number | null;
+  serverNow: number;
+  lastEventBanner: string | null;
+  lastSoundEvent: {
+    seq: number;
+    kind: 'deal' | 'play' | 'attack' | 'draw' | 'onecard' | 'penalty' | 'jump' | 'reverse' | 'suit' | 'win';
+  } | null;
+  handLogs: HandLogEntry[];
+  chatMessages: ChatMessage[];
+}
+
+export interface LiarPublicSeat {
+  seatIndex: number;
+  playerId: string;
+  name: string;
+  chips: number;
+  isBot: boolean;
+  connected: boolean;
+  inRound: boolean;
+  isLiar: boolean | null;
+  checkedWord: boolean;
+  hintText: string | null;
+  votedTargetIndex: number | null;
+  votesReceived: number;
+  chipDelta: number;
+  isTurn: boolean;
+}
+
+export interface LiarGameSnapshot {
+  gameType: 'liar_game';
+  roomId: string;
+  hostId: string;
+  roomName: string;
+  youPlayerId: string;
+  youSeatIndex: number;
+  maxSeats: number;
+  ante: number;
+  startingChips: number;
+  turnTimeoutSec: number;
+  handNumber: number;
+  phase: LiarPhase;
+  paused: boolean;
+  seats: (LiarPublicSeat | null)[];
+  pot: number;
+  categoryNameKo: string;
+  yourSecretWord: string | null;
+  revealedSecretWord: string | null;
+  youAreLiar: boolean;
+  candidateWords: string[];
+  liarSeatIndex: number | null;
+  liarGuessWord: string | null;
+  accusedSeatIndex: number | null;
+  liarWon: boolean | null;
+  currentTurnIndex: number;
+  turnDeadline: number | null;
+  serverNow: number;
+  lastEventBanner: string | null;
+  lastSoundEvent: {
+    seq: number;
+    kind: 'deal' | 'peek' | 'hint' | 'vote' | 'siren' | 'liar_win' | 'citizen_win';
+  } | null;
+  handLogs: HandLogEntry[];
+  chatMessages: ChatMessage[];
+}
+
+export interface MarblePublicSeat extends Omit<import('./bluemarble.ts').MarbleSeat, never> {
+  netWorth: number;
+  isTurn: boolean;
+}
+
+export interface MarbleSnapshot {
+  gameType: 'bluemarble';
+  roomId: string;
+  hostId: string;
+  roomName: string;
+  youPlayerId: string;
+  youSeatIndex: number;
+  maxSeats: number;
+  ante: number;
+  startingChips: number;
+  turnTimeoutSec: number;
+  matchNumber: number;
+  roundNumber: number;
+  maxRounds: number;
+  phase: MarblePhase;
+  paused: boolean;
+  seats: (MarblePublicSeat | null)[];
+  board: MarbleTileState[];
+  dice: [number, number];
+  extraTurnPending: boolean;
+  olympicTileIndex: number | null;
+  welfarePot: number;
+  activeGoldenKey: MarbleGoldenKeyCard | null;
+  currentTurnIndex: number;
+  turnDeadline: number | null;
+  serverNow: number;
+  winnerSeatIndex: number | null;
+  winnerName: string | null;
+  lastEventBanner: string | null;
+  lastSoundEvent: {
+    seq: number;
+    kind: 'dice' | 'double' | 'hop' | 'buy' | 'build' | 'toll' | 'key' | 'jail' | 'space' | 'win';
+  } | null;
+  handLogs: HandLogEntry[];
+  chatMessages: ChatMessage[];
+}
+
 export type AnyGameSnapshot =
   | HoldemSnapshot
+  | BlackjackSnapshot
+  | OneCardSnapshot
   | SevenPokerSnapshot
   | SeotdaSnapshot
   | GostopSnapshot
   | LiarsDiceSnapshot
   | YachtSnapshot
   | PresidentSnapshot
-  | LexioSnapshot;
+  | LexioSnapshot
+  | LiarGameSnapshot
+  | MarbleSnapshot;
 
 export interface CreateRoomPayload {
   gameType: GameType;

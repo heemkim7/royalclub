@@ -4,10 +4,14 @@ export type GameType =
   | 'seotda_2'
   | 'seotda_3'
   | 'gostop'
+  | 'blackjack'
+  | 'onecard'
   | 'liars_dice'
   | 'yacht_dice'
   | 'president'
-  | 'lexio';
+  | 'lexio'
+  | 'liar_game'
+  | 'bluemarble';
 
 export type GameCategory = 'all' | 'card' | 'board';
 
@@ -40,6 +44,34 @@ export const GAME_CATALOG: GameMeta[] = [
     defaultAnteOrBB: 100,
     defaultStartingChips: 10000,
     accentColor: '#D4AF37',
+  },
+  {
+    id: 'blackjack',
+    category: 'card',
+    titleKo: '블랙잭',
+    subtitleEn: 'Royal Casino Blackjack',
+    badgeKo: '1~5인 · 21 딜러 대결',
+    descriptionKo: '딜러를 상대로 21에 가깝게 맞추는 카지노 클래식! 내추럴 3:2 배당, 더블 다운, 스플릿의 짜릿한 승부.',
+    minPlayers: 2,
+    maxPlayers: 5,
+    defaultSeats: 4,
+    defaultAnteOrBB: 200,
+    defaultStartingChips: 10000,
+    accentColor: '#22C55E',
+  },
+  {
+    id: 'onecard',
+    category: 'card',
+    titleKo: '원카드',
+    subtitleEn: 'Korean Classic One Card',
+    badgeKo: '2~6인 · 공격·방어 국민카드',
+    descriptionKo: '조커(+5/+7), A(+3), 2(+2) 공격 누적과 방어, J 점프·Q 리버스·K 한 장 더! 마지막 1장엔 “원카드!” 외치기.',
+    minPlayers: 2,
+    maxPlayers: 6,
+    defaultSeats: 4,
+    defaultAnteOrBB: 100,
+    defaultStartingChips: 10000,
+    accentColor: '#EF4444',
   },
   {
     id: 'seven_poker',
@@ -98,6 +130,34 @@ export const GAME_CATALOG: GameMeta[] = [
     accentColor: '#10B981',
   },
   {
+    id: 'bluemarble',
+    category: 'board',
+    titleKo: '부루마블',
+    subtitleEn: 'World Tour Blue Marble',
+    badgeKo: '2~4인 · 세계일주 보드',
+    descriptionKo: '더블 주사위로 세계 도시를 매입하고 별장·빌딩·호텔 건설! 황금열쇠, 무인도, 올림픽, 우주여행까지 한판에.',
+    minPlayers: 2,
+    maxPlayers: 4,
+    defaultSeats: 4,
+    defaultAnteOrBB: 100,
+    defaultStartingChips: 10000,
+    accentColor: '#3B82F6',
+  },
+  {
+    id: 'liar_game',
+    category: 'board',
+    titleKo: '라이어 게임',
+    subtitleEn: 'Secret Word Deduction Party',
+    badgeKo: '3~8인 · 국민 추리 파티',
+    descriptionKo: '모두가 아는 제시어를 모른 척 숨기는 1명의 라이어! 한 줄 힌트와 투표 추리, 라이어의 최후 역전 찬스까지.',
+    minPlayers: 3,
+    maxPlayers: 8,
+    defaultSeats: 5,
+    defaultAnteOrBB: 200,
+    defaultStartingChips: 10000,
+    accentColor: '#EC4899',
+  },
+  {
     id: 'liars_dice',
     category: 'board',
     titleKo: '거짓말 주사위',
@@ -131,7 +191,7 @@ export const GAME_CATALOG: GameMeta[] = [
     titleKo: '달무티 · 대통령',
     subtitleEn: 'President · Daifugō',
     badgeKo: '3~6인 · 계급 역전 파티',
-    descriptionKo: '남자 4~5명 모임 국룰 보드게임! 손패를 가장 먼저 털어 대통령에 오르고, 4장 혁명과 세금 상납으로 역전하세요.',
+    descriptionKo: '모임 국룰 보드게임! 손패를 가장 먼저 털어 대통령에 오르고, 4장 혁명과 세금 상납으로 역전하세요.',
     minPlayers: 3,
     maxPlayers: 6,
     defaultSeats: 5,

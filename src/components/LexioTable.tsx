@@ -27,6 +27,7 @@ import type { LexioSnapshot } from '../games/snapshotTypes';
 import type { SeatReaction } from '../poker/types';
 import { pokerSound } from '../utils/sound';
 import { SideRankingsPanel } from './SideRankingsPanel';
+import { ImpactBurst } from './TactileEffects';
 
 interface LexioTableProps {
   snapshot: LexioSnapshot;
@@ -249,9 +250,12 @@ export const LexioTable: React.FC<LexioTableProps> = ({
   const [playedModalOpen, setPlayedModalOpen] = useState(false);
   const [chatText, setChatText] = useState('');
   const [nowMs, setNowMs] = useState(Date.now());
+  const [trickBurstSeq, setTrickBurstSeq] = useState(0);
 
   const lastSoundSeqRef = useRef(-1);
+  const lastHeroPlayAtRef = useRef(0);
   const prevTurnActiveRef = useRef(false);
+  const prevTrickSigRef = useRef<string | null>(null);
 
   const isHost = snapshot.hostId === snapshot.youPlayerId;
   const heroSeat = snapshot.youSeatIndex >= 0 ? snapshot.seats[snapshot.youSeatIndex] : null;
@@ -290,21 +294,35 @@ export const LexioTable: React.FC<LexioTableProps> = ({
   }, [snapshot.turnDeadline, snapshot.turnTimeoutSec, nowMs]);
 
   useEffect(() => {
+    const sig = snapshot.currentTrick
+      ? `${snapshot.currentTrick.playerId}:${snapshot.currentTrick.tiles.map((t) => t.id).join(',')}`
+      : null;
+    if (sig && sig !== prevTrickSigRef.current) {
+      setTrickBurstSeq((s) => s + 1);
+    }
+    prevTrickSigRef.current = sig;
+  }, [snapshot.currentTrick]);
+
+  useEffect(() => {
     const ev = snapshot.lastSoundEvent;
     if (!ev) return;
     if (ev.seq <= lastSoundSeqRef.current) return;
     lastSoundSeqRef.current = ev.seq;
 
+    const recentHeroPlay = Date.now() - lastHeroPlayAtRef.current < 550;
     if (ev.kind === 'deal') pokerSound.playCardDeal(5);
-    else if (ev.kind === 'play') pokerSound.playCardFlip();
-    else if (ev.kind === 'pass') pokerSound.playTurnPass();
+    else if (ev.kind === 'play' && !recentHeroPlay) {
+      const count = snapshot.currentTrick?.tiles.length ?? 1;
+      const strong = count >= 3 || Boolean(snapshot.currentTrick?.tiles.some((t) => t.number === 2));
+      pokerSound.playTileSlam(count, strong);
+    } else if (ev.kind === 'pass') pokerSound.playTurnPass();
     else if (ev.kind === 'clear') pokerSound.playChipSweep();
     else if (ev.kind === 'special') pokerSound.playRevolutionBoom();
     else if (ev.kind === 'win') {
       if (heroSeat && heroSeat.handCount === 0) pokerSound.playWinFanfare();
       else pokerSound.playChipSweep();
     }
-  }, [snapshot.lastSoundEvent, heroSeat]);
+  }, [snapshot.lastSoundEvent, snapshot.currentTrick, heroSeat]);
 
   useEffect(() => {
     if (isHeroTurn && !prevTurnActiveRef.current) {
@@ -331,14 +349,14 @@ export const LexioTable: React.FC<LexioTableProps> = ({
   const toggleTile = (id: string) => {
     if (!isHeroTurn) return;
     pokerSound.unlock();
-    pokerSound.playCardFlip();
+    pokerSound.playTileSelect();
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
   const handleAutoRecommend = () => {
     if (validMoves.length === 0) return;
     pokerSound.unlock();
-    pokerSound.playCardFlip();
+    pokerSound.playTileSelect();
     const curKey = [...selectedIds].sort().join(',');
     const idx = validMoves.findIndex((m) => m.map((t) => t.id).sort().join(',') === curKey);
     const nextMove = validMoves[(idx + 1) % validMoves.length];
@@ -621,14 +639,33 @@ export const LexioTable: React.FC<LexioTableProps> = ({
                 <div className="flex w-full max-w-4xl flex-col items-center justify-center gap-1.5 short:flex-row short:items-center short:justify-center short:gap-2.5">
                   <div className="flex flex-col items-center justify-center shrink-0">
                     {snapshot.currentTrick ? (
-                      <div className="flex flex-col items-center gap-1.5 short:gap-1">
+                      <div
+                        key={`trick-${trickBurstSeq}`}
+                        className={`relative flex flex-col items-center gap-1.5 short:gap-1 ${
+                          trickBurstSeq > 0 ? 'animate-table-thud' : ''
+                        }`}
+                      >
+                        {trickBurstSeq > 0 && (
+                          <ImpactBurst
+                            burstKey={trickBurstSeq}
+                            label={snapshot.currentTrick.tiles.length >= 3 ? '쾅!' : '탁!'}
+                            tone={snapshot.currentTrick.tiles.length >= 5 ? 'gold' : 'orange'}
+                            heavy={snapshot.currentTrick.tiles.length >= 2}
+                          />
+                        )}
                         <div className="text-xs font-semibold text-sky-200 text-center">
                           {snapshot.currentTrick.playerName} ·{' '}
                           <strong className="text-[#F5E0A3]">{snapshot.currentTrick.eval.labelKo}</strong>
                         </div>
-                        <div className="animate-card-deal flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
-                          {snapshot.currentTrick.tiles.map((t) => (
-                            <LexioTileView key={t.id} tile={t} size="md" />
+                        <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+                          {snapshot.currentTrick.tiles.map((t, idx) => (
+                            <div
+                              key={t.id}
+                              className="animate-tile-slam"
+                              style={{ animationDelay: `${idx * 45}ms` }}
+                            >
+                              <LexioTileView tile={t} size="md" />
+                            </div>
                           ))}
                         </div>
                       </div>
@@ -841,10 +878,14 @@ export const LexioTable: React.FC<LexioTableProps> = ({
                 onClick={() => {
                   if (!selectionCheck?.valid) return;
                   pokerSound.unlock();
+                  lastHeroPlayAtRef.current = Date.now();
+                  const strong =
+                    selectedTiles.length >= 3 || selectedTiles.some((t) => t.number === 2);
+                  pokerSound.playTileSlam(selectedTiles.length, strong);
                   onPlayTiles(selectedIds);
                   setSelectedIds([]);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#D4AF37] px-5 py-2 short:py-1 text-xs sm:text-sm short:text-xs font-extrabold text-[#09120E] shadow-lg hover:bg-[#E2BE4C] disabled:opacity-35 whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#D4AF37] px-5 py-2 short:py-1 text-xs sm:text-sm short:text-xs font-extrabold text-[#09120E] shadow-lg hover:bg-[#E2BE4C] active:scale-95 transition-transform disabled:opacity-35 whitespace-nowrap"
               >
                 <span>타일 내기 ({selectedIds.length}장)</span>
               </button>

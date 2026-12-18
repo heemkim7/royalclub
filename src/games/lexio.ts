@@ -531,6 +531,7 @@ export function startLexioRound(
 
 function finalizeLexioRound(state: LexioState, winnerSeatIndex: number): void {
   state.phase = 'ROUND_END';
+  state.currentTurnIndex = -1;
   state.turnDeadline = null;
   state.lastWinnerSeatIndex = winnerSeatIndex;
 

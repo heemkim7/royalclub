@@ -21,6 +21,7 @@ import { pokerSound } from '../utils/sound';
 import { ChipStack, PotChipPile } from './ChipStack';
 import { PlayingCard } from './PlayingCard';
 import { SideRankingsPanel } from './SideRankingsPanel';
+import { FlipCard3D, ImpactBurst } from './TactileEffects';
 
 interface SevenPokerTableProps {
   snapshot: SevenPokerSnapshot;
@@ -89,12 +90,38 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
   const [drawerTab, setDrawerTab] = useState<'chat' | 'log'>('chat');
   const [chatText, setChatText] = useState('');
   const [nowMs, setNowMs] = useState(Date.now());
+  const [tableThud, setTableThud] = useState(false);
+  const [centerBurst, setCenterBurst] = useState<{
+    key: number;
+    label?: string;
+    tone: 'gold' | 'emerald' | 'crimson' | 'orange';
+    heavy?: boolean;
+  } | null>(null);
 
   const prevSnapRef = useRef<SevenPokerSnapshot | null>(null);
   const lastClickRef = useRef<{ hand: number; time: number } | null>(null);
   const prevTurnActiveRef = useRef(false);
   const lastActionSeqRef = useRef(-1);
   const lastTurnIndexRef = useRef<number | null>(null);
+  const thudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const burstSeqRef = useRef(0);
+
+  const triggerImpact = useCallback((label: string | undefined, tone: 'gold' | 'emerald' | 'crimson' | 'orange', heavy = false) => {
+    burstSeqRef.current += 1;
+    setCenterBurst({ key: burstSeqRef.current, label, tone, heavy });
+    setTableThud(false);
+    if (thudTimerRef.current) clearTimeout(thudTimerRef.current);
+    requestAnimationFrame(() => {
+      setTableThud(true);
+      thudTimerRef.current = setTimeout(() => setTableThud(false), 210);
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (thudTimerRef.current) clearTimeout(thudTimerRef.current);
+    };
+  }, []);
 
   const isHost = snapshot.hostId === snapshot.youPlayerId;
   const maxSeats = snapshot.maxSeats;
@@ -145,13 +172,22 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
       pokerSound.playCardDeal(1);
       pokerSound.playChipSweep();
     } else if (snapshot.phase !== prev.phase && snapshot.phase !== 'SHOWDOWN') {
-      pokerSound.playCardDeal(0);
+      pokerSound.playCardFlip(0);
+      if (snapshot.phase === 'BET_4' || snapshot.phase === 'BET_5' || snapshot.phase === 'BET_6') {
+        const guLabel = snapshot.phase.replace('BET_', '') + '구 오픈!';
+        triggerImpact(guLabel, 'gold', false);
+      } else if (snapshot.phase === 'BET_7') {
+        triggerImpact('7구 히든!', 'orange', false);
+      }
       if (prev.seats.some((s) => (s?.betThisRound ?? 0) > 0)) pokerSound.playChipSweep();
     }
 
     const ev = snapshot.lastActionEvent;
     if (ev && ev.seq > lastActionSeqRef.current) {
       lastActionSeqRef.current = ev.seq;
+      if (ev.action === 'ALL_IN') {
+        triggerImpact('올인!', 'crimson', true);
+      }
       const isHero = ev.playerId === snapshot.youPlayerId;
       const recentHeroClick =
         isHero &&
@@ -174,11 +210,15 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
     }
 
     if (snapshot.phase === 'SHOWDOWN' && prev.phase !== 'SHOWDOWN') {
+      if (!snapshot.wonByFold) {
+        pokerSound.playCardFlip(0);
+      }
+      triggerImpact(snapshot.wonByFold ? '승리!' : '쇼다운!', 'emerald', !snapshot.wonByFold);
       const won = snapshot.winners.some((w) => w.winnerIds.includes(snapshot.youPlayerId));
       if (won) pokerSound.playWinFanfare();
       else if (snapshot.winners.length > 0) pokerSound.playChipSweep();
     }
-  }, [snapshot]);
+  }, [snapshot, triggerImpact]);
 
   useEffect(() => {
     const isTurnNow = Boolean(snapshot.validActions);
@@ -307,7 +347,15 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
               <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_40%,rgba(4,20,13,0.6)_100%)]" />
 
               {/* Center Info / Choice Overlay */}
-              <div className="relative flex h-full w-full flex-col items-center justify-center px-4">
+              <div className={`relative flex h-full w-full flex-col items-center justify-center px-4 ${tableThud ? 'animate-table-thud' : ''}`}>
+                {centerBurst && (
+                  <ImpactBurst
+                    burstKey={centerBurst.key}
+                    label={centerBurst.label}
+                    tone={centerBurst.tone}
+                    heavy={centerBurst.heavy}
+                  />
+                )}
                 {snapshot.phase !== 'WAITING' && (
                   <>
                     <div className={`mb-2 short:mb-1 inline-flex items-center gap-2.5 rounded-lg border border-[#D4AF37]/45 bg-black/75 px-3.5 py-1.5 short:px-3 short:py-0.5 shadow-md ${canHeroChoice ? 'short:hidden' : ''}`}>
@@ -435,6 +483,8 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
                   isHost={isHost}
                   canSitHere={snapshot.youSeatIndex === -1}
                   hideCardsOnShort={Boolean(isHero && canHeroChoice)}
+                  handNumber={snapshot.handNumber}
+                  phase={snapshot.phase}
                   fourColor={fourColor}
                   turnProgress={turnProgress}
                   winAmount={seat ? (winAmountByPlayer[seat.playerId] ?? 0) : 0}
@@ -751,6 +801,8 @@ interface SevenSeatCardProps {
   isHost: boolean;
   canSitHere: boolean;
   hideCardsOnShort?: boolean;
+  handNumber: number;
+  phase: string;
   fourColor: boolean;
   turnProgress: number;
   winAmount: number;
@@ -768,6 +820,8 @@ const SevenSeatCard: React.FC<SevenSeatCardProps> = ({
   isHost,
   canSitHere,
   hideCardsOnShort = false,
+  handNumber,
+  phase,
   fourColor,
   turnProgress,
   winAmount,
@@ -777,6 +831,27 @@ const SevenSeatCard: React.FC<SevenSeatCardProps> = ({
   onAddBot,
   onRemoveBot,
 }) => {
+  const [peekHidden, setPeekHidden] = useState<Record<number, boolean>>({});
+  const [flipNonce, setFlipNonce] = useState<Record<number, number>>({});
+
+  useEffect(() => {
+    setPeekHidden({});
+    setFlipNonce({});
+  }, [handNumber]);
+
+  const toggleHeroPeek = (idx: number) => {
+    if (!isHero || !seat || seat.folded || phase === 'SHOWDOWN' || phase === 'CHOICE') return;
+    pokerSound.unlock();
+    pokerSound.playCardFlip(0);
+    setPeekHidden((prev) => {
+      const nextHidden = !prev[idx];
+      if (!nextHidden) {
+        setFlipNonce((n) => ({ ...n, [idx]: (n[idx] ?? 0) + 1 }));
+      }
+      return { ...prev, [idx]: nextHidden };
+    });
+  };
+
   if (!seat) {
     return (
       <div className="flex flex-col items-center justify-center w-24 h-16 rounded-xl border border-dashed border-white/20 bg-[#081510]/65 text-center">
@@ -828,17 +903,41 @@ const SevenSeatCard: React.FC<SevenSeatCardProps> = ({
       {/* Cards Row (overlapping fan for up to 7 cards) */}
       {seat.cards.length > 0 && (
         <div className={`mb-1 flex items-center -space-x-3 sm:-space-x-2.5 ${seat.folded ? 'opacity-40' : ''} ${hideCardsOnShort ? 'short:hidden' : ''}`}>
-          {seat.cards.map((entry, idx) => (
-            <div key={idx} className="animate-card-deal">
-              <PlayingCard
-                card={entry.card}
-                faceDown={!entry.card}
-                size={isHero ? 'sm' : 'xs'}
-                fourColor={fourColor}
-                className={entry.faceUp ? 'ring-1 ring-[#38BDF8]/50' : ''}
-              />
-            </div>
-          ))}
+          {seat.cards.map((entry, idx) => {
+            const isHiddenCard = !entry.faceUp;
+            const isPeekHidden = isHero && isHiddenCard && phase !== 'SHOWDOWN' && phase !== 'CHOICE' && !seat.folded && Boolean(peekHidden[idx]);
+            const canPeek = isHero && isHiddenCard && !seat.folded && phase !== 'SHOWDOWN' && phase !== 'CHOICE';
+            const shouldUseFlip3D = Boolean(entry.card) && (entry.faceUp || isHero || phase === 'SHOWDOWN');
+
+            if (shouldUseFlip3D && entry.card) {
+              return (
+                <FlipCard3D
+                  key={`${idx}-${entry.card.rank}-${entry.card.suit}`}
+                  card={entry.card}
+                  faceDown={isPeekHidden}
+                  size={isHero ? 'sm' : 'xs'}
+                  fourColor={fourColor}
+                  flipKey={`sp-${handNumber}-${idx}-${entry.card.rank}-${entry.card.suit}-${entry.faceUp ? 'up' : phase === 'SHOWDOWN' ? 'sd' : 'hd'}-${flipNonce[idx] ?? 0}`}
+                  delayMs={phase === 'SHOWDOWN' && !entry.faceUp ? idx * 65 : 0}
+                  clickable={canPeek}
+                  onClick={canPeek ? () => toggleHeroPeek(idx) : undefined}
+                  className={entry.faceUp ? 'ring-1 ring-[#38BDF8]/50' : ''}
+                />
+              );
+            }
+
+            return (
+              <div key={idx} className="animate-card-deal">
+                <PlayingCard
+                  card={entry.card}
+                  faceDown={!entry.card}
+                  size={isHero ? 'sm' : 'xs'}
+                  fourColor={fourColor}
+                  className={entry.faceUp ? 'ring-1 ring-[#38BDF8]/50' : ''}
+                />
+              </div>
+            );
+          })}
         </div>
       )}
 

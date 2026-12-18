@@ -6,6 +6,27 @@ import path from 'node:path';
 import express from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
+  applyBlackjackAction,
+  chooseBlackjackBotAction,
+  confirmBlackjackBet,
+  createBlackjackState,
+  forceConfirmAllPendingBets,
+  forfeitBlackjackSeat,
+  startBlackjackRound,
+} from './src/games/blackjack.ts';
+import type { BlackjackState } from './src/games/blackjack.ts';
+import {
+  applyMarbleBuyOrBuild,
+  applyMarbleWorldTravel,
+  chooseMarbleBotAction,
+  createMarbleState,
+  forfeitMarbleSeat,
+  resolveMarbleGoldenKey,
+  rollMarbleDice,
+  startMarbleMatch,
+} from './src/games/bluemarble.ts';
+import type { MarbleState } from './src/games/bluemarble.ts';
+import {
   decideGostopBotMove,
   evaluateGostopScore,
   forfeitGostopSeat,
@@ -15,6 +36,21 @@ import {
   submitGostopDecision,
 } from './src/games/gostop.ts';
 import type { GostopState } from './src/games/gostop.ts';
+import {
+  castLiarVote,
+  chooseLiarBotGuess,
+  chooseLiarBotVote,
+  confirmLiarWordCheck,
+  createLiarGameState,
+  forceResolveVoting,
+  forfeitLiarSeat,
+  generateLiarBotHint,
+  beginHintingPhase,
+  startLiarGameRound,
+  submitLiarFinalGuess,
+  submitLiarHint,
+} from './src/games/liarGame.ts';
+import type { LiarGameState } from './src/games/liarGame.ts';
 import {
   callLiarsChallenge,
   decideLiarsBotMove,
@@ -32,6 +68,17 @@ import {
   startLexioRound,
 } from './src/games/lexio.ts';
 import type { LexioState } from './src/games/lexio.ts';
+import {
+  callOneCardShout,
+  chooseOneCardBotAction,
+  createOneCardState,
+  drawOneCardAction,
+  forfeitOneCardSeat,
+  pickOneCardSuit,
+  playOneCardCard,
+  startOneCardRound,
+} from './src/games/onecard.ts';
+import type { OneCardState } from './src/games/onecard.ts';
 import {
   decidePresidentBotMove,
   forfeitPresidentSeat,
@@ -52,16 +99,24 @@ import {
 } from './src/games/seotda.ts';
 import type { SeotdaState, SeotdaVariant } from './src/games/seotda.ts';
 import {
+  buildBlackjackSnapshot,
   buildGostopSnapshot,
   buildLexioSnapshot,
+  buildLiarSnapshot,
   buildLiarsSnapshot,
+  buildMarbleSnapshot,
+  buildOneCardSnapshot,
   buildPresidentSnapshot,
   buildSeotdaSnapshot,
   buildSevenSnapshot,
   buildYachtSnapshot,
+  makeBlackjackSeat,
   makeGostopSeat,
   makeLexioSeat,
+  makeLiarSeat,
   makeLiarsSeat,
+  makeMarbleSeat,
+  makeOneCardSeat,
   makePresidentSeat,
   makeSeotdaSeat,
   makeSevenSeat,
@@ -120,13 +175,17 @@ interface ClientConn {
 
 type GameRoomState =
   | { gameType: 'holdem'; state: InternalGameState }
+  | { gameType: 'blackjack'; state: BlackjackState }
+  | { gameType: 'onecard'; state: OneCardState }
   | { gameType: 'seven_poker'; state: SevenPokerState }
   | { gameType: 'seotda_2' | 'seotda_3'; state: SeotdaState }
   | { gameType: 'gostop'; state: GostopState; turnDeadline: number | null }
   | { gameType: 'liars_dice'; state: LiarsDiceState }
   | { gameType: 'yacht_dice'; state: YachtState }
   | { gameType: 'president'; state: PresidentState }
-  | { gameType: 'lexio'; state: LexioState };
+  | { gameType: 'lexio'; state: LexioState }
+  | { gameType: 'liar_game'; state: LiarGameState }
+  | { gameType: 'bluemarble'; state: MarbleState };
 
 interface RoomInstance {
   roomId: string;
@@ -157,6 +216,8 @@ const connections = new Set<ClientConn>();
 function parseGameType(raw: unknown): GameType {
   const val = String(raw || 'holdem');
   if (
+    val === 'blackjack' ||
+    val === 'onecard' ||
     val === 'seven_poker' ||
     val === 'seotda_2' ||
     val === 'seotda_3' ||
@@ -164,7 +225,9 @@ function parseGameType(raw: unknown): GameType {
     val === 'liars_dice' ||
     val === 'yacht_dice' ||
     val === 'president' ||
-    val === 'lexio'
+    val === 'lexio' ||
+    val === 'liar_game' ||
+    val === 'bluemarble'
   ) {
     return val;
   }
@@ -458,6 +521,70 @@ function createRoomInstance(
         handLogs: [],
       },
     };
+  } else if (gameType === 'blackjack') {
+    const maxSeats = Math.max(2, Math.min(5, Math.round(Number(rawSettings?.maxSeats) || 4)));
+    const ante = Math.max(10, Math.min(100000, Math.round(Number(rawSettings?.ante) || 200)));
+    game = {
+      gameType: 'blackjack',
+      state: createBlackjackState({
+        roomId,
+        hostId,
+        roomName,
+        maxSeats,
+        ante,
+        startingChips,
+        turnTimeoutSec,
+        seats: Array.from({ length: maxSeats }, () => null),
+      }),
+    };
+  } else if (gameType === 'onecard') {
+    const maxSeats = Math.max(2, Math.min(6, Math.round(Number(rawSettings?.maxSeats) || 4)));
+    const ante = Math.max(10, Math.min(100000, Math.round(Number(rawSettings?.ante) || 100)));
+    game = {
+      gameType: 'onecard',
+      state: createOneCardState({
+        roomId,
+        hostId,
+        roomName,
+        maxSeats,
+        ante,
+        startingChips,
+        turnTimeoutSec,
+        seats: Array.from({ length: maxSeats }, () => null),
+      }),
+    };
+  } else if (gameType === 'liar_game') {
+    const maxSeats = Math.max(3, Math.min(8, Math.round(Number(rawSettings?.maxSeats) || 5)));
+    const ante = Math.max(10, Math.min(100000, Math.round(Number(rawSettings?.ante) || 200)));
+    game = {
+      gameType: 'liar_game',
+      state: createLiarGameState({
+        roomId,
+        hostId,
+        roomName,
+        maxSeats,
+        ante,
+        startingChips,
+        turnTimeoutSec,
+        seats: Array.from({ length: maxSeats }, () => null),
+      }),
+    };
+  } else if (gameType === 'bluemarble') {
+    const maxSeats = Math.max(2, Math.min(4, Math.round(Number(rawSettings?.maxSeats) || 4)));
+    const ante = Math.max(10, Math.min(100000, Math.round(Number(rawSettings?.ante) || 100)));
+    game = {
+      gameType: 'bluemarble',
+      state: createMarbleState({
+        roomId,
+        hostId,
+        roomName,
+        maxSeats,
+        ante,
+        startingChips,
+        turnTimeoutSec,
+        seats: Array.from({ length: maxSeats }, () => null),
+      }),
+    };
   } else {
     const maxSeats = Math.max(2, Math.min(5, Math.round(Number(rawSettings?.maxSeats) || 4)));
     const ante = Math.max(1, Math.min(100000, Math.round(Number(rawSettings?.ante) || 100)));
@@ -537,7 +664,7 @@ function isRoomWaitingOrEnd(room: RoomInstance): boolean {
   if (g.gameType === 'seotda_2' || g.gameType === 'seotda_3') {
     return g.state.phase === 'WAITING' || (g.state.phase === 'SHOWDOWN' && !g.state.isRematch);
   }
-  if (g.gameType === 'liars_dice' || g.gameType === 'yacht_dice') {
+  if (g.gameType === 'liars_dice' || g.gameType === 'yacht_dice' || g.gameType === 'bluemarble') {
     return g.state.phase === 'WAITING' || g.state.phase === 'GAME_OVER';
   }
   return g.state.phase === 'WAITING' || g.state.phase === 'ROUND_END';
@@ -567,6 +694,10 @@ function addPlayerSeatToRoom(
     const seat = makeHoldemSeat(targetIdx, playerId, name, g.state.settings.startingChips, isBot, botPersona);
     if (inActiveHand) seat.folded = true;
     g.state.seats[targetIdx] = seat;
+  } else if (g.gameType === 'blackjack') {
+    g.state.seats[targetIdx] = makeBlackjackSeat(targetIdx, playerId, name, g.state.startingChips, isBot);
+  } else if (g.gameType === 'onecard') {
+    g.state.seats[targetIdx] = makeOneCardSeat(targetIdx, playerId, name, g.state.startingChips, isBot);
   } else if (g.gameType === 'seven_poker') {
     g.state.seats[targetIdx] = makeSevenSeat(targetIdx, playerId, name, g.state.startingChips, isBot, inActiveHand);
   } else if (g.gameType === 'seotda_2' || g.gameType === 'seotda_3') {
@@ -579,6 +710,10 @@ function addPlayerSeatToRoom(
     g.state.seats[targetIdx] = makeYachtSeat(targetIdx, playerId, name, g.state.startingChips, isBot);
   } else if (g.gameType === 'president') {
     g.state.seats[targetIdx] = makePresidentSeat(targetIdx, playerId, name, g.state.startingChips, isBot);
+  } else if (g.gameType === 'liar_game') {
+    g.state.seats[targetIdx] = makeLiarSeat(targetIdx, playerId, name, g.state.startingChips, isBot);
+  } else if (g.gameType === 'bluemarble') {
+    g.state.seats[targetIdx] = makeMarbleSeat(targetIdx, playerId, name, g.state.startingChips, isBot);
   } else {
     g.state.seats[targetIdx] = makeLexioSeat(targetIdx, playerId, name, g.state.startingChips, isBot);
   }
@@ -687,6 +822,8 @@ function buildHoldemSnapshot(room: RoomInstance, state: InternalGameState, viewe
 function buildSnapshotForPlayer(room: RoomInstance, viewerPlayerId: string): AnyGameSnapshot {
   const g = room.game;
   if (g.gameType === 'holdem') return buildHoldemSnapshot(room, g.state, viewerPlayerId);
+  if (g.gameType === 'blackjack') return buildBlackjackSnapshot(g.state, viewerPlayerId, room.chatMessages);
+  if (g.gameType === 'onecard') return buildOneCardSnapshot(g.state, viewerPlayerId, room.chatMessages);
   if (g.gameType === 'seven_poker') return buildSevenSnapshot(g.state, viewerPlayerId, room.chatMessages);
   if (g.gameType === 'seotda_2' || g.gameType === 'seotda_3') {
     return buildSeotdaSnapshot(g.state, viewerPlayerId, room.chatMessages);
@@ -705,6 +842,12 @@ function buildSnapshotForPlayer(room: RoomInstance, viewerPlayerId: string): Any
   }
   if (g.gameType === 'lexio') {
     return buildLexioSnapshot(g.state, viewerPlayerId, room.chatMessages);
+  }
+  if (g.gameType === 'liar_game') {
+    return buildLiarSnapshot(g.state, viewerPlayerId, room.chatMessages);
+  }
+  if (g.gameType === 'bluemarble') {
+    return buildMarbleSnapshot(g.state, viewerPlayerId, room.chatMessages);
   }
   throw new Error('Unknown game type');
 }
@@ -769,6 +912,10 @@ function startNextHandWithBotRebuy(room: RoomInstance, carryOverRematch = false)
   const rand = (max: number) => crypto.randomInt(max);
   if (g.gameType === 'holdem') {
     if (!startNewHand(g.state, rand)) g.state.street = 'WAITING';
+  } else if (g.gameType === 'blackjack') {
+    if (!startBlackjackRound(g.state).started) g.state.phase = 'WAITING';
+  } else if (g.gameType === 'onecard') {
+    if (!startOneCardRound(g.state).started) g.state.phase = 'WAITING';
   } else if (g.gameType === 'seven_poker') {
     if (!startSevenPokerHand(g.state, rand)) g.state.phase = 'WAITING';
   } else if (g.gameType === 'seotda_2' || g.gameType === 'seotda_3') {
@@ -784,6 +931,10 @@ function startNextHandWithBotRebuy(room: RoomInstance, carryOverRematch = false)
     if (!startPresidentRound(g.state, rand)) g.state.phase = 'WAITING';
   } else if (g.gameType === 'lexio') {
     if (!startLexioRound(g.state, rand)) g.state.phase = 'WAITING';
+  } else if (g.gameType === 'liar_game') {
+    if (!startLiarGameRound(g.state).started) g.state.phase = 'WAITING';
+  } else if (g.gameType === 'bluemarble') {
+    if (!startMarbleMatch(g.state).started) g.state.phase = 'WAITING';
   }
 
   broadcastState(room);
@@ -1185,6 +1336,260 @@ function scheduleNextStep(room: RoomInstance): void {
         scheduleNextStep(room);
       }, remaining);
     }
+    return;
+  }
+
+  // 9. BLACKJACK
+  if (g.gameType === 'blackjack') {
+    const { state } = g;
+    if (state.phase === 'ROUND_END') {
+      if (countPlayableWithChips(room) >= 2 || hasBotRebuyNeeded(room)) {
+        room.nextHandTimer = setTimeout(() => {
+          if (rooms.has(room.roomId) && !state.paused) startNextHandWithBotRebuy(room);
+        }, ROUND_END_AUTO_NEXT_MS);
+      }
+      return;
+    }
+    if (state.phase === 'WAITING') return;
+    if (state.phase === 'BETTING') {
+      const pendingBot = state.seats.find((s) => s && s.inRound && s.isBot && !s.betConfirmed);
+      if (pendingBot) {
+        room.botTimer = setTimeout(() => {
+          if (!rooms.has(room.roomId) || state.paused || state.phase !== 'BETTING') return;
+          const mult = Math.random() < 0.25 ? 2 : 1;
+          confirmBlackjackBet(state, pendingBot.seatIndex, Math.min(pendingBot.chips, state.ante * mult));
+          broadcastState(room);
+          scheduleNextStep(room);
+        }, 420);
+        return;
+      }
+      if (state.turnTimeoutSec > 0 && state.turnDeadline) {
+        const remaining = Math.max(500, state.turnDeadline - Date.now());
+        room.turnTimer = setTimeout(() => {
+          if (!rooms.has(room.roomId) || state.paused || state.phase !== 'BETTING') return;
+          forceConfirmAllPendingBets(state);
+          broadcastState(room);
+          scheduleNextStep(room);
+        }, remaining);
+      }
+      return;
+    }
+    if (state.phase === 'PLAYING' && state.currentTurnIndex >= 0) {
+      const activeSeat = state.seats[state.currentTurnIndex];
+      if (!activeSeat) return;
+      if (activeSeat.isBot) {
+        room.botTimer = setTimeout(() => {
+          if (!rooms.has(room.roomId) || state.paused || state.currentTurnIndex !== activeSeat.seatIndex) return;
+          const act = chooseBlackjackBotAction(state, activeSeat.seatIndex);
+          applyBlackjackAction(state, activeSeat.seatIndex, act);
+          broadcastState(room);
+          scheduleNextStep(room);
+        }, 620 + crypto.randomInt(360));
+        return;
+      }
+      if (state.turnTimeoutSec > 0 && state.turnDeadline) {
+        const remaining = Math.max(500, state.turnDeadline - Date.now());
+        room.turnTimer = setTimeout(() => {
+          if (!rooms.has(room.roomId) || state.paused || state.currentTurnIndex !== activeSeat.seatIndex) return;
+          applyBlackjackAction(state, activeSeat.seatIndex, 'STAND');
+          broadcastState(room);
+          scheduleNextStep(room);
+        }, remaining);
+      }
+    }
+    return;
+  }
+
+  // 10. ONE CARD
+  if (g.gameType === 'onecard') {
+    const { state } = g;
+    if (state.phase === 'ROUND_END') {
+      if (countPlayableWithChips(room) >= 2 || hasBotRebuyNeeded(room)) {
+        room.nextHandTimer = setTimeout(() => {
+          if (rooms.has(room.roomId) && !state.paused) startNextHandWithBotRebuy(room);
+        }, ROUND_END_AUTO_NEXT_MS);
+      }
+      return;
+    }
+    if (state.phase === 'WAITING') return;
+    if (state.phase === 'SUIT_PICK') {
+      const picker = state.seats[state.pendingSuitSeatIndex];
+      if (picker?.isBot) {
+        room.botTimer = setTimeout(() => {
+          if (!rooms.has(room.roomId) || state.paused || state.phase !== 'SUIT_PICK') return;
+          const act = chooseOneCardBotAction(state, picker.seatIndex);
+          pickOneCardSuit(state, picker.seatIndex, act.type === 'SUIT' ? act.suit : 's');
+          broadcastState(room);
+          scheduleNextStep(room);
+        }, 550);
+        return;
+      }
+      if (state.turnDeadline) {
+        room.turnTimer = setTimeout(() => {
+          if (!rooms.has(room.roomId) || state.paused || state.phase !== 'SUIT_PICK') return;
+          pickOneCardSuit(state, state.pendingSuitSeatIndex, 's');
+          broadcastState(room);
+          scheduleNextStep(room);
+        }, Math.max(500, state.turnDeadline - Date.now()));
+      }
+      return;
+    }
+    const activeSeat = state.currentTurnIndex >= 0 ? state.seats[state.currentTurnIndex] : null;
+    if (!activeSeat) return;
+    if (activeSeat.isBot) {
+      room.botTimer = setTimeout(() => {
+        if (!rooms.has(room.roomId) || state.paused || state.currentTurnIndex !== activeSeat.seatIndex) return;
+        const move = chooseOneCardBotAction(state, activeSeat.seatIndex);
+        if (move.type === 'CALL_ONECARD') {
+          callOneCardShout(state, activeSeat.seatIndex);
+          const follow = chooseOneCardBotAction(state, activeSeat.seatIndex);
+          if (follow.type === 'PLAY') playOneCardCard(state, activeSeat.seatIndex, follow.cardId);
+          else drawOneCardAction(state, activeSeat.seatIndex);
+        } else if (move.type === 'PLAY') {
+          playOneCardCard(state, activeSeat.seatIndex, move.cardId);
+        } else {
+          drawOneCardAction(state, activeSeat.seatIndex);
+        }
+        broadcastState(room);
+        scheduleNextStep(room);
+      }, 650 + crypto.randomInt(350));
+      return;
+    }
+    if (state.turnTimeoutSec > 0 && state.turnDeadline) {
+      const remaining = Math.max(500, state.turnDeadline - Date.now());
+      room.turnTimer = setTimeout(() => {
+        if (!rooms.has(room.roomId) || state.paused || state.currentTurnIndex !== activeSeat.seatIndex) return;
+        drawOneCardAction(state, activeSeat.seatIndex);
+        broadcastState(room);
+        scheduleNextStep(room);
+      }, remaining);
+    }
+    return;
+  }
+
+  // 11. LIAR GAME
+  if (g.gameType === 'liar_game') {
+    const { state } = g;
+    if (state.phase === 'ROUND_END') {
+      if (countPlayableWithChips(room) >= 2 || hasBotRebuyNeeded(room)) {
+        room.nextHandTimer = setTimeout(() => {
+          if (rooms.has(room.roomId) && !state.paused) startNextHandWithBotRebuy(room);
+        }, ROUND_END_AUTO_NEXT_MS);
+      }
+      return;
+    }
+    if (state.phase === 'WAITING') return;
+    if (state.phase === 'WORD_CHECK') {
+      if (state.turnDeadline) {
+        room.turnTimer = setTimeout(() => {
+          if (!rooms.has(room.roomId) || state.paused || state.phase !== 'WORD_CHECK') return;
+          beginHintingPhase(state);
+          broadcastState(room);
+          scheduleNextStep(room);
+        }, Math.max(500, state.turnDeadline - Date.now()));
+      }
+      return;
+    }
+    if (state.phase === 'HINTING' && state.currentTurnIndex >= 0) {
+      const activeSeat = state.seats[state.currentTurnIndex];
+      if (!activeSeat) return;
+      if (activeSeat.isBot) {
+        room.botTimer = setTimeout(() => {
+          if (!rooms.has(room.roomId) || state.paused || state.currentTurnIndex !== activeSeat.seatIndex) return;
+          submitLiarHint(state, activeSeat.seatIndex, generateLiarBotHint(state, activeSeat.seatIndex));
+          broadcastState(room);
+          scheduleNextStep(room);
+        }, 780 + crypto.randomInt(420));
+        return;
+      }
+      if (state.turnTimeoutSec > 0 && state.turnDeadline) {
+        room.turnTimer = setTimeout(() => {
+          if (!rooms.has(room.roomId) || state.paused || state.currentTurnIndex !== activeSeat.seatIndex) return;
+          submitLiarHint(state, activeSeat.seatIndex, generateLiarBotHint(state, activeSeat.seatIndex));
+          broadcastState(room);
+          scheduleNextStep(room);
+        }, Math.max(500, state.turnDeadline - Date.now()));
+      }
+      return;
+    }
+    if (state.phase === 'VOTING') {
+      const pendingBot = state.seats.find((s) => s && s.inRound && s.isBot && s.votedTargetIndex === null);
+      if (pendingBot) {
+        room.botTimer = setTimeout(() => {
+          if (!rooms.has(room.roomId) || state.paused || state.phase !== 'VOTING') return;
+          castLiarVote(state, pendingBot.seatIndex, chooseLiarBotVote(state, pendingBot.seatIndex));
+          broadcastState(room);
+          scheduleNextStep(room);
+        }, 520 + crypto.randomInt(300));
+        return;
+      }
+      if (state.turnDeadline) {
+        room.turnTimer = setTimeout(() => {
+          if (!rooms.has(room.roomId) || state.paused || state.phase !== 'VOTING') return;
+          forceResolveVoting(state);
+          broadcastState(room);
+          scheduleNextStep(room);
+        }, Math.max(500, state.turnDeadline - Date.now()));
+      }
+      return;
+    }
+    if (state.phase === 'LIAR_GUESS') {
+      const liar = state.seats[state.liarSeatIndex];
+      if (liar?.isBot) {
+        room.botTimer = setTimeout(() => {
+          if (!rooms.has(room.roomId) || state.paused || state.phase !== 'LIAR_GUESS') return;
+          submitLiarFinalGuess(state, liar.seatIndex, chooseLiarBotGuess(state));
+          broadcastState(room);
+          scheduleNextStep(room);
+        }, 1200);
+        return;
+      }
+      if (state.turnDeadline) {
+        room.turnTimer = setTimeout(() => {
+          if (!rooms.has(room.roomId) || state.paused || state.phase !== 'LIAR_GUESS') return;
+          submitLiarFinalGuess(state, state.liarSeatIndex, chooseLiarBotGuess(state));
+          broadcastState(room);
+          scheduleNextStep(room);
+        }, Math.max(500, state.turnDeadline - Date.now()));
+      }
+    }
+    return;
+  }
+
+  // 12. BLUE MARBLE
+  if (g.gameType === 'bluemarble') {
+    const { state } = g;
+    if (state.phase === 'GAME_OVER') {
+      if (countPlayableWithChips(room) >= 2 || hasBotRebuyNeeded(room)) {
+        room.nextHandTimer = setTimeout(() => {
+          if (rooms.has(room.roomId) && !state.paused) startNextHandWithBotRebuy(room);
+        }, ROUND_END_AUTO_NEXT_MS);
+      }
+      return;
+    }
+    if (state.phase === 'WAITING' || state.currentTurnIndex < 0) return;
+    const activeSeat = state.seats[state.currentTurnIndex];
+    if (!activeSeat) return;
+    if (activeSeat.isBot) {
+      room.botTimer = setTimeout(() => {
+        if (!rooms.has(room.roomId) || state.paused || state.currentTurnIndex !== activeSeat.seatIndex) return;
+        chooseMarbleBotAction(state, activeSeat.seatIndex);
+        broadcastState(room);
+        scheduleNextStep(room);
+      }, 720 + crypto.randomInt(380));
+      return;
+    }
+    if (state.turnTimeoutSec > 0 && state.turnDeadline) {
+      room.turnTimer = setTimeout(() => {
+        if (!rooms.has(room.roomId) || state.paused || state.currentTurnIndex !== activeSeat.seatIndex) return;
+        if (state.phase === 'ROLL_DICE') rollMarbleDice(state, activeSeat.seatIndex, false);
+        else if (state.phase === 'BUY_OR_BUILD') applyMarbleBuyOrBuild(state, activeSeat.seatIndex, 0);
+        else if (state.phase === 'GOLDEN_KEY_MODAL') resolveMarbleGoldenKey(state, activeSeat.seatIndex);
+        else if (state.phase === 'WORLD_TRAVEL') applyMarbleWorldTravel(state, activeSeat.seatIndex, 0);
+        broadcastState(room);
+        scheduleNextStep(room);
+      }, Math.max(500, state.turnDeadline - Date.now()));
+    }
   }
 }
 
@@ -1192,6 +1597,12 @@ function forfeitSeatAcrossGames(room: RoomInstance, seatIdx: number): void {
   const g = room.game;
   if (g.gameType === 'holdem') {
     forfeitSeatInActiveHand(g.state, seatIdx);
+    g.state.seats[seatIdx] = null;
+  } else if (g.gameType === 'blackjack') {
+    forfeitBlackjackSeat(g.state, seatIdx);
+    g.state.seats[seatIdx] = null;
+  } else if (g.gameType === 'onecard') {
+    forfeitOneCardSeat(g.state, seatIdx);
     g.state.seats[seatIdx] = null;
   } else if (g.gameType === 'seven_poker') {
     forfeitSevenPokerSeat(g.state, seatIdx);
@@ -1213,6 +1624,12 @@ function forfeitSeatAcrossGames(room: RoomInstance, seatIdx: number): void {
     g.state.seats[seatIdx] = null;
   } else if (g.gameType === 'lexio') {
     forfeitLexioSeat(g.state, seatIdx);
+    g.state.seats[seatIdx] = null;
+  } else if (g.gameType === 'liar_game') {
+    forfeitLiarSeat(g.state, seatIdx);
+    g.state.seats[seatIdx] = null;
+  } else if (g.gameType === 'bluemarble') {
+    forfeitMarbleSeat(g.state, seatIdx);
     g.state.seats[seatIdx] = null;
   }
 }
@@ -1250,6 +1667,44 @@ async function bootstrap() {
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, rooms: rooms.size });
+  });
+
+  app.get('/api/rooms', (_req, res) => {
+    const list = Array.from(rooms.values())
+      .filter((room) => room.clients.size > 0 || room.game.state.seats.some(Boolean))
+      .sort((a, b) => b.lastActivityAt - a.lastActivityAt)
+      .map((room) => {
+        const g = room.game;
+        const meta = getGameMeta(g.gameType);
+        const occupiedCount = g.state.seats.filter(Boolean).length;
+        const humanCount = g.state.seats.filter((s) => Boolean(s && !s.isBot)).length;
+        const hostSeat = g.state.seats.find((s) => s?.playerId === g.state.hostId);
+        const roomName = g.gameType === 'holdem' ? g.state.settings.roomName : g.state.roomName;
+        const maxSeats = g.gameType === 'holdem' ? g.state.settings.maxSeats : g.state.maxSeats;
+        const startingChips = g.gameType === 'holdem' ? g.state.settings.startingChips : g.state.startingChips;
+        const stakeLabel =
+          g.gameType === 'holdem'
+            ? `블라인드 ${g.state.settings.smallBlind.toLocaleString()}/${g.state.settings.bigBlind.toLocaleString()}`
+            : g.gameType === 'gostop'
+              ? `점당 ${g.state.pointValue.toLocaleString()}원`
+              : `기본 베팅 ${g.state.ante.toLocaleString()}`;
+        const isWaiting = isRoomWaitingOrEnd(room);
+        return {
+          roomId: room.roomId,
+          gameType: g.gameType,
+          gameTitleKo: meta.titleKo,
+          accentColor: meta.accentColor,
+          roomName,
+          hostName: hostSeat?.name ?? '호스트',
+          players: occupiedCount,
+          humanCount,
+          maxSeats,
+          startingChips,
+          stakeLabel,
+          isWaiting,
+        };
+      });
+    res.json({ ok: true, rooms: list });
   });
 
   app.get('/api/rooms/:roomId', (req, res) => {
@@ -1760,6 +2215,197 @@ async function bootstrap() {
         const res = passLexioTurn(g.state, seatIdx);
         if (!res.ok) {
           sendJson(ws, { type: 'error', message: res.error || '패스할 수 없습니다.' });
+          return;
+        }
+        clearRoomTimers(room);
+        broadcastState(room);
+        scheduleNextStep(room);
+        return;
+      }
+
+      if (type === 'blackjack_bet' && g.gameType === 'blackjack') {
+        const seatIdx = g.state.seats.findIndex((s) => s?.playerId === conn.playerId);
+        if (seatIdx === -1) return;
+        const res = confirmBlackjackBet(g.state, seatIdx, Number(msg.amount));
+        if (!res.ok) {
+          sendJson(ws, { type: 'error', message: res.reason || '베팅 확정 오류' });
+          return;
+        }
+        clearRoomTimers(room);
+        broadcastState(room);
+        scheduleNextStep(room);
+        return;
+      }
+
+      if (type === 'blackjack_action' && g.gameType === 'blackjack') {
+        const seatIdx = g.state.seats.findIndex((s) => s?.playerId === conn.playerId);
+        if (seatIdx === -1) return;
+        const act = String(msg.action || '') as 'HIT' | 'STAND' | 'DOUBLE' | 'SPLIT';
+        const res = applyBlackjackAction(g.state, seatIdx, act);
+        if (!res.ok) {
+          sendJson(ws, { type: 'error', message: res.reason || '블랙잭 액션 오류' });
+          return;
+        }
+        clearRoomTimers(room);
+        broadcastState(room);
+        scheduleNextStep(room);
+        return;
+      }
+
+      if (type === 'onecard_play' && g.gameType === 'onecard') {
+        const seatIdx = g.state.seats.findIndex((s) => s?.playerId === conn.playerId);
+        if (seatIdx === -1) return;
+        const res = playOneCardCard(g.state, seatIdx, String(msg.cardId || ''));
+        if (!res.ok) {
+          sendJson(ws, { type: 'error', message: res.reason || '카드를 낼 수 없습니다.' });
+          return;
+        }
+        clearRoomTimers(room);
+        broadcastState(room);
+        scheduleNextStep(room);
+        return;
+      }
+
+      if (type === 'onecard_draw' && g.gameType === 'onecard') {
+        const seatIdx = g.state.seats.findIndex((s) => s?.playerId === conn.playerId);
+        if (seatIdx === -1) return;
+        const res = drawOneCardAction(g.state, seatIdx);
+        if (!res.ok) {
+          sendJson(ws, { type: 'error', message: res.reason || '카드 뽑기 오류' });
+          return;
+        }
+        clearRoomTimers(room);
+        broadcastState(room);
+        scheduleNextStep(room);
+        return;
+      }
+
+      if (type === 'onecard_suit' && g.gameType === 'onecard') {
+        const seatIdx = g.state.seats.findIndex((s) => s?.playerId === conn.playerId);
+        if (seatIdx === -1) return;
+        const suit = String(msg.suit || 's') as 's' | 'h' | 'd' | 'c';
+        const res = pickOneCardSuit(g.state, seatIdx, suit);
+        if (!res.ok) {
+          sendJson(ws, { type: 'error', message: res.reason || '무늬 선택 오류' });
+          return;
+        }
+        clearRoomTimers(room);
+        broadcastState(room);
+        scheduleNextStep(room);
+        return;
+      }
+
+      if (type === 'onecard_call' && g.gameType === 'onecard') {
+        const seatIdx = g.state.seats.findIndex((s) => s?.playerId === conn.playerId);
+        if (seatIdx === -1) return;
+        const res = callOneCardShout(g.state, seatIdx);
+        if (!res.ok) {
+          sendJson(ws, { type: 'error', message: res.reason || '원카드 외치기 조건이 아닙니다.' });
+          return;
+        }
+        broadcastState(room);
+        return;
+      }
+
+      if (type === 'liar_word_checked' && g.gameType === 'liar_game') {
+        const seatIdx = g.state.seats.findIndex((s) => s?.playerId === conn.playerId);
+        if (seatIdx === -1) return;
+        const res = confirmLiarWordCheck(g.state, seatIdx);
+        if (res.ok) {
+          clearRoomTimers(room);
+          broadcastState(room);
+          scheduleNextStep(room);
+        }
+        return;
+      }
+
+      if (type === 'liar_hint' && g.gameType === 'liar_game') {
+        const seatIdx = g.state.seats.findIndex((s) => s?.playerId === conn.playerId);
+        if (seatIdx === -1) return;
+        const res = submitLiarHint(g.state, seatIdx, String(msg.hint || ''));
+        if (!res.ok) {
+          sendJson(ws, { type: 'error', message: res.reason || '힌트 입력 오류' });
+          return;
+        }
+        clearRoomTimers(room);
+        broadcastState(room);
+        scheduleNextStep(room);
+        return;
+      }
+
+      if (type === 'liar_vote' && g.gameType === 'liar_game') {
+        const seatIdx = g.state.seats.findIndex((s) => s?.playerId === conn.playerId);
+        if (seatIdx === -1) return;
+        const res = castLiarVote(g.state, seatIdx, Number(msg.targetSeatIndex));
+        if (!res.ok) {
+          sendJson(ws, { type: 'error', message: res.reason || '투표 오류' });
+          return;
+        }
+        clearRoomTimers(room);
+        broadcastState(room);
+        scheduleNextStep(room);
+        return;
+      }
+
+      if (type === 'liar_guess' && g.gameType === 'liar_game') {
+        const seatIdx = g.state.seats.findIndex((s) => s?.playerId === conn.playerId);
+        if (seatIdx === -1) return;
+        const res = submitLiarFinalGuess(g.state, seatIdx, String(msg.guess || ''));
+        if (!res.ok) {
+          sendJson(ws, { type: 'error', message: res.reason || '정답 제출 오류' });
+          return;
+        }
+        clearRoomTimers(room);
+        broadcastState(room);
+        scheduleNextStep(room);
+        return;
+      }
+
+      if (type === 'marble_roll' && g.gameType === 'bluemarble') {
+        const seatIdx = g.state.seats.findIndex((s) => s?.playerId === conn.playerId);
+        if (seatIdx === -1) return;
+        const res = rollMarbleDice(g.state, seatIdx, Boolean(msg.payBail));
+        if (!res.ok) {
+          sendJson(ws, { type: 'error', message: res.reason || '주사위 굴리기 오류' });
+          return;
+        }
+        clearRoomTimers(room);
+        broadcastState(room);
+        scheduleNextStep(room);
+        return;
+      }
+
+      if (type === 'marble_buy' && g.gameType === 'bluemarble') {
+        const seatIdx = g.state.seats.findIndex((s) => s?.playerId === conn.playerId);
+        if (seatIdx === -1) return;
+        const res = applyMarbleBuyOrBuild(g.state, seatIdx, Number(msg.targetLevel ?? 0));
+        if (!res.ok) {
+          sendJson(ws, { type: 'error', message: res.reason || '매입/건설 오류' });
+          return;
+        }
+        clearRoomTimers(room);
+        broadcastState(room);
+        scheduleNextStep(room);
+        return;
+      }
+
+      if (type === 'marble_key_ok' && g.gameType === 'bluemarble') {
+        const seatIdx = g.state.seats.findIndex((s) => s?.playerId === conn.playerId);
+        if (seatIdx === -1) return;
+        const res = resolveMarbleGoldenKey(g.state, seatIdx);
+        if (!res.ok) return;
+        clearRoomTimers(room);
+        broadcastState(room);
+        scheduleNextStep(room);
+        return;
+      }
+
+      if (type === 'marble_travel' && g.gameType === 'bluemarble') {
+        const seatIdx = g.state.seats.findIndex((s) => s?.playerId === conn.playerId);
+        if (seatIdx === -1) return;
+        const res = applyMarbleWorldTravel(g.state, seatIdx, Number(msg.targetTileIndex));
+        if (!res.ok) {
+          sendJson(ws, { type: 'error', message: res.reason || '우주여행 이동 오류' });
           return;
         }
         clearRoomTimers(room);

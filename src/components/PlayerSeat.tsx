@@ -1,8 +1,10 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Bot, Plus, UserMinus } from 'lucide-react';
 import type { Card, PublicSeatView, SeatReaction } from '../poker/types';
+import { pokerSound } from '../utils/sound';
 import { ChipStack } from './ChipStack';
 import { PlayingCard } from './PlayingCard';
+import { FlipCard3D } from './TactileEffects';
 
 interface PlayerSeatProps {
   seatIndex: number;
@@ -11,6 +13,8 @@ interface PlayerSeatProps {
   isHost: boolean;
   canSitHere: boolean;
   fourColor: boolean;
+  handNumber?: number;
+  street?: string;
   turnProgress: number; // 0..1 remaining
   winAmount: number;
   winningCardKeys: Set<string>;
@@ -44,6 +48,8 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
   isHost,
   canSitHere,
   fourColor,
+  handNumber = 0,
+  street = '',
   turnProgress,
   winAmount,
   winningCardKeys,
@@ -53,6 +59,27 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
   onAddBot,
   onRemoveBot,
 }) => {
+  const [peekHidden, setPeekHidden] = useState<Record<number, boolean>>({});
+  const [flipNonce, setFlipNonce] = useState<Record<number, number>>({});
+
+  useEffect(() => {
+    setPeekHidden({});
+    setFlipNonce({});
+  }, [handNumber]);
+
+  const toggleHeroPeek = (idx: number) => {
+    if (!isHero || !seat || seat.folded || street === 'SHOWDOWN') return;
+    pokerSound.unlock();
+    pokerSound.playCardFlip(0);
+    setPeekHidden((prev) => {
+      const nextHidden = !prev[idx];
+      if (!nextHidden) {
+        setFlipNonce((n) => ({ ...n, [idx]: (n[idx] ?? 0) + 1 }));
+      }
+      return { ...prev, [idx]: nextHidden };
+    });
+  };
+
   if (!seat) {
     if (!canSitHere && !isHost) {
       return (
@@ -129,18 +156,25 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
           {seat.holeCards ? (
             seat.holeCards.map((card, i) => {
               const isWinCard = winningCardKeys.size > 0 && winningCardKeys.has(cardKey(card));
+              const isHiddenForPeek = isHero && street !== 'SHOWDOWN' && !isFolded && Boolean(peekHidden[i]);
+              const canPeek = isHero && !isFolded && street !== 'SHOWDOWN';
               return (
                 <div
                   key={`${card.rank}-${card.suit}-${i}`}
-                  className="animate-card-deal"
-                  style={{ animationDelay: `${i * 75}ms` }}
+                  className={isHero ? '' : 'animate-card-deal'}
+                  style={isHero ? undefined : { animationDelay: `${i * 75}ms` }}
                 >
-                  <PlayingCard
+                  <FlipCard3D
                     card={card}
+                    faceDown={isHiddenForPeek}
                     size={isHero ? 'md' : 'sm'}
                     fourColor={fourColor}
                     highlighted={isWinCard}
                     dimmed={isFolded || (winningCardKeys.size > 0 && !isWinCard && !seat.isWinner)}
+                    flipKey={`${isHero ? 'hero' : 'opp'}-${handNumber}-${card.rank}-${card.suit}-${flipNonce[i] ?? 0}`}
+                    delayMs={isHero ? ((flipNonce[i] ?? 0) > 0 ? 0 : i * 95) : i * 100}
+                    clickable={canPeek}
+                    onClick={canPeek ? () => toggleHeroPeek(i) : undefined}
                   />
                 </div>
               );

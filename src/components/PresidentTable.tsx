@@ -25,6 +25,7 @@ import type { SeatReaction } from '../poker/types';
 import { pokerSound } from '../utils/sound';
 import { PlayingCard } from './PlayingCard';
 import { SideRankingsPanel } from './SideRankingsPanel';
+import { ImpactBurst } from './TactileEffects';
 
 interface PresidentTableProps {
   snapshot: PresidentSnapshot;
@@ -138,9 +139,12 @@ export const PresidentTable: React.FC<PresidentTableProps> = ({
   const [drawerTab, setDrawerTab] = useState<'chat' | 'log'>('chat');
   const [chatText, setChatText] = useState('');
   const [nowMs, setNowMs] = useState(Date.now());
+  const [trickBurstSeq, setTrickBurstSeq] = useState(0);
 
   const lastSoundSeqRef = useRef(-1);
+  const lastHeroPlayAtRef = useRef(0);
   const prevTurnActiveRef = useRef(false);
+  const prevTrickSigRef = useRef<string | null>(null);
 
   const isHost = snapshot.hostId === snapshot.youPlayerId;
   const heroSeat = snapshot.youSeatIndex >= 0 ? snapshot.seats[snapshot.youSeatIndex] : null;
@@ -170,14 +174,27 @@ export const PresidentTable: React.FC<PresidentTableProps> = ({
   }, [snapshot.turnDeadline, snapshot.turnTimeoutSec, nowMs]);
 
   useEffect(() => {
+    const sig = snapshot.currentTrick
+      ? `${snapshot.currentTrick.playerId}:${snapshot.currentTrick.cards.map((c) => c.id).join(',')}`
+      : null;
+    if (sig && sig !== prevTrickSigRef.current) {
+      setTrickBurstSeq((s) => s + 1);
+    }
+    prevTrickSigRef.current = sig;
+  }, [snapshot.currentTrick]);
+
+  useEffect(() => {
     const ev = snapshot.lastSoundEvent;
     if (!ev) return;
     if (ev.seq <= lastSoundSeqRef.current) return;
     lastSoundSeqRef.current = ev.seq;
 
+    const recentHeroPlay = Date.now() - lastHeroPlayAtRef.current < 550;
     if (ev.kind === 'deal') pokerSound.playCardDeal(5);
-    else if (ev.kind === 'play') pokerSound.playCardFlip();
-    else if (ev.kind === 'pass') pokerSound.playTurnPass();
+    else if (ev.kind === 'play' && !recentHeroPlay) {
+      const count = snapshot.currentTrick?.cards.length ?? 1;
+      pokerSound.playCardSlam(count, count >= 3 || snapshot.revolution);
+    } else if (ev.kind === 'pass') pokerSound.playTurnPass();
     else if (ev.kind === 'clear') pokerSound.playChipSweep();
     else if (ev.kind === 'revolution') pokerSound.playRevolutionBoom();
     else if (ev.kind === 'win') {
@@ -185,7 +202,7 @@ export const PresidentTable: React.FC<PresidentTableProps> = ({
       if (heroTitle === '대통령' || heroTitle === '부통령') pokerSound.playWinFanfare();
       else pokerSound.playChipSweep();
     }
-  }, [snapshot.lastSoundEvent, heroSeat?.title]);
+  }, [snapshot.lastSoundEvent, snapshot.currentTrick, snapshot.revolution, heroSeat?.title]);
 
   useEffect(() => {
     if (isHeroTurn && !prevTurnActiveRef.current) {
@@ -212,14 +229,14 @@ export const PresidentTable: React.FC<PresidentTableProps> = ({
   const toggleCard = (id: string) => {
     if (!isHeroTurn) return;
     pokerSound.unlock();
-    pokerSound.playCardFlip();
+    pokerSound.playTileSelect();
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
   const handleAutoRecommend = () => {
     if (validMoves.length === 0) return;
     pokerSound.unlock();
-    pokerSound.playCardFlip();
+    pokerSound.playTileSelect();
     // Pick weakest valid move (preferring multi-card when leading)
     const sorted = [...validMoves].sort((a, b) => {
       if (!snapshot.currentTrick && a.length !== b.length) return b.length - a.length;
@@ -493,14 +510,33 @@ export const PresidentTable: React.FC<PresidentTableProps> = ({
                 )}
 
                 {snapshot.currentTrick ? (
-                  <div className="flex flex-col items-center gap-2 short:gap-1">
+                  <div
+                    key={`trick-${trickBurstSeq}`}
+                    className={`relative flex flex-col items-center gap-2 short:gap-1 ${
+                      trickBurstSeq > 0 ? 'animate-table-thud' : ''
+                    }`}
+                  >
+                    {trickBurstSeq > 0 && (
+                      <ImpactBurst
+                        burstKey={trickBurstSeq}
+                        label={snapshot.revolution ? '혁명!' : snapshot.currentTrick.cards.length >= 2 ? '딱!' : '착!'}
+                        tone="gold"
+                        heavy={snapshot.currentTrick.cards.length >= 2 || snapshot.revolution}
+                      />
+                    )}
                     <div className="text-xs font-semibold text-purple-200">
                       {snapshot.currentTrick.playerName} ·{' '}
                       <strong className="text-[#F5E0A3]">{snapshot.currentTrick.labelKo}</strong>
                     </div>
-                    <div className="animate-card-deal flex items-center justify-center gap-2">
-                      {snapshot.currentTrick.cards.map((c) => (
-                        <PresidentCardView key={c.id} card={c} size="md" fourColor={fourColor} />
+                    <div className="flex items-center justify-center gap-2">
+                      {snapshot.currentTrick.cards.map((c, idx) => (
+                        <div
+                          key={c.id}
+                          className="animate-tile-slam"
+                          style={{ animationDelay: `${idx * 45}ms` }}
+                        >
+                          <PresidentCardView card={c} size="md" fourColor={fourColor} />
+                        </div>
                       ))}
                     </div>
                   </div>
@@ -644,10 +680,12 @@ export const PresidentTable: React.FC<PresidentTableProps> = ({
                 onClick={() => {
                   if (!selectionCheck?.valid) return;
                   pokerSound.unlock();
+                  lastHeroPlayAtRef.current = Date.now();
+                  pokerSound.playCardSlam(selectedCards.length, selectedCards.length >= 3);
                   onPlayCards(selectedIds);
                   setSelectedIds([]);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#D4AF37] px-5 py-2 short:py-1 text-xs sm:text-sm short:text-xs font-extrabold text-[#09120E] shadow-lg hover:bg-[#E2BE4C] disabled:opacity-35 whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#D4AF37] px-5 py-2 short:py-1 text-xs sm:text-sm short:text-xs font-extrabold text-[#09120E] shadow-lg hover:bg-[#E2BE4C] active:scale-95 transition-transform disabled:opacity-35 whitespace-nowrap"
               >
                 <span>카드 내기 ({selectedIds.length}장)</span>
               </button>

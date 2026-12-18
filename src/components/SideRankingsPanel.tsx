@@ -87,6 +87,36 @@ const LEXIO_ROWS: RankRow[] = [
   { rank: '정산', title: '남은 2 타일 ×2 벌점', desc: '승자에게 차등 지불 · 2 1장당 2배!', matchKeys: [], accent: 'text-rose-300' },
 ];
 
+const BLACKJACK_ROWS: RankRow[] = [
+  { rank: '21', title: '블랙잭 (내추럴)', desc: '첫 2장이 A+10/J/Q/K · 배당 3:2 (1.5배)', matchKeys: ['블랙잭'], accent: 'text-[#F5E0A3]' },
+  { rank: '액션', title: '히트 · 스탠드', desc: '카드 1장 더 받기 / 현재 점수로 멈추기', matchKeys: ['소프트'] },
+  { rank: '×2', title: '더블 다운 (Double)', desc: '베팅 2배 후 딱 1장만 추가 수령', matchKeys: [], accent: 'text-amber-300' },
+  { rank: '분할', title: '스플릿 (Split)', desc: '같은 점수 카드 2장 시 2핸드로 분할', matchKeys: [], accent: 'text-sky-300' },
+  { rank: '딜러', title: '딜러 17 스탠드', desc: '딜러는 16 이하 히트 · 17 이상 스탠드', matchKeys: ['버스트'], accent: 'text-rose-300' },
+];
+
+const ONECARD_ROWS: RankRow[] = [
+  { rank: '공격', title: '2(+2) < A(+3) < 흑조커(+5) < 컬러(+7)', desc: '더 강한 공격 카드나 같은 등급으로 누적 방어!', matchKeys: ['공격'], accent: 'text-rose-300' },
+  { rank: '방패', title: '무늬 3(+2 방어) · ♠A(흑조커 방어)', desc: '조건 충족 시 누적 공격 0으로 무효화', matchKeys: [], accent: 'text-emerald-300' },
+  { rank: '특수', title: '7(무늬변경) · J(점프) · Q(반대) · K(한번더)', desc: '상황을 단숨에 뒤집는 특수 카드', matchKeys: ['스페이드', '하트', '다이아', '클로버'], accent: 'text-[#F5E0A3]' },
+  { rank: '선언', title: '원카드 외치기 & 잡기!', desc: '1장 남기 전 선언! 미선언 상대는 +1장 잡기', matchKeys: [], accent: 'text-amber-300' },
+  { rank: '파산', title: '손패 16장 이상 시 파산', desc: '0장 달성 시 남은 카드 수 × 기본단위 획득', matchKeys: [] },
+];
+
+const LIARGAME_ROWS: RankRow[] = [
+  { rank: '1단계', title: '비밀 카드 확인', desc: '시민은 제시어 수령 · 라이어 1명은 주제만 확인', matchKeys: ['주제'], accent: 'text-[#F5E0A3]' },
+  { rank: '2단계', title: '순서대로 힌트 발언', desc: '시민은 너무 쉽지도 어렵지도 않게 힌트 제시', matchKeys: [] },
+  { rank: '3단계', title: '라이어 지목 투표', desc: '가장 의심되는 용의자 1명을 선택해 투표', matchKeys: [], accent: 'text-rose-300' },
+  { rank: '역전', title: '라이어 최후의 정답 추리', desc: '지목당한 라이어가 제시어를 맞히면 단독 역전승!', matchKeys: [], accent: 'text-amber-300' },
+];
+
+const BLUEMARBLE_ROWS: RankRow[] = [
+  { rank: '월급', title: '출발지 통과 +1,000', desc: '기본단위 ×10 월급 지급 · 더블 시 1회 더!', matchKeys: ['보유'], accent: 'text-[#F5E0A3]' },
+  { rank: '건설', title: '땅 → 별장 → 빌딩 → 호텔', desc: '건물 등급이 오를수록 통행료가 급상승!', matchKeys: [], accent: 'text-emerald-300' },
+  { rank: '특수칸', title: '올림픽(×2) · 우주여행 · 국세청', desc: '황금열쇠 카드·무인도 탈출권 등 변수 가득', matchKeys: [], accent: 'text-sky-300' },
+  { rank: '승리', title: '16턴 총자산 1위 / 독점 파산', desc: '현금 + 소유 부동산 가치 합산 최고 부자 우승', matchKeys: [], accent: 'text-amber-300' },
+];
+
 export const SideRankingsPanel: React.FC<SideRankingsPanelProps> = ({
   gameType,
   currentHandHint,
@@ -94,19 +124,27 @@ export const SideRankingsPanel: React.FC<SideRankingsPanelProps> = ({
 }) => {
   const meta = getGameMeta(gameType);
   const rows =
-    gameType === 'gostop'
-      ? GOSTOP_ROWS
-      : gameType === 'seotda_2' || gameType === 'seotda_3'
-        ? SEOTDA_ROWS
-        : gameType === 'liars_dice'
-          ? LIARS_ROWS
-          : gameType === 'yacht_dice'
-            ? YACHT_ROWS
-            : gameType === 'president'
-              ? PRESIDENT_ROWS
-              : gameType === 'lexio'
-                ? LEXIO_ROWS
-                : POKER_ROWS;
+    gameType === 'blackjack'
+      ? BLACKJACK_ROWS
+      : gameType === 'onecard'
+        ? ONECARD_ROWS
+        : gameType === 'liar_game'
+          ? LIARGAME_ROWS
+          : gameType === 'bluemarble'
+            ? BLUEMARBLE_ROWS
+            : gameType === 'gostop'
+              ? GOSTOP_ROWS
+              : gameType === 'seotda_2' || gameType === 'seotda_3'
+                ? SEOTDA_ROWS
+                : gameType === 'liars_dice'
+                  ? LIARS_ROWS
+                  : gameType === 'yacht_dice'
+                    ? YACHT_ROWS
+                    : gameType === 'president'
+                      ? PRESIDENT_ROWS
+                      : gameType === 'lexio'
+                        ? LEXIO_ROWS
+                        : POKER_ROWS;
 
   const isMatched = (row: RankRow): boolean => {
     if (!currentHandHint) return false;

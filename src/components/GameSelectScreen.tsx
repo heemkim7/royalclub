@@ -1,13 +1,29 @@
-import React, { useMemo, useState } from 'react';
-import { DoorOpen, Play, Plus, Users } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { DoorOpen, Play, Plus, RefreshCw, Users } from 'lucide-react';
 import { GAME_CATALOG } from '../games/registry';
 import type { GameCategory, GameType } from '../games/registry';
+
+interface LobbyRoomSummary {
+  roomId: string;
+  gameType: GameType;
+  gameTitleKo: string;
+  accentColor: string;
+  roomName: string;
+  hostName: string;
+  players: number;
+  humanCount: number;
+  maxSeats: number;
+  startingChips: number;
+  stakeLabel: string;
+  isWaiting: boolean;
+}
 
 interface GameSelectScreenProps {
   nickname: string;
   onNicknameChange: (value: string) => void;
   onQuickStartGame: (gameType: GameType) => void;
   onCreateGameRoom: (gameType: GameType) => void;
+  onJoinRoom: (roomId: string) => void;
   onOpenJoin: () => void;
   connected: boolean;
   pendingRoomCode: string | null;
@@ -113,6 +129,53 @@ function GameCardEmblem({ gameType }: { gameType: GameType }) {
       </svg>
     );
   }
+  if (gameType === 'blackjack') {
+    return (
+      <svg viewBox="0 0 64 46" className="h-11 w-14 shrink-0" aria-hidden="true">
+        <rect x="6" y="6" width="22" height="33" rx="4" fill="#FFFDF8" stroke="#10B981" strokeWidth="1.6" transform="rotate(-8 17 22)" />
+        <text x="17" y="21" textAnchor="middle" fontSize="11" fontWeight="900" fill="#181B20" transform="rotate(-8 17 22)">A</text>
+        <path d="M17 24C15 27 13 28.5 13 30.5a2.2 2.2 0 0 0 3.5 1.8l-.4 1.9h2.2l-.4-1.9A2.2 2.2 0 0 0 21 30.5c0-2-2-3.5-4-6.5Z" fill="#181B20" transform="rotate(-8 17 22)" />
+        <rect x="30" y="6" width="22" height="33" rx="4" fill="#FFFDF8" stroke="#D4AF37" strokeWidth="1.6" transform="rotate(8 41 22)" />
+        <text x="41" y="22" textAnchor="middle" fontSize="11" fontWeight="900" fill="#C81E2B" transform="rotate(8 41 22)">K</text>
+        <text x="41" y="34" textAnchor="middle" fontSize="9.5" fontWeight="900" fill="#059669" transform="rotate(8 41 22)">21</text>
+      </svg>
+    );
+  }
+  if (gameType === 'onecard') {
+    return (
+      <svg viewBox="0 0 64 46" className="h-11 w-14 shrink-0" aria-hidden="true">
+        <rect x="6" y="6" width="22" height="33" rx="4" fill="#2A0C1E" stroke="#FB7185" strokeWidth="1.6" transform="rotate(-10 17 22)" />
+        <text x="17" y="24" textAnchor="middle" fontSize="10" fontWeight="900" fill="#FACC15" transform="rotate(-10 17 22)">+7</text>
+        <text x="17" y="34" textAnchor="middle" fontSize="7" fontWeight="900" fill="#FFF1F2" transform="rotate(-10 17 22)">JOKER</text>
+        <rect x="30" y="6" width="22" height="33" rx="4" fill="#FFFDF8" stroke="#F43F5E" strokeWidth="1.6" transform="rotate(9 41 22)" />
+        <text x="41" y="21" textAnchor="middle" fontSize="12" fontWeight="900" fill="#C81E2B" transform="rotate(9 41 22)">2</text>
+        <text x="41" y="33" textAnchor="middle" fontSize="8" fontWeight="900" fill="#E11D48" transform="rotate(9 41 22)">+2</text>
+      </svg>
+    );
+  }
+  if (gameType === 'liar_game') {
+    return (
+      <svg viewBox="0 0 64 46" className="h-11 w-14 shrink-0" aria-hidden="true">
+        <rect x="6" y="6" width="24" height="33" rx="4" fill="#1E1726" stroke="#F59E0B" strokeWidth="1.6" transform="rotate(-7 18 22)" />
+        <circle cx="18" cy="20" r="6" fill="none" stroke="#F59E0B" strokeWidth="2" transform="rotate(-7 18 22)" />
+        <line x1="22.5" y1="24.5" x2="26" y2="28" stroke="#F59E0B" strokeWidth="2" strokeLinecap="round" transform="rotate(-7 18 22)" />
+        <rect x="32" y="6" width="24" height="33" rx="4" fill="#3B0D14" stroke="#F43F5E" strokeWidth="1.6" transform="rotate(7 44 22)" />
+        <text x="44" y="26" textAnchor="middle" fontSize="9.5" fontWeight="900" fill="#FECDD3" transform="rotate(7 44 22)">LIAR!</text>
+      </svg>
+    );
+  }
+  if (gameType === 'bluemarble') {
+    return (
+      <svg viewBox="0 0 64 46" className="h-11 w-14 shrink-0" aria-hidden="true">
+        <rect x="6" y="6" width="52" height="34" rx="5" fill="#0B241B" stroke="#D4AF37" strokeWidth="1.6" />
+        <circle cx="24" cy="23" r="11" fill="#0284C7" stroke="#38BDF8" strokeWidth="1.2" />
+        <path d="M18 19Q23 15 28 20T25 29Q19 28 18 19Z" fill="#34D399" />
+        <rect x="38" y="13" width="13" height="13" rx="3" fill="#FFFDF7" stroke="#D4AF37" strokeWidth="1.2" />
+        <circle cx="44.5" cy="19.5" r="2.2" fill="#C81E2B" />
+        <text x="44.5" y="35" textAnchor="middle" fontSize="7" fontWeight="900" fill="#F5E0A3">WORLD</text>
+      </svg>
+    );
+  }
   return (
     <svg viewBox="0 0 64 46" className="h-11 w-14 shrink-0" aria-hidden="true">
       <rect x="10" y="7" width="22" height="32" rx="4" fill="#2A1042" stroke="#D4AF37" strokeWidth="1.6" transform="rotate(-8 21 23)" />
@@ -124,9 +187,9 @@ function GameCardEmblem({ gameType }: { gameType: GameType }) {
 }
 
 const CATEGORY_TABS: { id: GameCategory; label: string }[] = [
-  { id: 'all', label: '전체 게임 (9)' },
-  { id: 'card', label: '카드 · 화투 (5)' },
-  { id: 'board', label: '보드 · 주사위 (4)' },
+  { id: 'all', label: '전체 게임 (13)' },
+  { id: 'card', label: '카드 · 화투 (7)' },
+  { id: 'board', label: '보드 · 주사위 (6)' },
 ];
 
 export const GameSelectScreen: React.FC<GameSelectScreenProps> = ({
@@ -134,11 +197,35 @@ export const GameSelectScreen: React.FC<GameSelectScreenProps> = ({
   onNicknameChange,
   onQuickStartGame,
   onCreateGameRoom,
+  onJoinRoom,
   onOpenJoin,
   connected,
   pendingRoomCode,
 }) => {
   const [category, setCategory] = useState<GameCategory>('all');
+  const [openRooms, setOpenRooms] = useState<LobbyRoomSummary[]>([]);
+  const [refreshingRooms, setRefreshingRooms] = useState(false);
+
+  const fetchRooms = useCallback(async (showSpin = false) => {
+    if (showSpin) setRefreshingRooms(true);
+    try {
+      const res = await fetch('/api/rooms');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.rooms)) setOpenRooms(data.rooms);
+    } catch {
+      // Ignore transient network errors during poll
+    } finally {
+      if (showSpin) setRefreshingRooms(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchRooms(false);
+    const timer = window.setInterval(() => fetchRooms(false), 3000);
+    return () => window.clearInterval(timer);
+  }, [fetchRooms]);
+
   const filteredGames = useMemo(
     () => (category === 'all' ? GAME_CATALOG : GAME_CATALOG.filter((g) => g.category === category)),
     [category]
@@ -200,7 +287,7 @@ export const GameSelectScreen: React.FC<GameSelectScreenProps> = ({
               오늘 밤, 어떤 게임을 열까요?
             </h1>
             <p className="mt-2 text-sm sm:text-base short:text-xs text-[#C4CEC8] leading-relaxed">
-              홀덤·세븐포커·섯다·고스톱부터 4~5인 모임 인기 보드게임(거짓말 주사위·야추 다이스·달무티·렉시오)까지 실시간으로 즐기세요.
+              블랙잭·원카드·라이어게임·부루마블부터 홀덤·섯다·고스톱·야추·렉시오까지 13종의 파티&카지노 게임을 친구·AI와 실시간으로 즐기세요.
             </p>
           </div>
 
@@ -234,6 +321,87 @@ export const GameSelectScreen: React.FC<GameSelectScreenProps> = ({
             </button>
           </div>
         )}
+
+        {/* Live Open Rooms Waiting List (대기실 방 목록) */}
+        <section
+          aria-label="열린 방 목록"
+          data-lobby-rooms="true"
+          className="mt-4 rounded-xl border border-[#D4AF37]/30 bg-[#0A1712]/90 p-3 sm:p-4 shadow-xl"
+        >
+          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10">
+            <div className="flex items-center gap-2 min-w-0">
+              <Users className="h-4 w-4 text-[#D4AF37] shrink-0" />
+              <h2 className="text-sm font-bold text-[#F5E0A3] truncate">
+                열린 방 · 대기실 ({openRooms.length})
+              </h2>
+              <span className="hidden sm:inline text-[11px] text-[#8D9C94]">
+                친구가 만든 방을 클릭해 바로 참가하세요
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => fetchRooms(true)}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/15 bg-[#12241C] px-2.5 py-1 text-[11px] font-semibold text-[#D4DDD8] hover:border-[#D4AF37]/50 hover:text-white whitespace-nowrap"
+            >
+              <RefreshCw className={`h-3 w-3 ${refreshingRooms ? 'animate-spin' : ''}`} />
+              <span>새로고침</span>
+            </button>
+          </div>
+
+          {openRooms.length === 0 ? (
+            <div className="py-3 text-center text-xs text-[#8D9C94]">
+              현재 열려 있는 방이 없습니다. 아래에서 새 친구 방을 만들거나 AI 바로 시작을 눌러보세요!
+            </div>
+          ) : (
+            <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {openRooms.map((room) => (
+                <div
+                  key={room.roomId}
+                  data-lobby-room-card={room.roomId}
+                  className="flex items-center justify-between gap-2.5 rounded-lg border border-white/10 bg-[#0F2019]/92 px-3 py-2.5 hover:border-[#D4AF37]/45 transition-colors"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className="rounded px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap"
+                        style={{
+                          color: room.accentColor,
+                          backgroundColor: `${room.accentColor}1E`,
+                          border: `1px solid ${room.accentColor}55`,
+                        }}
+                      >
+                        {room.gameTitleKo}
+                      </span>
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap ${
+                          room.isWaiting
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : 'bg-amber-500/20 text-amber-200'
+                        }`}
+                      >
+                        {room.isWaiting ? '대기 중' : '진행 중'}
+                      </span>
+                    </div>
+                    <div className="mt-1 truncate text-xs sm:text-sm font-bold text-white">
+                      {room.roomName}
+                    </div>
+                    <div className="mt-0.5 truncate text-[10px] sm:text-[11px] text-[#9AA8A0] tabular-nums">
+                      방장 {room.hostName} · {room.players}/{room.maxSeats}명 · {room.stakeLabel} · 시작 {room.startingChips.toLocaleString()}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-join-room={room.roomId}
+                    onClick={() => onJoinRoom(room.roomId)}
+                    className="shrink-0 rounded-lg bg-[#D4AF37] px-3 py-2 text-xs font-extrabold text-[#09120E] hover:bg-[#E2BE4C] whitespace-nowrap"
+                  >
+                    참가하기
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
 
         {/* Category Filter Tabs */}
         <div className="mt-5 short:mt-3 flex flex-wrap items-center gap-2">
@@ -323,7 +491,7 @@ export const GameSelectScreen: React.FC<GameSelectScreenProps> = ({
           <Users className="h-3.5 w-3.5 text-[#D4AF37]" />
           <span>친구와 AI 혼합 방 실시간 지원</span>
         </span>
-        <span>홀덤 · 포커 · 섯다 · 고스톱 · 거짓말 주사위 · 야추 다이스 · 달무티 · 렉시오</span>
+        <span>블랙잭 · 원카드 · 라이어게임 · 부루마블 · 홀덤 · 섯다 · 고스톱 · 야추 · 달무티 · 렉시오</span>
       </footer>
     </main>
   );

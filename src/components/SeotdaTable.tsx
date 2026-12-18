@@ -21,6 +21,7 @@ import { pokerSound } from '../utils/sound';
 import { ChipStack, PotChipPile } from './ChipStack';
 import { HwatuCardView } from './HwatuCardView';
 import { SideRankingsPanel } from './SideRankingsPanel';
+import { FlipHwatu3D, ImpactBurst } from './TactileEffects';
 
 interface SeotdaTableProps {
   snapshot: SeotdaSnapshot;
@@ -76,12 +77,38 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
   const [drawerTab, setDrawerTab] = useState<'chat' | 'log'>('chat');
   const [chatText, setChatText] = useState('');
   const [nowMs, setNowMs] = useState(Date.now());
+  const [tableThud, setTableThud] = useState(false);
+  const [centerBurst, setCenterBurst] = useState<{
+    key: number;
+    label?: string;
+    tone: 'gold' | 'emerald' | 'crimson' | 'orange';
+    heavy?: boolean;
+  } | null>(null);
 
   const prevSnapRef = useRef<SeotdaSnapshot | null>(null);
   const lastClickRef = useRef<{ hand: number; time: number } | null>(null);
   const prevTurnActiveRef = useRef(false);
   const lastActionSeqRef = useRef(-1);
   const lastTurnIndexRef = useRef<number | null>(null);
+  const thudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const burstSeqRef = useRef(0);
+
+  const triggerImpact = useCallback((label: string | undefined, tone: 'gold' | 'emerald' | 'crimson' | 'orange', heavy = false) => {
+    burstSeqRef.current += 1;
+    setCenterBurst({ key: burstSeqRef.current, label, tone, heavy });
+    setTableThud(false);
+    if (thudTimerRef.current) clearTimeout(thudTimerRef.current);
+    requestAnimationFrame(() => {
+      setTableThud(true);
+      thudTimerRef.current = setTimeout(() => setTableThud(false), 210);
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (thudTimerRef.current) clearTimeout(thudTimerRef.current);
+    };
+  }, []);
 
   const isHost = snapshot.hostId === snapshot.youPlayerId;
   const maxSeats = snapshot.maxSeats;
@@ -137,6 +164,9 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
     const ev = snapshot.lastActionEvent;
     if (ev && ev.seq > lastActionSeqRef.current) {
       lastActionSeqRef.current = ev.seq;
+      if (ev.action === 'ALL_IN') {
+        triggerImpact('올인!', 'crimson', true);
+      }
       const isHero = ev.playerId === snapshot.youPlayerId;
       const recentHeroClick =
         isHero &&
@@ -160,7 +190,16 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
 
     if (snapshot.phase === 'SHOWDOWN' && prev.phase !== 'SHOWDOWN') {
       if (!snapshot.wonByFold) {
-        pokerSound.playHwatuMatch(!snapshot.isRematch);
+        const topHand = snapshot.winners[0]?.handNameKo ?? '';
+        const isBigHand = /광땡|장땡|땡/.test(topHand);
+        if (snapshot.isRematch || isBigHand) {
+          pokerSound.playHwatuBomb();
+        } else {
+          pokerSound.playHwatuMatch(true);
+        }
+        triggerImpact(snapshot.isRematch ? '재경기!' : '오픈!', snapshot.isRematch ? 'orange' : 'crimson', true);
+      } else {
+        triggerImpact('승리!', 'emerald', false);
       }
       if (snapshot.isRematch) {
         pokerSound.playSpecialCallout();
@@ -170,7 +209,7 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
         else if (snapshot.winners.length > 0) pokerSound.playChipSweep();
       }
     }
-  }, [snapshot, is3Card]);
+  }, [snapshot, is3Card, triggerImpact]);
 
   useEffect(() => {
     const isTurnNow = Boolean(snapshot.validActions);
@@ -299,7 +338,15 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
               />
               <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_38%,rgba(24,4,7,0.62)_100%)]" />
 
-              <div className="relative flex h-full w-full flex-col items-center justify-center px-4">
+              <div className={`relative flex h-full w-full flex-col items-center justify-center px-4 ${tableThud ? 'animate-table-thud' : ''}`}>
+                {centerBurst && (
+                  <ImpactBurst
+                    burstKey={centerBurst.key}
+                    label={centerBurst.label}
+                    tone={centerBurst.tone}
+                    heavy={centerBurst.heavy}
+                  />
+                )}
                 {snapshot.phase !== 'WAITING' && (
                   <>
                     <div className={`mb-2 short:mb-1 inline-flex items-center gap-2.5 rounded-lg border border-[#D4AF37]/45 bg-black/75 px-4 py-1.5 short:px-3 short:py-1 shadow-md ${canHeroPick2 ? 'short:hidden' : ''}`}>
@@ -435,6 +482,8 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
                   isHost={isHost}
                   canSitHere={snapshot.youSeatIndex === -1}
                   hideCardsOnShort={Boolean(isHero && canHeroPick2)}
+                  handNumber={snapshot.handNumber}
+                  phase={snapshot.phase}
                   turnProgress={turnProgress}
                   winAmount={seat ? (winAmountByPlayer[seat.playerId] ?? 0) : 0}
                   reaction={reactions[actualIdx]}
@@ -730,6 +779,8 @@ interface SeotdaSeatCardProps {
   isHost: boolean;
   canSitHere: boolean;
   hideCardsOnShort?: boolean;
+  handNumber: number;
+  phase: string;
   turnProgress: number;
   winAmount: number;
   reaction?: SeatReaction;
@@ -746,6 +797,8 @@ const SeotdaSeatCard: React.FC<SeotdaSeatCardProps> = ({
   isHost,
   canSitHere,
   hideCardsOnShort = false,
+  handNumber,
+  phase,
   turnProgress,
   winAmount,
   reaction,
@@ -754,6 +807,29 @@ const SeotdaSeatCard: React.FC<SeotdaSeatCardProps> = ({
   onAddBot,
   onRemoveBot,
 }) => {
+  const [peekHidden, setPeekHidden] = useState<Record<number, boolean>>({});
+  const [flipNonce, setFlipNonce] = useState<Record<number, number>>({});
+
+  useEffect(() => {
+    setPeekHidden({});
+    setFlipNonce({});
+  }, [handNumber]);
+
+  const toggleHeroPeek = (idx: number) => {
+    if (!isHero || !seat || seat.folded || phase === 'SHOWDOWN' || phase === 'PICK_2') return;
+    pokerSound.unlock();
+    setPeekHidden((prev) => {
+      const nextHidden = !prev[idx];
+      if (nextHidden) {
+        pokerSound.playHwatuToss(true);
+      } else {
+        pokerSound.playHwatuMatch(false);
+        setFlipNonce((n) => ({ ...n, [idx]: (n[idx] ?? 0) + 1 }));
+      }
+      return { ...prev, [idx]: nextHidden };
+    });
+  };
+
   if (!seat) {
     return (
       <div className="flex flex-col items-center justify-center w-24 h-16 rounded-xl border border-dashed border-white/20 bg-[#1B090C]/70 text-center">
@@ -805,17 +881,25 @@ const SeotdaSeatCard: React.FC<SeotdaSeatCardProps> = ({
       {seat.cardCount > 0 && (
         <div className={`mb-1 flex items-center gap-1 ${seat.folded ? 'opacity-40' : ''} ${hideCardsOnShort ? 'short:hidden' : ''}`}>
           {seat.cards
-            ? seat.cards.map((c, idx) => (
-                <div key={c.id} className="animate-hwatu-slam">
-                  <HwatuCardView
+            ? seat.cards.map((c, idx) => {
+                const isHiddenForPeek = isHero && phase !== 'SHOWDOWN' && phase !== 'PICK_2' && !seat.folded && Boolean(peekHidden[idx]);
+                const canPeek = isHero && !seat.folded && phase !== 'SHOWDOWN' && phase !== 'PICK_2';
+                return (
+                  <FlipHwatu3D
+                    key={c.id}
                     card={c}
+                    faceDown={isHiddenForPeek}
                     size={isHero ? 'sm' : 'xs'}
                     highlighted={seat.chosenIndices ? seat.chosenIndices.includes(idx) : false}
+                    flipKey={`${isHero ? 'hero' : 'opp'}-${handNumber}-${c.id}-${flipNonce[idx] ?? 0}`}
+                    delayMs={isHero ? ((flipNonce[idx] ?? 0) > 0 ? 0 : idx * 90) : idx * 110}
+                    clickable={canPeek}
+                    onClick={canPeek ? () => toggleHeroPeek(idx) : undefined}
                   />
-                </div>
-              ))
+                );
+              })
             : Array.from({ length: seat.cardCount }).map((_, idx) => (
-                <div key={idx} className="animate-hwatu-slam">
+                <div key={idx} className="animate-hwatu-slam" style={{ animationDelay: `${idx * 70}ms` }}>
                   <HwatuCardView faceDown size="xs" />
                 </div>
               ))}

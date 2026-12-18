@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { BlackjackTable } from './components/BlackjackTable';
+import { BlueMarbleTable } from './components/BlueMarbleTable';
 import { GameSelectScreen } from './components/GameSelectScreen';
 import { GostopTable } from './components/GostopTable';
 import { LexioTable } from './components/LexioTable';
+import { LiarGameTable } from './components/LiarGameTable';
 import { LiarsDiceTable } from './components/LiarsDiceTable';
+import { OneCardTable } from './components/OneCardTable';
 import { PokerTable } from './components/PokerTable';
 import { PresidentTable } from './components/PresidentTable';
 import {
@@ -17,6 +21,7 @@ import { YachtDiceTable } from './components/YachtDiceTable';
 import type { GameType } from './games/registry';
 import type { CreateRoomPayload } from './games/snapshotTypes';
 import { getSavedNickname, usePokerSocket } from './hooks/usePokerSocket';
+import { useAutoPlay } from './hooks/useAutoPlay';
 import { pokerSound } from './utils/sound';
 
 export default function App() {
@@ -45,6 +50,20 @@ export default function App() {
     sendPresidentPass,
     sendLexioPlay,
     sendLexioPass,
+    sendBlackjackBet,
+    sendBlackjackAction,
+    sendOneCardPlay,
+    sendOneCardDraw,
+    sendOneCardSuit,
+    sendOneCardCall,
+    sendLiarWordChecked,
+    sendLiarHint,
+    sendLiarVote,
+    sendLiarGuess,
+    sendMarbleRoll,
+    sendMarbleBuy,
+    sendMarbleKeyOk,
+    sendMarbleTravel,
     sitDown,
     addBot,
     removeBot,
@@ -67,8 +86,48 @@ export default function App() {
   const [fourColor, setFourColor] = useState(false);
   const [muted, setMuted] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [autoPlay, setAutoPlay] = useState(false);
   const [pendingRoomCode, setPendingRoomCode] = useState<string | null>(null);
   const autostartTriggeredRef = useRef(false);
+
+  // Reset autoPlay when leaving room
+  useEffect(() => {
+    if (!snapshot) setAutoPlay(false);
+  }, [snapshot]);
+
+  useAutoPlay({
+    enabled: autoPlay,
+    snapshot,
+    actions: {
+      sendAction,
+      sendSevenChoice,
+      sendSeotdaPick2,
+      sendGostopPlay,
+      sendGostopChooseFloor,
+      sendGostopDecision,
+      sendLiarsBid,
+      sendLiarsChallenge,
+      sendYachtRoll,
+      sendYachtSelect,
+      sendPresidentPlay,
+      sendPresidentPass,
+      sendLexioPlay,
+      sendLexioPass,
+      sendBlackjackBet,
+      sendBlackjackAction,
+      sendOneCardPlay,
+      sendOneCardDraw,
+      sendOneCardSuit,
+      sendLiarWordChecked,
+      sendLiarHint,
+      sendLiarVote,
+      sendLiarGuess,
+      sendMarbleRoll,
+      sendMarbleBuy,
+      sendMarbleKeyOk,
+      sendMarbleTravel,
+    },
+  });
 
   // Unlock Web Audio API & mobile SpeechSynthesis on first user gesture
   useEffect(() => {
@@ -104,6 +163,8 @@ export default function App() {
     const gameParam = params.get('game');
     const validGames: GameType[] = [
       'holdem',
+      'blackjack',
+      'onecard',
       'seven_poker',
       'seotda_2',
       'seotda_3',
@@ -112,6 +173,8 @@ export default function App() {
       'yacht_dice',
       'president',
       'lexio',
+      'liar_game',
+      'bluemarble',
     ];
     const targetGame: GameType = validGames.includes(gameParam as GameType)
       ? (gameParam as GameType)
@@ -228,6 +291,7 @@ export default function App() {
           onNicknameChange={setNickname}
           onQuickStartGame={handleQuickStartGame}
           onCreateGameRoom={handleOpenCreateForGame}
+          onJoinRoom={handleJoinSubmit}
           onOpenJoin={() => setJoinOpen(true)}
           connected={connected}
           pendingRoomCode={pendingRoomCode}
@@ -389,6 +453,90 @@ export default function App() {
           onSendChat={sendChat}
           onSendReaction={sendReaction}
         />
+      ) : snapshot.gameType === 'blackjack' ? (
+        <BlackjackTable
+          snapshot={snapshot}
+          reactions={reactions}
+          fourColor={fourColor}
+          muted={muted}
+          onToggleMuted={handleToggleMuted}
+          onOpenRankings={() => setRankingsOpen(true)}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onConfirmBet={sendBlackjackBet}
+          onAction={sendBlackjackAction}
+          onSitDown={sitDown}
+          onAddBot={addBot}
+          onRemoveBot={removeBot}
+          onStartGame={startGame}
+          onNextHand={nextHand}
+          onRebuy={rebuy}
+          onSendChat={sendChat}
+          onSendReaction={sendReaction}
+        />
+      ) : snapshot.gameType === 'onecard' ? (
+        <OneCardTable
+          snapshot={snapshot}
+          reactions={reactions}
+          fourColor={fourColor}
+          muted={muted}
+          onToggleMuted={handleToggleMuted}
+          onOpenRankings={() => setRankingsOpen(true)}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onPlayCard={sendOneCardPlay}
+          onDrawCard={sendOneCardDraw}
+          onPickSuit={sendOneCardSuit}
+          onCallOneCard={sendOneCardCall}
+          onSitDown={sitDown}
+          onAddBot={addBot}
+          onRemoveBot={removeBot}
+          onStartGame={startGame}
+          onNextHand={nextHand}
+          onRebuy={rebuy}
+          onSendChat={sendChat}
+          onSendReaction={sendReaction}
+        />
+      ) : snapshot.gameType === 'liar_game' ? (
+        <LiarGameTable
+          snapshot={snapshot}
+          reactions={reactions}
+          muted={muted}
+          onToggleMuted={handleToggleMuted}
+          onOpenRankings={() => setRankingsOpen(true)}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onWordChecked={sendLiarWordChecked}
+          onSubmitHint={sendLiarHint}
+          onVote={sendLiarVote}
+          onGuess={sendLiarGuess}
+          onSitDown={sitDown}
+          onAddBot={addBot}
+          onRemoveBot={removeBot}
+          onStartGame={startGame}
+          onNextHand={nextHand}
+          onRebuy={rebuy}
+          onSendChat={sendChat}
+          onSendReaction={sendReaction}
+        />
+      ) : snapshot.gameType === 'bluemarble' ? (
+        <BlueMarbleTable
+          snapshot={snapshot}
+          reactions={reactions}
+          muted={muted}
+          onToggleMuted={handleToggleMuted}
+          onOpenRankings={() => setRankingsOpen(true)}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onRollDice={sendMarbleRoll}
+          onBuyOrBuild={sendMarbleBuy}
+          onAckGoldenKey={sendMarbleKeyOk}
+          onWorldTravel={sendMarbleTravel}
+          onSitDown={sitDown}
+          onAddBot={addBot}
+          onRemoveBot={removeBot}
+          onStartGame={startGame}
+          onNextHand={nextHand}
+          onRebuy={rebuy}
+          onSendChat={sendChat}
+          onSendReaction={sendReaction}
+        />
       ) : null}
 
       <CreateRoomModal
@@ -433,21 +581,38 @@ export default function App() {
             showFourColor={
               snapshot.gameType === 'holdem' ||
               snapshot.gameType === 'seven_poker' ||
-              snapshot.gameType === 'president'
+              snapshot.gameType === 'president' ||
+              snapshot.gameType === 'blackjack' ||
+              snapshot.gameType === 'onecard'
             }
             fourColor={fourColor}
             muted={muted}
             voiceEnabled={voiceEnabled}
+            autoPlay={autoPlay}
             onToggleFourColor={() => setFourColor((v) => !v)}
             onToggleMuted={handleToggleMuted}
             onToggleVoice={handleToggleVoice}
+            onToggleAutoPlay={() => setAutoPlay((v) => !v)}
             onTogglePause={togglePause}
             onLeaveRoom={() => {
               setSettingsOpen(false);
+              setAutoPlay(false);
               leaveRoom();
             }}
           />
         </>
+      )}
+
+      {snapshot && snapshot.youSeatIndex >= 0 && autoPlay && (
+        <button
+          type="button"
+          data-autoplay-active-pill="true"
+          onClick={() => setAutoPlay(false)}
+          className="fixed top-12 left-1/2 z-[45] -translate-x-1/2 inline-flex items-center gap-1.5 rounded-full border border-emerald-400/80 bg-[#082419]/95 px-3 py-1 text-[11px] font-bold text-emerald-200 shadow-lg hover:bg-emerald-900/90 whitespace-nowrap"
+        >
+          <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+          <span>자동 플레이 중 · 끄기</span>
+        </button>
       )}
     </>
   );

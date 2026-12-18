@@ -63,11 +63,19 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
       ? [6, 9]
       : gameType === 'gostop'
         ? [2, 3]
-        : gameType === 'lexio'
-          ? [3, 4, 5]
-          : gameType === 'seotda_2' || gameType === 'liars_dice' || gameType === 'president'
-            ? [4, 5, 6]
-            : [4, 5];
+        : gameType === 'bluemarble'
+          ? [2, 3, 4]
+          : gameType === 'lexio'
+            ? [3, 4, 5]
+            : gameType === 'blackjack'
+              ? [2, 3, 4, 5]
+              : gameType === 'onecard'
+                ? [2, 4, 6]
+                : gameType === 'liar_game'
+                  ? [4, 5, 6, 8]
+                  : gameType === 'seotda_2' || gameType === 'liars_dice' || gameType === 'president'
+                    ? [4, 5, 6]
+                    : [4, 5];
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -137,7 +145,15 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
 
           <div>
             <span className="block text-xs font-medium text-[#A3B1AA] mb-1.5">테이블 정원</span>
-            <div className={`grid gap-2 ${seatOptions.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
+            <div
+              className={`grid gap-2 ${
+                seatOptions.length === 4
+                  ? 'grid-cols-2 sm:grid-cols-4'
+                  : seatOptions.length === 3
+                    ? 'grid-cols-3'
+                    : 'grid-cols-2'
+              }`}
+            >
               {seatOptions.map((count) => (
                 <button
                   key={count}
@@ -640,6 +656,30 @@ const LEXIO_GUIDE = [
   { name: '남은 2 타일 ×2 벌점 정산', desc: '라운드 종료 시 타일이 많은 사람이 적은 사람에게 차액을 지불하며, 남은 2 1장당 벌점이 2배가 됩니다!', tag: '정산' },
 ];
 
+const BLACKJACK_GUIDE = [
+  { name: '목표 점수 21', desc: '딜러보다 21에 가까운 합계를 만들면 승리! 21을 넘으면 즉시 버스트(패배)합니다.', tag: '기본' },
+  { name: '블랙잭 3:2 보너스', desc: '처음 받은 2장이 에이스(A) + 10/J/Q/K이면 블랙잭! 베팅의 1.5배 이익을 얻습니다.', tag: '3:2' },
+  { name: '더블 다운 & 스플릿', desc: '첫 2장에서 배팅 2배(더블) 후 1장만 받거나, 같은 숫자 2장을 2개의 핸드로 나눌 수 있습니다.', tag: '전략' },
+];
+
+const ONECARD_GUIDE = [
+  { name: '같은 무늬 또는 같은 숫자', desc: '바닥 카드와 무늬 또는 숫자가 같으면 낼 수 있습니다. 조커는 언제든 발동 가능!', tag: '기본' },
+  { name: '공격 누적 & 방패', desc: '2(+2) < A(+3) < 흑조커(+5) < 컬러조커(+7)로 누적 반격! 같은 무늬 3은 +2를, ♠A는 흑백조커를 막습니다.', tag: '공격/방어' },
+  { name: '특수 카드 & 원카드 선언', desc: '7(무늬 바꾸기), J(점프), Q(방향 반대), K(한 번 더)! 1장 남을 땐 반드시 "원카드!"를 외치세요.', tag: '특수' },
+];
+
+const LIAR_GAME_GUIDE = [
+  { name: '비밀 제시어 확인', desc: '시민은 모두 같은 제시어를 보지만, 라이어 1명은 주제만 알고 제시어를 모릅니다.', tag: '1단계' },
+  { name: '힌트 & 라이어 지목 투표', desc: '차례대로 한 줄 힌트를 말한 뒤, 가장 수상한 1명을 투표로 지목합니다.', tag: '2~3단계' },
+  { name: '라이어 최후의 반격', desc: '지목당했더라도 라이어가 실제 제시어를 맞히면 단독 역전승을 거둡니다!', tag: '대역전' },
+];
+
+const BLUEMARBLE_GUIDE = [
+  { name: '주사위 더블 & 월급', desc: '두 주사위 눈금이 같으면 1번 더! 3연속 더블이면 무인도로 이동하며 출발지를 지날 때마다 월급을 받습니다.', tag: '이동' },
+  { name: '도시 매입 & 랜드마크 증축', desc: '빈 도시에 땅→별장→빌딩→호텔 순으로 건설해 통행료를 높이고, 올림픽 칸으로 2배 보너스를 노리세요.', tag: '건설' },
+  { name: '황금열쇠 & 우주여행', desc: '다양한 행운/위기 변수 카드와 원하는 도시로 즉시 이동하는 우주여행으로 역전을 노립니다.', tag: '변수' },
+];
+
 export const HandRankingsModal: React.FC<HandRankingsModalProps> = ({
   open,
   gameType,
@@ -722,7 +762,14 @@ export const HandRankingsModal: React.FC<HandRankingsModalProps> = ({
               </div>
             ))}
 
-          {(gameType === 'liars_dice' || gameType === 'yacht_dice' || gameType === 'president' || gameType === 'lexio') && (
+          {(gameType === 'liars_dice' ||
+            gameType === 'yacht_dice' ||
+            gameType === 'president' ||
+            gameType === 'lexio' ||
+            gameType === 'blackjack' ||
+            gameType === 'onecard' ||
+            gameType === 'liar_game' ||
+            gameType === 'bluemarble') && (
             <>
               {gameType === 'lexio' && (
                 <div className="overflow-hidden rounded-xl border border-orange-400/35 bg-black/50 mb-3">
@@ -733,13 +780,21 @@ export const HandRankingsModal: React.FC<HandRankingsModalProps> = ({
                   />
                 </div>
               )}
-              {(gameType === 'liars_dice'
-                ? LIARS_GUIDE
-                : gameType === 'yacht_dice'
-                  ? YACHT_GUIDE
-                  : gameType === 'president'
-                    ? PRESIDENT_GUIDE
-                    : LEXIO_GUIDE
+              {(gameType === 'blackjack'
+                ? BLACKJACK_GUIDE
+                : gameType === 'onecard'
+                  ? ONECARD_GUIDE
+                  : gameType === 'liar_game'
+                    ? LIAR_GAME_GUIDE
+                    : gameType === 'bluemarble'
+                      ? BLUEMARBLE_GUIDE
+                      : gameType === 'liars_dice'
+                        ? LIARS_GUIDE
+                        : gameType === 'yacht_dice'
+                          ? YACHT_GUIDE
+                          : gameType === 'president'
+                            ? PRESIDENT_GUIDE
+                            : LEXIO_GUIDE
               ).map((row) => (
                 <div
                   key={row.name}
@@ -783,9 +838,11 @@ interface SettingsModalProps {
   fourColor: boolean;
   muted: boolean;
   voiceEnabled: boolean;
+  autoPlay?: boolean;
   onToggleFourColor: () => void;
   onToggleMuted: () => void;
   onToggleVoice: () => void;
+  onToggleAutoPlay?: () => void;
   onTogglePause: () => void;
   onLeaveRoom: () => void;
 }
@@ -804,9 +861,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   fourColor,
   muted,
   voiceEnabled,
+  autoPlay = false,
   onToggleFourColor,
   onToggleMuted,
   onToggleVoice,
+  onToggleAutoPlay,
   onTogglePause,
   onLeaveRoom,
 }) => {
@@ -918,6 +977,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {voiceEnabled && !muted ? '켜짐' : '꺼짐'}
             </span>
           </button>
+
+          {onToggleAutoPlay && (
+            <button
+              type="button"
+              data-toggle-autoplay="true"
+              onClick={onToggleAutoPlay}
+              className={`flex w-full items-center justify-between rounded-lg border px-4 py-3 text-sm transition-colors ${
+                autoPlay
+                  ? 'border-emerald-400/70 bg-emerald-950/45 text-emerald-100'
+                  : 'border-white/10 bg-[#08120E] hover:border-white/25'
+              }`}
+            >
+              <span>자동 베팅 · 추천대로 자동 플레이</span>
+              <span className={`font-bold ${autoPlay ? 'text-emerald-300' : 'text-[#7D8C84]'}`}>
+                {autoPlay ? '켜짐 (ON)' : '꺼짐'}
+              </span>
+            </button>
+          )}
 
           {isHost && onGrantChips && seats.length > 0 && (
             <div className="rounded-lg border border-emerald-500/30 bg-[#081510] p-3 space-y-2.5">
