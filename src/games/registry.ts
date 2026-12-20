@@ -11,7 +11,10 @@ export type GameType =
   | 'president'
   | 'lexio'
   | 'liar_game'
-  | 'bluemarble';
+  | 'bluemarble'
+  | 'skull_king'
+  | 'catch_mind'
+  | 'indian_poker';
 
 export type GameCategory = 'all' | 'card' | 'board';
 
@@ -212,6 +215,48 @@ export const GAME_CATALOG: GameMeta[] = [
     defaultAnteOrBB: 100,
     defaultStartingChips: 10000,
     accentColor: '#F97316',
+  },
+  {
+    id: 'skull_king',
+    category: 'card',
+    titleKo: '스컬킹',
+    subtitleEn: 'Skull King · Pirate Trick-Taking',
+    badgeKo: '2~6인 · 예측 트릭테이킹',
+    descriptionKo: '1~10라운드 동안 내 손패로 몇 승을 거둘지 비공개 예측! 인어 > 스컬킹 > 해적 상성과 콤보 보너스로 대역전을 노리세요.',
+    minPlayers: 2,
+    maxPlayers: 6,
+    defaultSeats: 4,
+    defaultAnteOrBB: 100,
+    defaultStartingChips: 10000,
+    accentColor: '#0EA5E9',
+  },
+  {
+    id: 'catch_mind',
+    category: 'board',
+    titleKo: '캐치마인드',
+    subtitleEn: 'Catch Mind · Live Draw & Guess',
+    badgeKo: '2~8인 · 실시간 그림 퀴즈',
+    descriptionKo: '출제자가 실시간으로 그린 그림을 보고 제시어를 맞히는 국민 파티 게임! 30초 글자수·15초 초성 힌트와 빠른 정답 보너스까지.',
+    minPlayers: 2,
+    maxPlayers: 8,
+    defaultSeats: 4,
+    defaultAnteOrBB: 100,
+    defaultStartingChips: 10000,
+    accentColor: '#F472B6',
+  },
+  {
+    id: 'indian_poker',
+    category: 'card',
+    titleKo: '인디언 포커',
+    subtitleEn: 'Indian Poker · Forehead Card',
+    badgeKo: '2~6인 · 심리전 베팅',
+    descriptionKo: '내 카드만 안 보이고 상대 카드만 보이는 극한의 심리전! 높은 숫자가 승리하며 10 카드로 폴드하면 5배 페널티!',
+    minPlayers: 2,
+    maxPlayers: 6,
+    defaultSeats: 4,
+    defaultAnteOrBB: 100,
+    defaultStartingChips: 10000,
+    accentColor: '#FB7185',
   },
 ];
 

@@ -12,6 +12,28 @@ import type {
 import type { BlackjackEval, BlackjackHand, BlackjackPhase } from './blackjack.ts';
 import type { MarbleGoldenKeyCard, MarblePhase, MarbleTileState } from './bluemarble.ts';
 import type {
+  SkullKingCard,
+  SkullKingPhase,
+  SkullKingPlayedEntry,
+  SkullKingRoundSeatSummary,
+  SkullKingRules,
+  SkullKingSuit,
+  SkullKingTrickResolution,
+} from './skullKing.ts';
+import type {
+  CatchMindPhase,
+  CatchMindRoundSummary,
+  CatchMindRoundWinnerInfo,
+  CatchMindRules,
+  CatchMindStroke,
+  CatchMindWordEntry,
+} from './catchMind.ts';
+import type {
+  IndianPokerCard,
+  IndianPokerPhase,
+  IndianPokerValidActions,
+} from './indianPoker.ts';
+import type {
   GostopCaptured,
   GostopPendingTurn,
   GostopPhase,
@@ -597,6 +619,185 @@ export interface MarbleSnapshot {
   chatMessages: ChatMessage[];
 }
 
+export interface SkullKingPublicSeat {
+  seatIndex: number;
+  playerId: string;
+  name: string;
+  chips: number;
+  isBot: boolean;
+  connected: boolean;
+  inRound: boolean;
+  hand: SkullKingCard[] | null;
+  handCount: number;
+  bidSubmitted: boolean;
+  bid: number | null;
+  tricksWon: number;
+  bonusPoints: number;
+  totalScore: number;
+  lastRoundDelta: number;
+  lastActionText: string | null;
+  isTurn: boolean;
+  isLead: boolean;
+}
+
+export interface SkullKingSnapshot {
+  gameType: 'skull_king';
+  roomId: string;
+  hostId: string;
+  roomName: string;
+  youPlayerId: string;
+  youSeatIndex: number;
+  maxSeats: number;
+  ante: number;
+  startingChips: number;
+  turnTimeoutSec: number;
+  rules: SkullKingRules;
+  matchNumber: number;
+  roundNumber: number;
+  maxRounds: number;
+  trickNumber: number;
+  phase: SkullKingPhase;
+  paused: boolean;
+  seats: (SkullKingPublicSeat | null)[];
+  pot: number;
+  roundStartIndex: number;
+  leadSeatIndex: number;
+  currentTurnIndex: number;
+  turnDeadline: number | null;
+  serverNow: number;
+  currentTrick: SkullKingPlayedEntry[];
+  leadSuit: SkullKingSuit | null;
+  playableCardIds: string[];
+  lastTrick: SkullKingTrickResolution | null;
+  roundSummaries: SkullKingRoundSeatSummary[];
+  winnerIds: string[];
+  winnerNames: string[];
+  lastEventBanner: string | null;
+  lastSoundEvent: {
+    seq: number;
+    kind: 'deal' | 'bid' | 'play' | 'special' | 'trick_win' | 'round_end' | 'match_win';
+  } | null;
+  handLogs: HandLogEntry[];
+  chatMessages: ChatMessage[];
+}
+
+export interface CatchMindPublicSeat {
+  seatIndex: number;
+  playerId: string;
+  name: string;
+  chips: number;
+  isBot: boolean;
+  connected: boolean;
+  inRound: boolean;
+  totalScore: number;
+  roundScoreDelta: number;
+  guessedThisRound: boolean;
+  lastActionText: string | null;
+  isDrawer: boolean;
+}
+
+export interface CatchMindSnapshot {
+  gameType: 'catch_mind';
+  roomId: string;
+  hostId: string;
+  roomName: string;
+  youPlayerId: string;
+  youSeatIndex: number;
+  maxSeats: number;
+  ante: number;
+  startingChips: number;
+  turnTimeoutSec: number;
+  rules: CatchMindRules;
+  matchNumber: number;
+  roundNumber: number;
+  maxRounds: number;
+  phase: CatchMindPhase;
+  paused: boolean;
+  seats: (CatchMindPublicSeat | null)[];
+  pot: number;
+  drawerSeatIndex: number;
+  wordChoices: CatchMindWordEntry[] | null;
+  currentWord: string | null;
+  currentCategory: string;
+  wordLength: number;
+  hintLevel: 0 | 1 | 2;
+  hintMask: string;
+  strokes: CatchMindStroke[];
+  strokeSeq: number;
+  roundWinners: CatchMindRoundWinnerInfo[];
+  drawerRoundPoints: number;
+  wrongGuesses: { id: string; seatIndex: number; playerName: string; text: string; timestamp: number }[];
+  lastRoundSummary: CatchMindRoundSummary | null;
+  winnerIds: string[];
+  winnerNames: string[];
+  turnDeadline: number | null;
+  serverNow: number;
+  lastEventBanner: string | null;
+  lastSoundEvent: {
+    seq: number;
+    kind: 'word_pick' | 'draw_start' | 'hint' | 'correct' | 'timeout' | 'match_win';
+  } | null;
+  handLogs: HandLogEntry[];
+  chatMessages: ChatMessage[];
+}
+
+export interface IndianPokerPublicSeat {
+  seatIndex: number;
+  playerId: string;
+  name: string;
+  chips: number;
+  isBot: boolean;
+  connected: boolean;
+  inHand: boolean;
+  folded: boolean;
+  allIn: boolean;
+  card: IndianPokerCard | null;
+  currentBet: number;
+  totalBetThisHand: number;
+  penaltyPaid: number;
+  lastActionText: string | null;
+  lastWonAmount: number;
+  isDealer: boolean;
+  isTurn: boolean;
+}
+
+export interface IndianPokerSnapshot {
+  gameType: 'indian_poker';
+  roomId: string;
+  hostId: string;
+  roomName: string;
+  youPlayerId: string;
+  youSeatIndex: number;
+  maxSeats: number;
+  ante: number;
+  startingChips: number;
+  turnTimeoutSec: number;
+  handNumber: number;
+  phase: IndianPokerPhase;
+  paused: boolean;
+  seats: (IndianPokerPublicSeat | null)[];
+  dealerIndex: number;
+  currentTurnIndex: number;
+  turnDeadline: number | null;
+  serverNow: number;
+  currentBet: number;
+  totalPot: number;
+  penaltyPot: number;
+  pots: PotSlice[];
+  potResults: PotWinResult[];
+  winnerIds: string[];
+  winnerNames: string[];
+  wonByFold: boolean;
+  validActions: IndianPokerValidActions;
+  lastEventBanner: string | null;
+  lastSoundEvent: {
+    seq: number;
+    kind: 'deal' | 'bet' | 'raise' | 'check' | 'call' | 'fold' | 'penalty' | 'all_in' | 'win';
+  } | null;
+  handLogs: HandLogEntry[];
+  chatMessages: ChatMessage[];
+}
+
 export type AnyGameSnapshot =
   | HoldemSnapshot
   | BlackjackSnapshot
@@ -609,7 +810,10 @@ export type AnyGameSnapshot =
   | PresidentSnapshot
   | LexioSnapshot
   | LiarGameSnapshot
-  | MarbleSnapshot;
+  | MarbleSnapshot
+  | SkullKingSnapshot
+  | CatchMindSnapshot
+  | IndianPokerSnapshot;
 
 export interface CreateRoomPayload {
   gameType: GameType;
@@ -631,5 +835,9 @@ export interface CreateRoomPayload {
     gostopEnableNagariCarryover?: boolean;
     liarsAllowSpotOn?: boolean;
     liarsHalfRuleForOnes?: boolean;
+    skullKingShortMode?: boolean;
+    catchMindDrawTimeSec?: number;
+    catchMindLapCount?: 1 | 2;
+    catchMindAllowMultiple?: boolean;
   };
 }

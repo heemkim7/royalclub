@@ -49,6 +49,10 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
   const [gostopEnableNagariCarryover, setGostopEnableNagariCarryover] = useState(false);
   const [liarsAllowSpotOn, setLiarsAllowSpotOn] = useState(false);
   const [liarsHalfRuleForOnes, setLiarsHalfRuleForOnes] = useState(false);
+  const [skullKingShortMode, setSkullKingShortMode] = useState(false);
+  const [catchMindDrawTimeSec, setCatchMindDrawTimeSec] = useState(75);
+  const [catchMindLapCount, setCatchMindLapCount] = useState<1 | 2>(1);
+  const [catchMindAllowMultiple, setCatchMindAllowMultiple] = useState(false);
   const [initialBots, setInitialBots] = useState(0);
 
   useEffect(() => {
@@ -65,6 +69,10 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
     setGostopEnableNagariCarryover(false);
     setLiarsAllowSpotOn(false);
     setLiarsHalfRuleForOnes(false);
+    setSkullKingShortMode(false);
+    setCatchMindDrawTimeSec(75);
+    setCatchMindLapCount(1);
+    setCatchMindAllowMultiple(false);
     setInitialBots(0);
   }, [gameType, open]);
 
@@ -83,11 +91,13 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
               ? [2, 3, 4, 5]
               : gameType === 'onecard'
                 ? [2, 4, 6]
-                : gameType === 'liar_game'
-                  ? [4, 5, 6, 8]
-                  : gameType === 'seotda_2' || gameType === 'liars_dice' || gameType === 'president'
-                    ? [4, 5, 6]
-                    : [4, 5];
+                : gameType === 'skull_king' || gameType === 'indian_poker'
+                  ? [2, 3, 4, 6]
+                  : gameType === 'liar_game' || gameType === 'catch_mind'
+                    ? [4, 5, 6, 8]
+                    : gameType === 'seotda_2' || gameType === 'liars_dice' || gameType === 'president'
+                      ? [4, 5, 6]
+                      : [4, 5];
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -114,6 +124,10 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
         gostopEnableNagariCarryover,
         liarsAllowSpotOn,
         liarsHalfRuleForOnes,
+        skullKingShortMode,
+        catchMindDrawTimeSec,
+        catchMindLapCount,
+        catchMindAllowMultiple,
       },
       Math.min(initialBots, maxSeats - 1)
     );
@@ -452,6 +466,61 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
             </div>
           )}
 
+          {gameType === 'skull_king' && (
+            <div className="space-y-1.5">
+              <span className="block text-xs font-medium text-[#A3B1AA]">라운드 모드 선택</span>
+              <label className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#08120E] px-3.5 py-2.5 text-xs sm:text-sm cursor-pointer">
+                <span className="text-[#D4DDD8]">5라운드 단축 모드 (기본 10라운드)</span>
+                <input
+                  type="checkbox"
+                  checked={skullKingShortMode}
+                  onChange={(e) => setSkullKingShortMode(e.target.checked)}
+                  className="h-4 w-4 shrink-0 accent-[#D4AF37]"
+                />
+              </label>
+            </div>
+          )}
+
+          {gameType === 'catch_mind' && (
+            <div className="space-y-2">
+              <span className="block text-xs font-medium text-[#A3B1AA]">캐치마인드 설정</span>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="text-xs text-[#D4DDD8]">
+                  그리기 시간
+                  <select
+                    value={catchMindDrawTimeSec}
+                    onChange={(e) => setCatchMindDrawTimeSec(Number(e.target.value))}
+                    className="mt-1 w-full rounded-lg border border-white/10 bg-[#08120E] px-2.5 py-2 text-xs text-white"
+                  >
+                    <option value={60}>60초</option>
+                    <option value={75}>75초</option>
+                    <option value={90}>90초</option>
+                  </select>
+                </label>
+                <label className="text-xs text-[#D4DDD8]">
+                  바퀴 수
+                  <select
+                    value={catchMindLapCount}
+                    onChange={(e) => setCatchMindLapCount(Number(e.target.value) === 2 ? 2 : 1)}
+                    className="mt-1 w-full rounded-lg border border-white/10 bg-[#08120E] px-2.5 py-2 text-xs text-white"
+                  >
+                    <option value={1}>1바퀴</option>
+                    <option value={2}>2바퀴</option>
+                  </select>
+                </label>
+              </div>
+              <label className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#08120E] px-3.5 py-2 text-xs sm:text-sm cursor-pointer">
+                <span className="text-[#D4DDD8]">남은 시간 동안 추가 정답 허용</span>
+                <input
+                  type="checkbox"
+                  checked={catchMindAllowMultiple}
+                  onChange={(e) => setCatchMindAllowMultiple(e.target.checked)}
+                  className="h-4 w-4 shrink-0 accent-[#F472B6]"
+                />
+              </label>
+            </div>
+          )}
+
           <div className="flex items-center justify-end gap-2 pt-2">
             <button
               type="button"
@@ -771,6 +840,25 @@ const BLUEMARBLE_GUIDE = [
   { name: '황금열쇠 & 우주여행', desc: '다양한 행운/위기 변수 카드와 원하는 도시로 즉시 이동하는 우주여행으로 역전을 노립니다.', tag: '변수' },
 ];
 
+const SKULL_KING_GUIDE = [
+  { name: '비공개 승수 예측', desc: '매 라운드(1~10라운드) 시작 시 내가 이길 트릭 수(0~라운드 수)를 비공개로 선택합니다.', tag: '1단계' },
+  { name: '카드 상성: 인어 > 스컬킹 > 해적 > 인어', desc: '기본 서열은 스컬킹 > 해적 > 인어 > 검정(트럼프) > 리드 수트지만, 인어와 스컬킹이 함께 나오면 인어가 승리!', tag: '서열' },
+  { name: '예측 적중 점수 & 보너스', desc: '0승 성공 +10×라운드(실패 -10×라운드), 1승↑ 성공 +20×예측+보너스(해적→인어 +30 / 스컬킹→해적 +30 / 인어→스컬킹 +40).', tag: '정산' },
+  { name: '리드 수트 따라 내기', desc: '선 플레이어가 낸 일반/검정 색이 있으면 반드시 같은 색을 내야 하며, 특수 카드는 언제든 낼 수 있습니다.', tag: '규칙' },
+];
+
+const CATCH_MIND_GUIDE = [
+  { name: '제시어 선택 & 실시간 드로잉', desc: '출제자는 10초 안에 3개의 제시어 중 하나를 고르고 60~90초 동안 그림을 그립니다.', tag: '1단계' },
+  { name: '정답 입력 (띄어쓰기 무시)', desc: '채팅/정답 칸에 제시어를 입력하면 즉시 정답! 첫 정답자 +3점, 출제자 +2점을 얻습니다.', tag: '점수' },
+  { name: '자동 힌트 시스템', desc: '남은 시간 30초에 글자 수 힌트, 15초에 첫 글자 초성이 자동 공개됩니다.', tag: '힌트' },
+];
+
+const INDIAN_POKER_GUIDE = [
+  { name: '내 카드만 비공개!', desc: '1~10 카드 2벌(20장) 중 1장을 받아 이마에 붙입니다. 상대 카드는 모두 보이고 내 카드만 안 보입니다.', tag: '핵심' },
+  { name: '높은 숫자 승리 & 동률 분배', desc: '베팅 라운드 후 쇼다운에서 가장 높은 숫자가 승리하며, 동률이면 팟을 균등 분배합니다.', tag: '판정' },
+  { name: '10 카드 폴드 페널티', desc: '10 카드를 들고 폴드하면 앤티 × 5의 추가 페널티를 팟에 납부합니다!', tag: '주의' },
+];
+
 export const HandRankingsModal: React.FC<HandRankingsModalProps> = ({
   open,
   gameType,
@@ -860,7 +948,10 @@ export const HandRankingsModal: React.FC<HandRankingsModalProps> = ({
             gameType === 'blackjack' ||
             gameType === 'onecard' ||
             gameType === 'liar_game' ||
-            gameType === 'bluemarble') && (
+            gameType === 'bluemarble' ||
+            gameType === 'skull_king' ||
+            gameType === 'catch_mind' ||
+            gameType === 'indian_poker') && (
             <>
               {gameType === 'lexio' && (
                 <div className="overflow-hidden rounded-xl border border-orange-400/35 bg-black/50 mb-3">
@@ -879,13 +970,19 @@ export const HandRankingsModal: React.FC<HandRankingsModalProps> = ({
                     ? LIAR_GAME_GUIDE
                     : gameType === 'bluemarble'
                       ? BLUEMARBLE_GUIDE
-                      : gameType === 'liars_dice'
-                        ? LIARS_GUIDE
-                        : gameType === 'yacht_dice'
-                          ? YACHT_GUIDE
-                          : gameType === 'president'
-                            ? PRESIDENT_GUIDE
-                            : LEXIO_GUIDE
+                      : gameType === 'skull_king'
+                        ? SKULL_KING_GUIDE
+                        : gameType === 'catch_mind'
+                          ? CATCH_MIND_GUIDE
+                          : gameType === 'indian_poker'
+                            ? INDIAN_POKER_GUIDE
+                            : gameType === 'liars_dice'
+                              ? LIARS_GUIDE
+                              : gameType === 'yacht_dice'
+                                ? YACHT_GUIDE
+                                : gameType === 'president'
+                                  ? PRESIDENT_GUIDE
+                                  : LEXIO_GUIDE
               ).map((row) => (
                 <div
                   key={row.name}

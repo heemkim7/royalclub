@@ -15,8 +15,11 @@ import {
   JoinRoomModal,
   SettingsModal,
 } from './components/RoomModals';
+import { CatchMindTable } from './components/CatchMindTable';
+import { IndianPokerTable } from './components/IndianPokerTable';
 import { SeotdaTable } from './components/SeotdaTable';
 import { SevenPokerTable } from './components/SevenPokerTable';
+import { SkullKingTable } from './components/SkullKingTable';
 import { YachtDiceTable } from './components/YachtDiceTable';
 import type { GameType } from './games/registry';
 import type { CreateRoomPayload } from './games/snapshotTypes';
@@ -67,6 +70,13 @@ export default function App() {
     sendMarbleBuy,
     sendMarbleKeyOk,
     sendMarbleTravel,
+    sendSkullKingBid,
+    sendSkullKingPlay,
+    sendCatchMindWord,
+    sendCatchMindDraw,
+    sendCatchMindGuess,
+    sendCatchMindSkip,
+    subscribeCatchMindDraw,
     sitDown,
     addBot,
     removeBot,
@@ -129,6 +139,9 @@ export default function App() {
       sendMarbleBuy,
       sendMarbleKeyOk,
       sendMarbleTravel,
+      sendSkullKingBid,
+      sendSkullKingPlay,
+      sendCatchMindWord,
     },
   });
 
@@ -178,9 +191,20 @@ export default function App() {
       'lexio',
       'liar_game',
       'bluemarble',
+      'skull_king',
+      'catch_mind',
+      'indian_poker',
     ];
-    const targetGame: GameType = validGames.includes(gameParam as GameType)
-      ? (gameParam as GameType)
+    const normalizedGameParam =
+      gameParam === 'skullKing'
+        ? 'skull_king'
+        : gameParam === 'catchMind'
+          ? 'catch_mind'
+          : gameParam === 'indianPoker'
+            ? 'indian_poker'
+            : gameParam;
+    const targetGame: GameType = validGames.includes(normalizedGameParam as GameType)
+      ? (normalizedGameParam as GameType)
       : 'holdem';
 
     if (roomParam) {
@@ -566,6 +590,127 @@ export default function App() {
           onSendChat={sendChat}
           onSendReaction={sendReaction}
         />
+      ) : snapshot.gameType === 'skull_king' ? (
+        <SkullKingTable
+          snapshot={snapshot}
+          reactions={reactions}
+          muted={muted}
+          onToggleMuted={handleToggleMuted}
+          onOpenRankings={() => setRankingsOpen(true)}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onSubmitBid={sendSkullKingBid}
+          onPlayCard={sendSkullKingPlay}
+          onSitDown={sitDown}
+          onAddBot={addBot}
+          onRemoveBot={removeBot}
+          onStartGame={startGame}
+          onNextHand={nextHand}
+          onRebuy={rebuy}
+          onSendChat={sendChat}
+          onSendReaction={sendReaction}
+        />
+      ) : snapshot.gameType === 'catch_mind' ? (
+        <div className="flex flex-col h-[100dvh] w-full overflow-hidden bg-gradient-to-b from-[#0f172a] via-[#111827] to-[#090d16]">
+          <header className="shrink-0 flex items-center justify-between gap-2 px-3 py-1.5 border-b border-white/10 bg-slate-950/90 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={leaveRoom}
+                className="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 px-2.5 py-1 font-bold text-slate-200 shrink-0"
+              >
+                로비
+              </button>
+              <span className="font-bold text-pink-300 truncate">캐치마인드 · {snapshot.roomId}</span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setRankingsOpen(true)}
+                className="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 px-2.5 py-1 font-semibold text-slate-200"
+              >
+                규칙
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleMuted}
+                className="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 px-2.5 py-1 font-semibold text-slate-200"
+              >
+                {muted ? '음소거' : '소리'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(true)}
+                className="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 px-2.5 py-1 font-semibold text-slate-200"
+              >
+                설정
+              </button>
+            </div>
+          </header>
+          <div className="flex-1 min-h-0 overflow-hidden">
+            <CatchMindTable
+              snapshot={snapshot}
+              onSelectWord={sendCatchMindWord}
+              onSendDraw={sendCatchMindDraw}
+              onSendGuess={sendCatchMindGuess}
+              onSkipRound={sendCatchMindSkip}
+              subscribeDraw={subscribeCatchMindDraw}
+              onStartGame={startGame}
+              onNextHand={nextHand}
+              onAddBot={() => addBot()}
+              onSitDown={sitDown}
+              soundMuted={muted}
+            />
+          </div>
+        </div>
+      ) : snapshot.gameType === 'indian_poker' ? (
+        <div className="flex flex-col h-[100dvh] w-full overflow-hidden bg-gradient-to-b from-[#062417] via-[#041b12] to-[#020f0a]">
+          <header className="shrink-0 flex items-center justify-between gap-2 px-3 py-1.5 border-b border-white/10 bg-slate-950/90 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={leaveRoom}
+                className="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 px-2.5 py-1 font-bold text-slate-200 shrink-0"
+              >
+                로비
+              </button>
+              <span className="font-bold text-rose-300 truncate">인디언 포커 · {snapshot.roomId}</span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setRankingsOpen(true)}
+                className="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 px-2.5 py-1 font-semibold text-slate-200"
+              >
+                규칙
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleMuted}
+                className="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 px-2.5 py-1 font-semibold text-slate-200"
+              >
+                {muted ? '음소거' : '소리'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(true)}
+                className="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 px-2.5 py-1 font-semibold text-slate-200"
+              >
+                설정
+              </button>
+            </div>
+          </header>
+          <div className="flex-1 min-h-0 overflow-hidden">
+            <IndianPokerTable
+              snapshot={snapshot}
+              onAction={sendAction}
+              onStartGame={startGame}
+              onNextHand={nextHand}
+              onAddBot={() => addBot()}
+              onSitDown={sitDown}
+              soundMuted={muted}
+            />
+          </div>
+        </div>
       ) : null}
 
       <CreateRoomModal

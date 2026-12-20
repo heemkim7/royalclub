@@ -117,6 +117,25 @@ const BLUEMARBLE_ROWS: RankRow[] = [
   { rank: '승리', title: '16턴 총자산 1위 / 독점 파산', desc: '현금 + 소유 부동산 가치 합산 최고 부자 우승', matchKeys: [], accent: 'text-amber-300' },
 ];
 
+const SKULL_KING_ROWS: RankRow[] = [
+  { rank: '상성', title: '인어 > 스컬킹 > 해적 > 인어', desc: '스컬킹 최강이지만 인어와 만나면 인어 승리(+40)', matchKeys: ['스컬킹', '인어'], accent: 'text-[#F5E0A3]' },
+  { rank: '트럼프', title: '검정 해적선 (1~13)', desc: '일반 색(노·보·초)을 모두 제압 · 리드 수트 우선', matchKeys: ['검정'], accent: 'text-sky-300' },
+  { rank: '보너스', title: '해적→인어 +30 · 스컬킹→해적 +30', desc: '인어→스컬킹 포획 +40 (예측 정확히 적중 시)', matchKeys: ['포획'], accent: 'text-amber-300' },
+  { rank: '0승', title: '성공 +10×라운드 / 실패 -10×라운드', desc: '1승↑ 적중 +20×예측+보너스 · 오차 -10×차이', matchKeys: ['예측'], accent: 'text-emerald-300' },
+];
+
+const CATCH_MIND_ROWS: RankRow[] = [
+  { rank: '1등', title: '첫 정답자 +3점 · 출제자 +2점', desc: '공백·대소문자 무시하고 즉시 정답 처리', matchKeys: ['정답'], accent: 'text-emerald-300' },
+  { rank: '30초', title: '글자 수 힌트 자동 공개', desc: '밑줄(_ _ _)로 글자 수 표시', matchKeys: ['글자'], accent: 'text-amber-300' },
+  { rank: '15초', title: '첫 글자 초성 자동 공개', desc: '예: ㄱ _ _ (주제 카테고리 포함)', matchKeys: ['초성'], accent: 'text-pink-300' },
+];
+
+const INDIAN_POKER_ROWS: RankRow[] = [
+  { rank: '규칙', title: '내 카드 비공개 · 상대 카드 공개', desc: '1~10 카드 2벌(총 20장) · 높은 숫자 승리', matchKeys: ['승리'], accent: 'text-[#F5E0A3]' },
+  { rank: '동률', title: '무승부 시 팟 균등 분배', desc: '홀수 칩은 딜러 왼쪽 시계방향 배분', matchKeys: ['무승부'], accent: 'text-sky-300' },
+  { rank: '페널티', title: '10 카드 폴드 → 앤티 × 5 납부', desc: '보유 칩 한도 내에서 팟에 누적됩니다', matchKeys: ['페널티'], accent: 'text-rose-300' },
+];
+
 export const SideRankingsPanel: React.FC<SideRankingsPanelProps> = ({
   gameType,
   currentHandHint,
@@ -132,19 +151,25 @@ export const SideRankingsPanel: React.FC<SideRankingsPanelProps> = ({
           ? LIARGAME_ROWS
           : gameType === 'bluemarble'
             ? BLUEMARBLE_ROWS
-            : gameType === 'gostop'
-              ? GOSTOP_ROWS
-              : gameType === 'seotda_2' || gameType === 'seotda_3'
-                ? SEOTDA_ROWS
-                : gameType === 'liars_dice'
-                  ? LIARS_ROWS
-                  : gameType === 'yacht_dice'
-                    ? YACHT_ROWS
-                    : gameType === 'president'
-                      ? PRESIDENT_ROWS
-                      : gameType === 'lexio'
-                        ? LEXIO_ROWS
-                        : POKER_ROWS;
+            : gameType === 'skull_king'
+              ? SKULL_KING_ROWS
+              : gameType === 'catch_mind'
+                ? CATCH_MIND_ROWS
+                : gameType === 'indian_poker'
+                  ? INDIAN_POKER_ROWS
+                  : gameType === 'gostop'
+                ? GOSTOP_ROWS
+                : gameType === 'seotda_2' || gameType === 'seotda_3'
+                  ? SEOTDA_ROWS
+                  : gameType === 'liars_dice'
+                    ? LIARS_ROWS
+                    : gameType === 'yacht_dice'
+                      ? YACHT_ROWS
+                      : gameType === 'president'
+                        ? PRESIDENT_ROWS
+                        : gameType === 'lexio'
+                          ? LEXIO_ROWS
+                          : POKER_ROWS;
 
   const isMatched = (row: RankRow): boolean => {
     if (!currentHandHint) return false;

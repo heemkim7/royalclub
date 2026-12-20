@@ -41,11 +41,49 @@ import {
   startOneCardRound,
 } from './onecard.ts';
 import {
+  advanceCatchMindHints,
+  applyCatchMindDrawOp,
+  buildCatchMindHintMask,
+  CATCH_MIND_WORDS,
+  createCatchMindState,
+  forfeitCatchMindSeat,
+  selectCatchMindWord,
+  startCatchMindMatch,
+  submitCatchMindGuess,
+} from './catchMind.ts';
+import {
+  applyIndianPokerAction,
+  createIndianPokerDeck,
+  createIndianPokerState,
+  decideIndianPokerBotAction,
+  forfeitIndianPokerSeat,
+  getIndianPokerValidActions,
+  resolveIndianPokerShowdown,
+  startIndianPokerHand,
+} from './indianPoker.ts';
+import {
   makeBlackjackSeat,
+  makeCatchMindSeat,
+  makeIndianPokerSeat,
   makeLiarSeat,
   makeMarbleSeat,
   makeOneCardSeat,
+  makeSkullKingSeat,
 } from './serverAdapters.ts';
+import {
+  calculateSkullKingRoundDelta,
+  createSkullKingDeck,
+  createSkullKingState,
+  decideSkullKingBotBid,
+  decideSkullKingBotCard,
+  forfeitSkullKingSeat,
+  getLegalSkullKingCards,
+  playSkullKingCard,
+  resolveSkullKingTrick,
+  startNextSkullKingRound,
+  startSkullKingMatch,
+  submitSkullKingBid,
+} from './skullKing.ts';
 
 test('Blackjack evaluates soft hands, naturals, and completes 20 multi-seat rounds cleanly', () => {
   const natural = evaluateBlackjackHand([
@@ -492,4 +530,427 @@ test('LiarGame refunds pot to remaining participant (or contributors) when forfe
   assert.equal(stateB.phase, 'ROUND_END');
   assert.equal(stateB.pot, 0);
   assert.equal(seatsB[0].chips + seatsB[1].chips + seatsB[2].chips, 30000);
+});
+
+test('Skull King deck, trick rock-paper-scissors hierarchy, follow-suit legality, and scoring', () => {
+  // 1. Deck composition: 3 normal suits*13 (39) + black*13 (13) + 5 escape + 5 pirate + 2 mermaid + 1 skull_king = 65 unique IDs
+  const deck = createSkullKingDeck();
+  assert.equal(deck.length, 65);
+  assert.equal(new Set(deck.map((c) => c.id)).size, 65);
+  assert.equal(deck.filter((c) => c.kind === 'escape').length, 5);
+  assert.equal(deck.filter((c) => c.kind === 'pirate').length, 5);
+  assert.equal(deck.filter((c) => c.kind === 'mermaid').length, 2);
+  assert.equal(deck.filter((c) => c.kind === 'skull_king').length, 1);
+
+  const mkEntry = (seatIndex: number, id: string, kind: Parameters<typeof resolveSkullKingTrick>[0][0]['card']['kind'], value = 0) => ({
+    seatIndex,
+    playerId: `p${seatIndex}`,
+    playerName: `P${seatIndex}`,
+    card: { id, kind, value, labelKo: id },
+  });
+
+  // 2. Rock-paper-scissors:
+  // Skull King beats Pirate (+30)
+  const skVsPirate = resolveSkullKingTrick([
+    mkEntry(0, 'sk-pirate-1', 'pirate'),
+    mkEntry(1, 'sk-king-1', 'skull_king'),
+    mkEntry(2, 'sk-pirate-2', 'pirate'),
+  ]);
+  assert.equal(skVsPirate.winnerSeatIndex, 1);
+  assert.equal(skVsPirate.bonusPoints, 60);
+
+  // Pirate beats Mermaid (+30)
+  const pirateVsMermaid = resolveSkullKingTrick([
+    mkEntry(0, 'sk-mermaid-1', 'mermaid'),
+    mkEntry(1, 'sk-pirate-1', 'pirate'),
+    mkEntry(2, 'sk-pirate-2', 'pirate'),
+  ]);
+  assert.equal(pirateVsMermaid.winnerSeatIndex, 1); // first pirate wins
+  assert.equal(pirateVsMermaid.bonusPoints, 30);
+
+  // Mermaid beats Skull King (+40) — including when all 3 (Mermaid + Pirate + Skull King) appear!
+  const mermaidVsKing = resolveSkullKingTrick([
+    mkEntry(0, 'sk-king-1', 'skull_king'),
+    mkEntry(1, 'sk-pirate-1', 'pirate'),
+    mkEntry(2, 'sk-mermaid-1', 'mermaid'),
+    mkEntry(3, 'sk-mermaid-2', 'mermaid'),
+  ]);
+  assert.equal(mermaidVsKing.winnerSeatIndex, 2); // first mermaid wins
+  assert.equal(mermaidVsKing.bonusPoints, 40);
+
+  // Black trump beats lead yellow 13
+  const blackBeatsNormal = resolveSkullKingTrick([
+    mkEntry(0, 'sk-yellow-13', 'yellow', 13),
+    mkEntry(1, 'sk-black-2', 'black', 2),
+    mkEntry(2, 'sk-black-9', 'black', 9),
+  ]);
+  assert.equal(blackBeatsNormal.winnerSeatIndex, 2);
+
+  // All escapes -> first escape wins
+  const allEscapes = resolveSkullKingTrick([
+    mkEntry(2, 'sk-escape-1', 'escape'),
+    mkEntry(0, 'sk-escape-2', 'escape'),
+    mkEntry(1, 'sk-escape-3', 'escape'),
+  ]);
+  assert.equal(allEscapes.winnerSeatIndex, 2);
+
+  // 3. Follow-suit legality: must follow lead suit if held, specials always allowed
+  const hand = [
+    { id: 'sk-yellow-5', kind: 'yellow' as const, value: 5, labelKo: '노랑 5' },
+    { id: 'sk-purple-12', kind: 'purple' as const, value: 12, labelKo: '보라 12' },
+    { id: 'sk-pirate-1', kind: 'pirate' as const, value: 0, labelKo: '해적' },
+    { id: 'sk-escape-1', kind: 'escape' as const, value: 0, labelKo: '탈출' },
+  ];
+  const legalWithYellowLead = getLegalSkullKingCards(hand, [mkEntry(0, 'sk-yellow-9', 'yellow', 9)]);
+  assert.deepEqual(
+    legalWithYellowLead.map((c) => c.id),
+    ['sk-yellow-5', 'sk-pirate-1', 'sk-escape-1']
+  );
+  // If void in green lead suit, any card in hand is legal
+  const legalVoidInGreen = getLegalSkullKingCards(hand, [mkEntry(0, 'sk-green-9', 'green', 9)]);
+  assert.equal(legalVoidInGreen.length, 4);
+
+  // 4. Exact scoring rules
+  assert.equal(calculateSkullKingRoundDelta(4, 0, 0, 40), 40); // 0 bid success = +10 * round (40)
+  assert.equal(calculateSkullKingRoundDelta(4, 0, 1, 0), -40); // 0 bid fail = -10 * round (-40)
+  assert.equal(calculateSkullKingRoundDelta(5, 2, 2, 70), 110); // 20*2 + 70 = 110
+  assert.equal(calculateSkullKingRoundDelta(5, 3, 1, 40), -20); // -10*|3-1| = -20
+});
+
+test('Skull King runs 3,000 randomized rounds (2..6 players, 5 & 10 round modes) with 0 hangs and chip conservation', () => {
+  // Deterministic PRNG for fast reproducible 3,000-round fuzz test
+  let seed = 0x517cc1b7;
+  const rand = (max: number) => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed % max;
+  };
+
+  let roundsSimulated = 0;
+  let matchesSimulated = 0;
+  const targetRounds = 3000;
+
+  while (roundsSimulated < targetRounds) {
+    const playerCount = 2 + (matchesSimulated % 5); // 2..6 players
+    const shortMode = matchesSimulated % 2 === 1; // test both 10-round and 5-round modes
+    const seats = Array.from({ length: playerCount }, (_, idx) =>
+      makeSkullKingSeat(idx, `sk-p${idx}`, `Pirate${idx}`, 10000, true)
+    );
+    const state = createSkullKingState({
+      roomId: `SK-${matchesSimulated}`,
+      hostId: 'sk-p0',
+      roomName: 'Skull King Sim',
+      maxSeats: playerCount,
+      ante: 100,
+      startingChips: 10000,
+      turnTimeoutSec: 0,
+      rules: { shortMode },
+      seats,
+    });
+
+    const startRes = startSkullKingMatch(state, rand);
+    assert.equal(startRes.started, true);
+    const expectedTotalChips = playerCount * 10000;
+
+    let guard = 0;
+    while (state.phase !== 'GAME_OVER') {
+      guard += 1;
+      assert.ok(guard < 5000, `Skull King match ${matchesSimulated} exceeded safety step bound`);
+
+      if (state.phase === 'BIDDING') {
+        for (const s of state.seats) {
+          if (s && s.inRound && s.bid === null) {
+            const bidRes = submitSkullKingBid(state, s.seatIndex, decideSkullKingBotBid(state, s.seatIndex));
+            assert.equal(bidRes.ok, true);
+          }
+        }
+        assert.equal(state.phase, 'PLAYING');
+      } else if (state.phase === 'PLAYING') {
+        const turnIdx = state.currentTurnIndex;
+        assert.ok(turnIdx >= 0);
+        const cardId = decideSkullKingBotCard(state, turnIdx);
+        assert.ok(cardId, 'Bot must always pick a legal card');
+        const playRes = playSkullKingCard(state, turnIdx, cardId);
+        assert.equal(playRes.ok, true, `Illegal bot move on match ${matchesSimulated}: ${playRes.error}`);
+      } else if (state.phase === 'ROUND_END') {
+        roundsSimulated += 1;
+        const nextRes = startNextSkullKingRound(state, rand);
+        assert.equal(nextRes.started, true);
+      } else {
+        assert.fail(`Unexpected phase ${state.phase}`);
+      }
+    }
+
+    // Final round also completed when transitioning directly to GAME_OVER
+    roundsSimulated += 1;
+    matchesSimulated += 1;
+
+    assert.equal(state.roundNumber, shortMode ? 5 : 10);
+    assert.equal(state.pot, 0);
+    const actualChips = seats.reduce((sum, s) => sum + s.chips, 0);
+    assert.equal(actualChips, expectedTotalChips, 'Chips must be strictly conserved');
+    assert.ok(state.winnerIds.length >= 1);
+  }
+
+  // Test mid-match forfeit chip conservation as well
+  const forfeitSeats = [
+    makeSkullKingSeat(0, 'f0', 'F0', 10000, false),
+    makeSkullKingSeat(1, 'f1', 'F1', 10000, false),
+    makeSkullKingSeat(2, 'f2', 'F2', 10000, false),
+  ];
+  const fState = createSkullKingState({
+    roomId: 'SK-FORFEIT',
+    hostId: 'f0',
+    roomName: 'Skull Forfeit',
+    maxSeats: 3,
+    ante: 250,
+    startingChips: 10000,
+    turnTimeoutSec: 0,
+    seats: forfeitSeats,
+  });
+  startSkullKingMatch(fState, rand);
+  forfeitSkullKingSeat(fState, 1);
+  assert.equal(fState.phase, 'BIDDING');
+  forfeitSkullKingSeat(fState, 2);
+  assert.equal(fState.phase, 'GAME_OVER');
+  assert.equal(fState.pot, 0);
+  assert.equal(forfeitSeats.reduce((s, x) => s + x.chips, 0), 30000);
+});
+
+test('CatchMind: 150+ word pool, draw ops, hints at 30s/15s, scoring, allowMultipleCorrect, and forfeit conservation', () => {
+  assert.ok(CATCH_MIND_WORDS.length >= 150, `Expected >= 150 words, got ${CATCH_MIND_WORDS.length}`);
+
+  const seats = [
+    makeCatchMindSeat(0, 'cm0', 'Drawer', 10000, false),
+    makeCatchMindSeat(1, 'cm1', 'GuesserA', 10000, false),
+    makeCatchMindSeat(2, 'cm2', 'GuesserB', 10000, false),
+  ];
+  const state = createCatchMindState({
+    roomId: 'CM-UNIT',
+    hostId: 'cm0',
+    roomName: 'CatchMind Test',
+    maxSeats: 4,
+    ante: 200,
+    startingChips: 10000,
+    turnTimeoutSec: 0,
+    rules: { drawTimeSec: 75, lapCount: 1, allowMultipleCorrect: true },
+    seats,
+  });
+
+  const expectedChips = 30000;
+  let pickIdx = 0;
+  assert.equal(startCatchMindMatch(state, (n) => pickIdx++ % n).started, true);
+  assert.equal(state.phase, 'WORD_SELECT');
+  assert.equal(state.wordChoices.length, 3);
+
+  // Only drawer can pick word
+  assert.equal(selectCatchMindWord(state, 1, 0).ok, false);
+  assert.equal(selectCatchMindWord(state, 0, 0).ok, true);
+  assert.equal(state.phase, 'DRAWING');
+  state.currentWord = '김치 찌개';
+  state.currentCategory = '음식';
+
+  // Stroke ops: start, append, undo, clear
+  const stRes = applyCatchMindDrawOp(state, 0, {
+    op: 'start',
+    strokeId: 's1',
+    color: '#EF4444',
+    width: 8,
+    points: [100, 200, 150, 250],
+  });
+  assert.equal(stRes.ok, true);
+  assert.equal(state.strokes.length, 1);
+  // Non-drawer rejected
+  assert.equal(applyCatchMindDrawOp(state, 1, { op: 'clear' }).ok, false);
+  const apRes = applyCatchMindDrawOp(state, 0, {
+    op: 'append',
+    strokeId: 's1',
+    points: [200, 300, 250, 350],
+  });
+  assert.equal(apRes.ok, true);
+  assert.equal(state.strokes[0].points.length, 8);
+  assert.equal(applyCatchMindDrawOp(state, 0, { op: 'undo' }).ok, true);
+  assert.equal(state.strokes.length, 0);
+  applyCatchMindDrawOp(state, 0, { op: 'start', strokeId: 's2', color: '#111827', width: 4, points: [0.5, 0.5] });
+  assert.equal(state.strokes[0].points[0], 500);
+  assert.equal(applyCatchMindDrawOp(state, 0, { op: 'clear' }).ok, true);
+  assert.equal(state.strokes.length, 0);
+
+  // Hints at <= 30s and <= 15s
+  const fakeNow = Date.now();
+  state.turnDeadline = fakeNow + 29_000;
+  assert.equal(advanceCatchMindHints(state, fakeNow).hintLevel, 1);
+  assert.ok(buildCatchMindHintMask('김치찌개', 1).includes('_'));
+  state.turnDeadline = fakeNow + 14_000;
+  assert.equal(advanceCatchMindHints(state, fakeNow).hintLevel, 2);
+  assert.ok(buildCatchMindHintMask('김치찌개', 2).startsWith('ㄱ'));
+
+  // Drawer cannot guess; whitespace/case-insensitive exact match scores +3 / drawer +2
+  assert.equal(submitCatchMindGuess(state, 0, '김치찌개').ok, false);
+  const g1 = submitCatchMindGuess(state, 1, ' 김 치 찌 개 ');
+  assert.equal(g1.matched, true);
+  assert.equal(g1.pointsAwarded, 3);
+  assert.equal(g1.drawerBonus, 2);
+  assert.equal(g1.roundEnded, false); // allowMultipleCorrect with GuesserB remaining
+  assert.equal(seats[1].totalScore, 3);
+  assert.equal(seats[0].totalScore, 2);
+
+  // Second solver ends round cleanly
+  const g2 = submitCatchMindGuess(state, 2, '김치찌개');
+  assert.equal(g2.matched, true);
+  assert.equal(g2.pointsAwarded, 2);
+  assert.equal(g2.roundEnded, true);
+  assert.equal(state.phase, 'ROUND_END');
+
+  // Forfeit down to 1 player refunds pot completely
+  forfeitCatchMindSeat(state, 2);
+  forfeitCatchMindSeat(state, 1);
+  assert.equal(state.phase, 'GAME_OVER');
+  assert.equal(state.pot, 0);
+  assert.equal(seats.reduce((s, x) => s + x.chips, 0), expectedChips);
+});
+
+test('Indian Poker: 20-card deck, 10-card fold penalty, tie split, side-pots, and 5,000-hand chip-conservation sim', () => {
+  const deck = createIndianPokerDeck();
+  assert.equal(deck.length, 20);
+  for (let r = 1; r <= 10; r++) {
+    assert.equal(deck.filter((c) => c.rank === r).length, 2);
+  }
+
+  // Exact 10-card fold penalty test
+  {
+    const seats = [
+      makeIndianPokerSeat(0, 'p0', 'P0', 1000, false),
+      makeIndianPokerSeat(1, 'p1', 'P1', 1000, false),
+    ];
+    const state = createIndianPokerState({
+      roomId: 'IP-PEN',
+      hostId: 'p0',
+      roomName: 'Penalty',
+      maxSeats: 2,
+      ante: 100,
+      startingChips: 1000,
+      turnTimeoutSec: 0,
+      seats,
+    });
+    assert.equal(startIndianPokerHand(state).started, true);
+    const folderIdx = state.currentTurnIndex;
+    const otherIdx = folderIdx === 0 ? 1 : 0;
+    seats[folderIdx].card = { id: 'ip-10-r', rank: 10, suit: 'red' };
+    seats[otherIdx].card = { id: 'ip-2-b', rank: 2, suit: 'black' };
+    const res = applyIndianPokerAction(state, folderIdx, 'FOLD');
+    assert.equal(res.ok, true);
+    assert.equal(res.penaltyTriggered, true);
+    assert.equal(res.penaltyAmount, 500);
+    assert.equal(state.phase, 'SHOWDOWN');
+    assert.equal(seats[folderIdx].chips, 400); // 1000 - 100 ante - 500 penalty
+    assert.equal(seats[otherIdx].chips, 1600); // 1000 - 100 ante + 200 pot + 500 penalty
+    assert.equal(seats[0].chips + seats[1].chips, 2000);
+  }
+
+  // Exact 10-penalty capped at remaining chips
+  {
+    const seats = [
+      makeIndianPokerSeat(0, 'p0', 'Shorty', 250, false),
+      makeIndianPokerSeat(1, 'p1', 'Big', 2000, false),
+    ];
+    const state = createIndianPokerState({
+      roomId: 'IP-CAP',
+      hostId: 'p0',
+      roomName: 'Cap',
+      maxSeats: 2,
+      ante: 100,
+      startingChips: 1000,
+      turnTimeoutSec: 0,
+      seats,
+    });
+    startIndianPokerHand(state);
+    const folderIdx = state.currentTurnIndex;
+    seats[folderIdx].chips = 120;
+    seats[folderIdx].card = { id: 'ip-10-b', rank: 10, suit: 'black' };
+    const startTotal = seats[0].chips + seats[1].chips + seats[0].totalBetThisHand + seats[1].totalBetThisHand;
+    const res = applyIndianPokerAction(state, folderIdx, 'FOLD');
+    assert.equal(res.penaltyTriggered, true);
+    assert.equal(res.penaltyAmount, 120);
+    assert.equal(seats[0].chips + seats[1].chips, startTotal);
+  }
+
+  // Exact tie split test (odd chip awarded clockwise from dealer)
+  {
+    const seats = [
+      makeIndianPokerSeat(0, 't0', 'T0', 1000, false),
+      makeIndianPokerSeat(1, 't1', 'T1', 1000, false),
+      makeIndianPokerSeat(2, 't2', 'T2', 1000, false),
+    ];
+    const state = createIndianPokerState({
+      roomId: 'IP-TIE',
+      hostId: 't0',
+      roomName: 'Tie',
+      maxSeats: 3,
+      ante: 100,
+      startingChips: 1000,
+      turnTimeoutSec: 0,
+      seats,
+    });
+    startIndianPokerHand(state);
+    seats[0].card = { id: 'ip-8-r', rank: 8, suit: 'red' };
+    seats[1].card = { id: 'ip-8-b', rank: 8, suit: 'black' };
+    seats[2].card = { id: 'ip-3-r', rank: 3, suit: 'red' };
+    resolveIndianPokerShowdown(state, false);
+    assert.equal(seats[0].chips, 1050);
+    assert.equal(seats[1].chips, 1050);
+    assert.equal(seats[2].chips, 900);
+    assert.equal(seats[0].chips + seats[1].chips + seats[2].chips, 3000);
+  }
+
+  // 5,000-hand randomized simulation (2..6 players, mixed stacks, all-ins, side-pots, 10-penalties, forfeits)
+  let seed = 0x51a7c3;
+  const rand = (n: number) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed % n;
+  };
+
+  for (let hand = 0; hand < 5000; hand++) {
+    const playerCount = 2 + rand(5); // 2..6
+    const ante = 50 + rand(3) * 50;
+    const seats = Array.from({ length: playerCount }, (_, idx) =>
+      makeIndianPokerSeat(idx, `ip-${idx}`, `IP${idx}`, 300 + rand(15) * 200, true)
+    );
+    const expectedTotal = seats.reduce((sum, s) => sum + s.chips, 0);
+    const state = createIndianPokerState({
+      roomId: `IP-SIM-${hand}`,
+      hostId: 'ip-0',
+      roomName: 'Sim',
+      maxSeats: playerCount,
+      ante,
+      startingChips: 2000,
+      turnTimeoutSec: 0,
+      seats,
+    });
+
+    assert.equal(startIndianPokerHand(state, rand).started, true);
+    let steps = 0;
+    while (state.phase === 'BETTING') {
+      assert.ok(steps < 200, `IndianPoker hung at hand #${hand}`);
+      const turnIdx = state.currentTurnIndex;
+      const valid = getIndianPokerValidActions(state, turnIdx);
+      const mode = rand(100);
+      if (mode < 6) {
+        forfeitIndianPokerSeat(state, turnIdx);
+      } else if (mode < 22 && valid.canAllIn) {
+        assert.equal(applyIndianPokerAction(state, turnIdx, 'ALL_IN').ok, true);
+      } else if (mode < 35 && valid.canRaise) {
+        const amt = valid.minRaiseTo + rand(Math.max(1, valid.maxBetTo - valid.minRaiseTo + 1));
+        assert.equal(applyIndianPokerAction(state, turnIdx, 'RAISE', amt).ok, true);
+      } else {
+        const dec = decideIndianPokerBotAction(state, turnIdx, rand);
+        assert.equal(applyIndianPokerAction(state, turnIdx, dec.action, dec.amount).ok, true);
+      }
+      steps += 1;
+    }
+
+    assert.equal(state.phase, 'SHOWDOWN');
+    assert.equal(state.penaltyPot, 0);
+    const finalTotal = seats.reduce((sum, s) => sum + s.chips, 0);
+    assert.equal(finalTotal, expectedTotal, `IndianPoker chip leak at hand #${hand}: ${finalTotal} vs ${expectedTotal}`);
+  }
 });

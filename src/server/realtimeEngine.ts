@@ -96,7 +96,9 @@ import {
 import type { SeotdaState, SeotdaVariant } from '../games/seotda.ts';
 import {
   buildBlackjackSnapshot,
+  buildCatchMindSnapshot,
   buildGostopSnapshot,
+  buildIndianPokerSnapshot,
   buildLexioSnapshot,
   buildLiarSnapshot,
   buildLiarsSnapshot,
@@ -105,9 +107,12 @@ import {
   buildPresidentSnapshot,
   buildSeotdaSnapshot,
   buildSevenSnapshot,
+  buildSkullKingSnapshot,
   buildYachtSnapshot,
   makeBlackjackSeat,
+  makeCatchMindSeat,
   makeGostopSeat,
+  makeIndianPokerSeat,
   makeLexioSeat,
   makeLiarSeat,
   makeLiarsSeat,
@@ -116,6 +121,7 @@ import {
   makePresidentSeat,
   makeSeotdaSeat,
   makeSevenSeat,
+  makeSkullKingSeat,
   makeYachtSeat,
 } from '../games/serverAdapters.ts';
 import {
@@ -128,6 +134,39 @@ import {
   submitSevenPokerChoice,
 } from '../games/sevenPoker.ts';
 import type { SevenPokerState } from '../games/sevenPoker.ts';
+import {
+  createSkullKingState,
+  decideSkullKingBotBid,
+  decideSkullKingBotCard,
+  forceSubmitPendingSkullKingBids,
+  forfeitSkullKingSeat,
+  playSkullKingCard,
+  startNextSkullKingRound,
+  startSkullKingMatch,
+  submitSkullKingBid,
+} from '../games/skullKing.ts';
+import type { SkullKingState } from '../games/skullKing.ts';
+import {
+  advanceCatchMindHints,
+  applyCatchMindDrawOp,
+  chooseCatchMindBotGuess,
+  createCatchMindState,
+  finishCatchMindRound,
+  forfeitCatchMindSeat,
+  selectCatchMindWord,
+  startCatchMindMatch,
+  startNextCatchMindRound,
+  submitCatchMindGuess,
+} from '../games/catchMind.ts';
+import type { CatchMindDrawOp, CatchMindState } from '../games/catchMind.ts';
+import {
+  applyIndianPokerAction,
+  createIndianPokerState,
+  decideIndianPokerBotAction,
+  forfeitIndianPokerSeat,
+  startIndianPokerHand,
+} from '../games/indianPoker.ts';
+import type { IndianPokerState } from '../games/indianPoker.ts';
 import type { AnyGameSnapshot, CreateRoomPayload } from '../games/snapshotTypes.ts';
 import {
   decideYachtBotAction,
@@ -219,7 +258,10 @@ type GameRoomState =
   | { gameType: 'president'; state: PresidentState }
   | { gameType: 'lexio'; state: LexioState }
   | { gameType: 'liar_game'; state: LiarGameState }
-  | { gameType: 'bluemarble'; state: MarbleState };
+  | { gameType: 'bluemarble'; state: MarbleState }
+  | { gameType: 'skull_king'; state: SkullKingState }
+  | { gameType: 'catch_mind'; state: CatchMindState }
+  | { gameType: 'indian_poker'; state: IndianPokerState };
 
 interface RoomInstance {
   roomId: string;
@@ -304,6 +346,12 @@ const GAME_ACTION_TYPES = new Set([
   'marble_buy',
   'marble_key_ok',
   'marble_travel',
+  'skull_king_bid',
+  'skull_king_play',
+  'catch_mind_select_word',
+  'catch_mind_draw',
+  'catch_mind_guess',
+  'catch_mind_skip',
   'reveal_cards',
 ]);
 
@@ -350,10 +398,16 @@ function parseGameType(raw: unknown): GameType {
     val === 'president' ||
     val === 'lexio' ||
     val === 'liar_game' ||
-    val === 'bluemarble'
+    val === 'bluemarble' ||
+    val === 'skull_king' ||
+    val === 'catch_mind' ||
+    val === 'indian_poker'
   ) {
     return val;
   }
+  if (val === 'skullKing') return 'skull_king';
+  if (val === 'catchMind') return 'catch_mind';
+  if (val === 'indianPoker') return 'indian_poker';
   return 'holdem';
 }
 
@@ -929,6 +983,64 @@ export class RealtimeEngine {
           seats: Array.from({ length: maxSeats }, () => null),
         }),
       };
+    } else if (gameType === 'skull_king') {
+      const maxSeats = Math.max(2, Math.min(6, Math.round(Number(rawSettings?.maxSeats) || 4)));
+      const ante = Math.max(10, Math.min(100000, Math.round(Number(rawSettings?.ante) || 100)));
+      game = {
+        gameType: 'skull_king',
+        state: createSkullKingState({
+          roomId,
+          hostId,
+          roomName,
+          maxSeats,
+          ante,
+          startingChips,
+          turnTimeoutSec,
+          rules: {
+            shortMode: Boolean(rawSettings?.skullKingShortMode),
+          },
+          seats: Array.from({ length: maxSeats }, () => null),
+        }),
+      };
+    } else if (gameType === 'catch_mind') {
+      const maxSeats = Math.max(2, Math.min(8, Math.round(Number(rawSettings?.maxSeats) || 4)));
+      const ante = Math.max(10, Math.min(100000, Math.round(Number(rawSettings?.ante) || 100)));
+      const drawTimeSec = Math.max(60, Math.min(90, Math.round(Number(rawSettings?.catchMindDrawTimeSec) || 75)));
+      const lapCount: 1 | 2 = rawSettings?.catchMindLapCount === 2 ? 2 : 1;
+      game = {
+        gameType: 'catch_mind',
+        state: createCatchMindState({
+          roomId,
+          hostId,
+          roomName,
+          maxSeats,
+          ante,
+          startingChips,
+          turnTimeoutSec,
+          rules: {
+            drawTimeSec,
+            lapCount,
+            allowMultipleCorrect: Boolean(rawSettings?.catchMindAllowMultiple),
+          },
+          seats: Array.from({ length: maxSeats }, () => null),
+        }),
+      };
+    } else if (gameType === 'indian_poker') {
+      const maxSeats = Math.max(2, Math.min(6, Math.round(Number(rawSettings?.maxSeats) || 4)));
+      const ante = Math.max(10, Math.min(100000, Math.round(Number(rawSettings?.ante) || 100)));
+      game = {
+        gameType: 'indian_poker',
+        state: createIndianPokerState({
+          roomId,
+          hostId,
+          roomName,
+          maxSeats,
+          ante,
+          startingChips,
+          turnTimeoutSec,
+          seats: Array.from({ length: maxSeats }, () => null),
+        }),
+      };
     } else {
       const maxSeats = Math.max(2, Math.min(5, Math.round(Number(rawSettings?.maxSeats) || 4)));
       const ante = Math.max(1, Math.min(100000, Math.round(Number(rawSettings?.ante) || 100)));
@@ -1008,11 +1120,19 @@ export class RealtimeEngine {
   private isRoomWaitingOrEnd(room: RoomInstance): boolean {
     const g = room.game;
     if (g.gameType === 'holdem') return g.state.street === 'WAITING' || g.state.street === 'SHOWDOWN';
-    if (g.gameType === 'seven_poker') return g.state.phase === 'WAITING' || g.state.phase === 'SHOWDOWN';
+    if (g.gameType === 'seven_poker' || g.gameType === 'indian_poker') {
+      return g.state.phase === 'WAITING' || g.state.phase === 'SHOWDOWN';
+    }
     if (g.gameType === 'seotda_2' || g.gameType === 'seotda_3') {
       return g.state.phase === 'WAITING' || (g.state.phase === 'SHOWDOWN' && !g.state.isRematch);
     }
-    if (g.gameType === 'liars_dice' || g.gameType === 'yacht_dice' || g.gameType === 'bluemarble') {
+    if (
+      g.gameType === 'liars_dice' ||
+      g.gameType === 'yacht_dice' ||
+      g.gameType === 'bluemarble' ||
+      g.gameType === 'skull_king' ||
+      g.gameType === 'catch_mind'
+    ) {
       return g.state.phase === 'WAITING' || g.state.phase === 'GAME_OVER';
     }
     return g.state.phase === 'WAITING' || g.state.phase === 'ROUND_END';
@@ -1071,6 +1191,12 @@ export class RealtimeEngine {
       g.state.seats[targetIdx] = makeLiarSeat(targetIdx, playerId, name, chips, isBot);
     } else if (g.gameType === 'bluemarble') {
       g.state.seats[targetIdx] = makeMarbleSeat(targetIdx, playerId, name, chips, isBot);
+    } else if (g.gameType === 'skull_king') {
+      g.state.seats[targetIdx] = makeSkullKingSeat(targetIdx, playerId, name, chips, isBot);
+    } else if (g.gameType === 'catch_mind') {
+      g.state.seats[targetIdx] = makeCatchMindSeat(targetIdx, playerId, name, chips, isBot);
+    } else if (g.gameType === 'indian_poker') {
+      g.state.seats[targetIdx] = makeIndianPokerSeat(targetIdx, playerId, name, chips, isBot);
     } else {
       g.state.seats[targetIdx] = makeLexioSeat(targetIdx, playerId, name, chips, isBot);
     }
@@ -1206,6 +1332,15 @@ export class RealtimeEngine {
     if (g.gameType === 'bluemarble') {
       return buildMarbleSnapshot(g.state, viewerPlayerId, room.chatMessages);
     }
+    if (g.gameType === 'skull_king') {
+      return buildSkullKingSnapshot(g.state, viewerPlayerId, room.chatMessages);
+    }
+    if (g.gameType === 'catch_mind') {
+      return buildCatchMindSnapshot(g.state, viewerPlayerId, room.chatMessages);
+    }
+    if (g.gameType === 'indian_poker') {
+      return buildIndianPokerSnapshot(g.state, viewerPlayerId, room.chatMessages);
+    }
     throw new Error('Unknown game type');
   }
 
@@ -1220,6 +1355,16 @@ export class RealtimeEngine {
     for (const client of room.clients.values()) {
       const snapshot = this.buildSnapshotForPlayer(room, client.playerId);
       this.sendJson(client.ws, { type: 'state', snapshot });
+    }
+  }
+
+  private broadcastCatchMindDraw(room: RoomInstance, op: CatchMindDrawOp): void {
+    room.lastActivityAt = Date.now();
+    const payload = JSON.stringify({ type: 'catch_mind_draw', op });
+    for (const client of room.clients.values()) {
+      if (client.ws.readyState === WS_OPEN_STATE) {
+        client.ws.send(payload);
+      }
     }
   }
 
@@ -1292,6 +1437,12 @@ export class RealtimeEngine {
       if (!startLiarGameRound(g.state).started) g.state.phase = 'WAITING';
     } else if (g.gameType === 'bluemarble') {
       if (!startMarbleMatch(g.state).started) g.state.phase = 'WAITING';
+    } else if (g.gameType === 'skull_king') {
+      if (!startSkullKingMatch(g.state, rand).started) g.state.phase = 'WAITING';
+    } else if (g.gameType === 'catch_mind') {
+      if (!startCatchMindMatch(g.state, rand).started) g.state.phase = 'WAITING';
+    } else if (g.gameType === 'indian_poker') {
+      if (!startIndianPokerHand(g.state, rand).started) g.state.phase = 'WAITING';
     }
 
     this.broadcastState(room);
@@ -2189,6 +2340,286 @@ export class RealtimeEngine {
           state.turnDeadline = null;
         }
       }
+      return;
+    }
+
+    // 13. SKULL KING
+    if (g.gameType === 'skull_king') {
+      const { state } = g;
+      if (state.phase === 'GAME_OVER') {
+        if (this.countPlayableWithChips(room) >= 2 || this.hasBotRebuyNeeded(room)) {
+          room.nextHandTimer = setTimeout(() => {
+            if (this.rooms.has(room.roomId) && !state.paused) this.startNextHandWithBotRebuy(room);
+          }, this.roundEndAutoNextMs);
+        }
+        return;
+      }
+      if (state.phase === 'WAITING') return;
+      if (state.phase === 'ROUND_END') {
+        room.runoutTimer = setTimeout(() => {
+          if (!this.rooms.has(room.roomId) || state.paused || state.phase !== 'ROUND_END') return;
+          startNextSkullKingRound(state, (max) => crypto.randomInt(max));
+          this.broadcastState(room);
+          this.scheduleNextStep(room);
+        }, 3000);
+        return;
+      }
+      if (state.phase === 'BIDDING') {
+        const pendingBot = state.seats.find((s) => s && s.inRound && s.isBot && s.bid === null);
+        if (pendingBot) {
+          room.botTimer = setTimeout(() => {
+            if (!this.rooms.has(room.roomId) || state.paused || state.phase !== 'BIDDING') return;
+            submitSkullKingBid(state, pendingBot.seatIndex, decideSkullKingBotBid(state, pendingBot.seatIndex));
+            this.broadcastState(room);
+            this.scheduleNextStep(room);
+          }, 360 + crypto.randomInt(260));
+          return;
+        }
+        if (state.turnTimeoutSec > 0 && state.turnDeadline) {
+          room.turnTimer = setTimeout(() => {
+            if (!this.rooms.has(room.roomId) || state.paused || state.phase !== 'BIDDING') return;
+            forceSubmitPendingSkullKingBids(state);
+            this.broadcastState(room);
+            this.scheduleNextStep(room);
+          }, Math.max(50, state.turnDeadline - Date.now()));
+        } else if (state.turnTimeoutSec === 0) {
+          const disconnectedBidders = state.seats.filter(
+            (s) => s && s.inRound && !s.isBot && s.bid === null && !s.connected
+          );
+          if (disconnectedBidders.length > 0) {
+            state.turnDeadline = Date.now() + disconnectDelay;
+            room.turnTimer = setTimeout(() => {
+              if (!this.rooms.has(room.roomId) || state.paused || state.phase !== 'BIDDING') return;
+              for (const s of state.seats) {
+                if (s && s.inRound && !s.isBot && s.bid === null && !s.connected) {
+                  submitSkullKingBid(state, s.seatIndex, decideSkullKingBotBid(state, s.seatIndex));
+                }
+              }
+              this.broadcastState(room);
+              this.scheduleNextStep(room);
+            }, disconnectDelay);
+          } else {
+            state.turnDeadline = null;
+          }
+        }
+        return;
+      }
+      if (state.phase === 'PLAYING' && state.currentTurnIndex >= 0) {
+        const activeSeat = state.seats[state.currentTurnIndex];
+        if (!activeSeat) return;
+        if (activeSeat.isBot) {
+          room.botTimer = setTimeout(() => {
+            if (!this.rooms.has(room.roomId) || state.paused || state.currentTurnIndex !== activeSeat.seatIndex) return;
+            const cardId = decideSkullKingBotCard(state, activeSeat.seatIndex);
+            if (cardId) playSkullKingCard(state, activeSeat.seatIndex, cardId);
+            this.broadcastState(room);
+            this.scheduleNextStep(room);
+          }, 560 + crypto.randomInt(340));
+          return;
+        }
+        if (state.turnTimeoutSec > 0 && state.turnDeadline) {
+          room.turnTimer = setTimeout(() => {
+            if (!this.rooms.has(room.roomId) || state.paused || state.currentTurnIndex !== activeSeat.seatIndex) return;
+            const cardId = decideSkullKingBotCard(state, activeSeat.seatIndex);
+            if (cardId) playSkullKingCard(state, activeSeat.seatIndex, cardId);
+            this.broadcastState(room);
+            this.scheduleNextStep(room);
+          }, Math.max(50, state.turnDeadline - Date.now()));
+        } else if (state.turnTimeoutSec === 0) {
+          if (!activeSeat.connected) {
+            state.turnDeadline = Date.now() + disconnectDelay;
+            room.turnTimer = setTimeout(() => {
+              if (!this.rooms.has(room.roomId) || state.paused || state.currentTurnIndex !== activeSeat.seatIndex) return;
+              const cardId = decideSkullKingBotCard(state, activeSeat.seatIndex);
+              if (cardId) playSkullKingCard(state, activeSeat.seatIndex, cardId);
+              this.broadcastState(room);
+              this.scheduleNextStep(room);
+            }, disconnectDelay);
+          } else {
+            state.turnDeadline = null;
+          }
+        }
+      }
+      return;
+    }
+
+    // 14. CATCH MIND
+    if (g.gameType === 'catch_mind') {
+      const { state } = g;
+      if (state.phase === 'GAME_OVER') {
+        if (this.countPlayableWithChips(room) >= 2 || this.hasBotRebuyNeeded(room)) {
+          room.nextHandTimer = setTimeout(() => {
+            if (this.rooms.has(room.roomId) && !state.paused) this.startNextHandWithBotRebuy(room);
+          }, this.roundEndAutoNextMs);
+        }
+        return;
+      }
+      if (state.phase === 'WAITING') return;
+      if (state.phase === 'ROUND_END') {
+        room.runoutTimer = setTimeout(() => {
+          if (!this.rooms.has(room.roomId) || state.paused || state.phase !== 'ROUND_END') return;
+          startNextCatchMindRound(state, (max) => crypto.randomInt(max));
+          this.broadcastState(room);
+          this.scheduleNextStep(room);
+        }, 3200);
+        return;
+      }
+      const drawerSeat = state.seats[state.drawerSeatIndex];
+      const drawerDisconnectDelay = Math.min(disconnectDelay, 20_000);
+      if (state.phase === 'WORD_SELECT') {
+        if (drawerSeat && !drawerSeat.isBot && !drawerSeat.connected) {
+          room.turnTimer = setTimeout(() => {
+            if (!this.rooms.has(room.roomId) || state.paused || state.phase !== 'WORD_SELECT') return;
+            finishCatchMindRound(state, 'drawer_disconnected');
+            this.broadcastState(room);
+            this.scheduleNextStep(room);
+          }, drawerDisconnectDelay);
+          return;
+        }
+        if (drawerSeat?.isBot) {
+          room.botTimer = setTimeout(() => {
+            if (!this.rooms.has(room.roomId) || state.paused || state.phase !== 'WORD_SELECT') return;
+            selectCatchMindWord(state, drawerSeat.seatIndex, 0);
+            this.broadcastState(room);
+            this.scheduleNextStep(room);
+          }, 550);
+          return;
+        }
+        const remaining = state.turnDeadline ? Math.max(50, state.turnDeadline - Date.now()) : 10_000;
+        room.turnTimer = setTimeout(() => {
+          if (!this.rooms.has(room.roomId) || state.paused || state.phase !== 'WORD_SELECT') return;
+          if (state.drawerSeatIndex >= 0 && state.wordChoices.length > 0) {
+            selectCatchMindWord(state, state.drawerSeatIndex, 0);
+          } else {
+            finishCatchMindRound(state, 'timeout');
+          }
+          this.broadcastState(room);
+          this.scheduleNextStep(room);
+        }, remaining);
+        return;
+      }
+      if (state.phase === 'DRAWING') {
+        if (drawerSeat && !drawerSeat.isBot && !drawerSeat.connected) {
+          const remainingTotal = state.turnDeadline ? Math.max(50, state.turnDeadline - Date.now()) : drawerDisconnectDelay;
+          const waitMs = Math.min(remainingTotal, drawerDisconnectDelay);
+          room.turnTimer = setTimeout(() => {
+            if (!this.rooms.has(room.roomId) || state.paused || state.phase !== 'DRAWING') return;
+            const currentDrawer = state.seats[state.drawerSeatIndex];
+            if (currentDrawer && !currentDrawer.connected) {
+              finishCatchMindRound(state, 'drawer_disconnected');
+              this.broadcastState(room);
+              this.scheduleNextStep(room);
+            } else {
+              this.scheduleNextStep(room);
+            }
+          }, waitMs);
+          return;
+        }
+
+        const now = Date.now();
+        if (advanceCatchMindHints(state, now).changed) {
+          this.broadcastState(room);
+        }
+        if (state.turnDeadline) {
+          const remaining = state.turnDeadline - now;
+          if (remaining <= 0) {
+            finishCatchMindRound(state, 'timeout');
+            this.broadcastState(room);
+            this.scheduleNextStep(room);
+            return;
+          }
+          let nextWait = remaining;
+          if (state.hintLevel < 1 && remaining > 30_000) nextWait = remaining - 30_000;
+          else if (state.hintLevel < 2 && remaining > 15_000) nextWait = remaining - 15_000;
+          room.turnTimer = setTimeout(() => {
+            if (!this.rooms.has(room.roomId) || state.paused || state.phase !== 'DRAWING') return;
+            const t = Date.now();
+            if (state.turnDeadline && t >= state.turnDeadline) {
+              finishCatchMindRound(state, 'timeout');
+              this.broadcastState(room);
+              this.scheduleNextStep(room);
+            } else {
+              advanceCatchMindHints(state, t);
+              this.broadcastState(room);
+              this.scheduleNextStep(room);
+            }
+          }, Math.max(50, nextWait));
+        }
+
+        // Gentle AI bot guessing during active drawing
+        const botGuessers = state.seats.filter(
+          (s) => Boolean(s && s.inRound && s.isBot && s.seatIndex !== state.drawerSeatIndex && !s.guessedThisRound)
+        );
+        if (botGuessers.length > 0 && state.strokes.length >= 1) {
+          room.botTimer = setTimeout(() => {
+            if (!this.rooms.has(room.roomId) || state.paused || state.phase !== 'DRAWING') return;
+            const pick = botGuessers[crypto.randomInt(botGuessers.length)];
+            if (!pick) return;
+            const guess = chooseCatchMindBotGuess(state, pick.seatIndex, (n) => crypto.randomInt(n));
+            const res = submitCatchMindGuess(state, pick.seatIndex, guess);
+            if (res.matched) {
+              this.pushChat(room, 'system', '시스템', `🎉 ${pick.name}님 정답! (+${res.pointsAwarded ?? 0}점)`, true);
+              this.clearRoomTimers(room);
+              this.broadcastState(room);
+              this.scheduleNextStep(room);
+            } else {
+              this.pushChat(room, pick.playerId, pick.name, guess, false);
+              this.broadcastState(room);
+              this.scheduleNextStep(room);
+            }
+          }, 4200 + crypto.randomInt(2600));
+        }
+      }
+      return;
+    }
+
+    // 15. INDIAN POKER
+    if (g.gameType === 'indian_poker') {
+      const { state } = g;
+      if (state.phase === 'SHOWDOWN') {
+        if (this.countPlayableWithChips(room) >= 2 || this.hasBotRebuyNeeded(room)) {
+          room.nextHandTimer = setTimeout(() => {
+            if (this.rooms.has(room.roomId) && !state.paused) this.startNextHandWithBotRebuy(room);
+          }, this.roundEndAutoNextMs);
+        }
+        return;
+      }
+      if (state.phase === 'WAITING' || state.currentTurnIndex < 0) return;
+      const activeSeat = state.seats[state.currentTurnIndex];
+      if (!activeSeat) return;
+      if (activeSeat.isBot) {
+        room.botTimer = setTimeout(() => {
+          if (!this.rooms.has(room.roomId) || state.paused || state.currentTurnIndex !== activeSeat.seatIndex) return;
+          const dec = decideIndianPokerBotAction(state, activeSeat.seatIndex, (n) => crypto.randomInt(n));
+          applyIndianPokerAction(state, activeSeat.seatIndex, dec.action, dec.amount);
+          this.broadcastState(room);
+          this.scheduleNextStep(room);
+        }, 620 + crypto.randomInt(380));
+        return;
+      }
+      if (state.turnTimeoutSec > 0 && state.turnDeadline) {
+        const remaining = Math.max(50, state.turnDeadline - Date.now());
+        room.turnTimer = setTimeout(() => {
+          if (!this.rooms.has(room.roomId) || state.paused || state.currentTurnIndex !== activeSeat.seatIndex) return;
+          const canCheck = state.currentBet === activeSeat.currentBet;
+          applyIndianPokerAction(state, activeSeat.seatIndex, canCheck ? 'CHECK' : 'FOLD');
+          this.broadcastState(room);
+          this.scheduleNextStep(room);
+        }, remaining);
+      } else if (state.turnTimeoutSec === 0) {
+        if (!activeSeat.connected) {
+          state.turnDeadline = Date.now() + disconnectDelay;
+          room.turnTimer = setTimeout(() => {
+            if (!this.rooms.has(room.roomId) || state.paused || state.currentTurnIndex !== activeSeat.seatIndex) return;
+            const canCheck = state.currentBet === activeSeat.currentBet;
+            applyIndianPokerAction(state, activeSeat.seatIndex, canCheck ? 'CHECK' : 'FOLD');
+            this.broadcastState(room);
+            this.scheduleNextStep(room);
+          }, disconnectDelay);
+        } else {
+          state.turnDeadline = null;
+        }
+      }
     }
   }
 
@@ -2222,6 +2653,12 @@ export class RealtimeEngine {
       forfeitLiarSeat(g.state, seatIdx);
     } else if (g.gameType === 'bluemarble') {
       forfeitMarbleSeat(g.state, seatIdx);
+    } else if (g.gameType === 'skull_king') {
+      forfeitSkullKingSeat(g.state, seatIdx);
+    } else if (g.gameType === 'catch_mind') {
+      forfeitCatchMindSeat(g.state, seatIdx);
+    } else if (g.gameType === 'indian_poker') {
+      forfeitIndianPokerSeat(g.state, seatIdx);
     }
 
     const remainingSeat = g.state.seats[seatIdx];
@@ -2724,6 +3161,8 @@ export class RealtimeEngine {
       else if (g.gameType === 'seven_poker') res = applySevenPokerAction(g.state, seatIdx, action, amount);
       else if (g.gameType === 'seotda_2' || g.gameType === 'seotda_3') {
         res = applySeotdaAction(g.state, seatIdx, action, amount);
+      } else if (g.gameType === 'indian_poker') {
+        res = applyIndianPokerAction(g.state, seatIdx, action, amount);
       }
 
       if (!res.ok) {
@@ -3155,6 +3594,102 @@ export class RealtimeEngine {
       return;
     }
 
+    if (type === 'skull_king_bid' && g.gameType === 'skull_king') {
+      const seatIdx = g.state.seats.findIndex((s) => s?.playerId === conn.playerId);
+      if (seatIdx === -1) return;
+      const res = submitSkullKingBid(g.state, seatIdx, Number(msg.bid));
+      if (!res.ok) {
+        this.sendJson(ws, { type: 'error', message: res.error || '예측 승수 선택 오류' });
+        return;
+      }
+      this.clearRoomTimers(room);
+      this.broadcastState(room);
+      this.scheduleNextStep(room);
+      return;
+    }
+
+    if (type === 'skull_king_play' && g.gameType === 'skull_king') {
+      const seatIdx = g.state.seats.findIndex((s) => s?.playerId === conn.playerId);
+      if (seatIdx === -1) return;
+      const res = playSkullKingCard(g.state, seatIdx, String(msg.cardId || ''));
+      if (!res.ok) {
+        this.sendJson(ws, { type: 'error', message: res.error || '카드를 낼 수 없습니다.' });
+        return;
+      }
+      this.clearRoomTimers(room);
+      this.broadcastState(room);
+      this.scheduleNextStep(room);
+      return;
+    }
+
+    if (type === 'catch_mind_select_word' && g.gameType === 'catch_mind') {
+      const seatIdx = g.state.seats.findIndex((s) => s?.playerId === conn.playerId);
+      if (seatIdx === -1) return;
+      const res = selectCatchMindWord(g.state, seatIdx, Number(msg.choiceIndex));
+      if (!res.ok) {
+        this.sendJson(ws, { type: 'error', message: res.error || '제시어 선택 오류' });
+        return;
+      }
+      this.clearRoomTimers(room);
+      this.broadcastState(room);
+      this.scheduleNextStep(room);
+      return;
+    }
+
+    if (type === 'catch_mind_draw' && g.gameType === 'catch_mind') {
+      const seatIdx = g.state.seats.findIndex((s) => s?.playerId === conn.playerId);
+      if (seatIdx === -1) return;
+      const opObj = msg.op && typeof msg.op === 'object' ? (msg.op as CatchMindDrawOp) : (msg as unknown as CatchMindDrawOp);
+      const prevStrokeCount = g.state.strokes.length;
+      const res = applyCatchMindDrawOp(g.state, seatIdx, opObj);
+      if (!res.ok) {
+        this.sendJson(ws, { type: 'error', message: res.error || '그리기 오류' });
+        return;
+      }
+      if (res.sanitizedOp) {
+        this.broadcastCatchMindDraw(room, res.sanitizedOp);
+      }
+      // Start bot guessing timer once the drawer begins drawing
+      if (prevStrokeCount === 0 && g.state.strokes.length > 0 && !room.botTimer) {
+        this.scheduleNextStep(room);
+      }
+      return;
+    }
+
+    if (type === 'catch_mind_skip' && g.gameType === 'catch_mind') {
+      const seatIdx = g.state.seats.findIndex((s) => s?.playerId === conn.playerId);
+      if (seatIdx === -1 || seatIdx !== g.state.drawerSeatIndex) return;
+      finishCatchMindRound(g.state, 'skip');
+      this.clearRoomTimers(room);
+      this.broadcastState(room);
+      this.scheduleNextStep(room);
+      return;
+    }
+
+    if (type === 'catch_mind_guess' && g.gameType === 'catch_mind') {
+      const seatIdx = g.state.seats.findIndex((s) => s?.playerId === conn.playerId);
+      if (seatIdx === -1) return;
+      const text = String(msg.text || '').trim().slice(0, 60);
+      if (!text) return;
+      const res = submitCatchMindGuess(g.state, seatIdx, text);
+      if (!res.ok) {
+        this.sendJson(ws, { type: 'error', message: res.error || '정답 입력 오류' });
+        return;
+      }
+      if (res.matched) {
+        this.pushChat(room, 'system', '시스템', `🎉 ${conn.playerName}님 정답! (+${res.pointsAwarded ?? 0}점)`, true);
+        if (res.roundEnded) {
+          this.clearRoomTimers(room);
+        }
+        this.broadcastState(room);
+        if (res.roundEnded) this.scheduleNextStep(room);
+      } else {
+        this.pushChat(room, conn.playerId, conn.playerName, text, false);
+        this.broadcastState(room);
+      }
+      return;
+    }
+
     if (type === 'reveal_cards' && g.gameType === 'holdem') {
       if (g.state.street !== 'SHOWDOWN') return;
       const seat = g.state.seats.find((s) => s?.playerId === conn.playerId);
@@ -3168,6 +3703,23 @@ export class RealtimeEngine {
     if (type === 'chat') {
       const text = String(msg.text || '').trim().slice(0, 120);
       if (!text) return;
+      if (g.gameType === 'catch_mind' && g.state.phase === 'DRAWING') {
+        const seatIdx = g.state.seats.findIndex((s) => s?.playerId === conn.playerId);
+        if (seatIdx !== -1 && seatIdx !== g.state.drawerSeatIndex) {
+          if (g.state.paused) {
+            this.sendJson(ws, { type: 'error', message: '게임이 일시정지 중입니다.' });
+            return;
+          }
+          const res = submitCatchMindGuess(g.state, seatIdx, text);
+          if (res.ok && res.matched) {
+            this.pushChat(room, 'system', '시스템', `🎉 ${conn.playerName}님 정답! (+${res.pointsAwarded ?? 0}점)`, true);
+            if (res.roundEnded) this.clearRoomTimers(room);
+            this.broadcastState(room);
+            if (res.roundEnded) this.scheduleNextStep(room);
+            return;
+          }
+        }
+      }
       this.pushChat(room, conn.playerId, conn.playerName, text, false);
       this.broadcastState(room);
       return;

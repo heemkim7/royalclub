@@ -695,4 +695,294 @@ test('Liar Game hides other players votes during VOTING and reveals them once vo
   }
 });
 
+test('Skull King hides hands & secret bids until PLAYING, blocks actions when paused, and auto-acts on disconnect', async () => {
+  const engine = new RealtimeEngine({
+    pingIntervalMs: 0,
+    disconnectTurnTimeoutMs: 60,
+  });
+
+  try {
+    const p1 = connectClient(engine);
+    sendMsg(p1.handle, {
+      type: 'create_room',
+      gameType: 'skull_king',
+      playerName: '선장1',
+      settings: {
+        startingChips: 10000,
+        ante: 100,
+        maxSeats: 2,
+        turnTimeoutSec: 0,
+        skullKingShortMode: true,
+      },
+    });
+    const { roomId, playerId: id1 } = p1.ws.latestOf<{ roomId: string; playerId: string }>('session')!;
+    const p2 = connectClient(engine);
+    sendMsg(p2.handle, { type: 'join_room', roomId, playerName: '선원2' });
+    const { playerId: id2 } = p2.ws.latestOf<{ playerId: string }>('session')!;
+
+    sendMsg(p1.handle, { type: 'start_game', clientSeq: 1 });
+
+    // 1. In BIDDING, each player sees ONLY own hand and own bid; opponent hand is null and bid is hidden until PLAYING
+    const bidStartP1 = p1.ws.latestOf<{
+      snapshot: {
+        phase: string;
+        maxRounds: number;
+        seats: ({
+          playerId: string;
+          hand: unknown[] | null;
+          handCount: number;
+          bidSubmitted: boolean;
+          bid: number | null;
+        } | null)[];
+      };
+    }>('state')!;
+    assert.equal(bidStartP1.snapshot.phase, 'BIDDING');
+    assert.equal(bidStartP1.snapshot.maxRounds, 5);
+    assert.equal(bidStartP1.snapshot.seats.find((s) => s?.playerId === id1)?.hand?.length, 1);
+    assert.equal(bidStartP1.snapshot.seats.find((s) => s?.playerId === id2)?.hand, null);
+    assert.equal(bidStartP1.snapshot.seats.find((s) => s?.playerId === id2)?.handCount, 1);
+
+    // P1 submits bid = 1
+    sendMsg(p1.handle, { type: 'skull_king_bid', bid: 1, clientSeq: 2 });
+
+    const p2Mid = p2.ws.latestOf<{
+      snapshot: {
+        phase: string;
+        seats: ({ playerId: string; bidSubmitted: boolean; bid: number | null } | null)[];
+      };
+    }>('state')!;
+    assert.equal(p2Mid.snapshot.phase, 'BIDDING');
+    // P2 sees bidSubmitted=true for P1, but P1's bid value stays hidden (null)!
+    assert.equal(p2Mid.snapshot.seats.find((s) => s?.playerId === id1)?.bidSubmitted, true);
+    assert.equal(p2Mid.snapshot.seats.find((s) => s?.playerId === id1)?.bid, null);
+
+    // P1 pauses room -> P2 bid rejected while paused
+    sendMsg(p1.handle, { type: 'toggle_pause', clientSeq: 3 });
+    sendMsg(p2.handle, { type: 'skull_king_bid', bid: 0, clientSeq: 1 });
+    assert.ok(p2.ws.latestOf<{ message: string }>('error')?.message.includes('일시정지'));
+
+    // Unpause -> P2 disconnects while BIDDING (turnTimeoutSec=0) -> auto-bid completes and reveals both bids in PLAYING!
+    sendMsg(p1.handle, { type: 'toggle_pause', clientSeq: 4 });
+    p2.handle.onClose();
+    await new Promise((r) => setTimeout(r, 120));
+
+    const playSnap = p1.ws.latestOf<{
+      snapshot: {
+        phase: string;
+        currentTurnIndex: number;
+        playableCardIds: string[];
+        seats: ({ playerId: string; bid: number | null } | null)[];
+      };
+    }>('state')!;
+    assert.equal(playSnap.snapshot.phase, 'PLAYING');
+    assert.equal(playSnap.snapshot.seats.find((s) => s?.playerId === id1)?.bid, 1);
+    assert.equal(typeof playSnap.snapshot.seats.find((s) => s?.playerId === id2)?.bid, 'number');
+  } finally {
+    engine.dispose();
+  }
+});
+
+test('CatchMind RealtimeEngine: word privacy, chat-guess non-leak, <16KB draw sync, reconnect stroke recovery, pause, and drawer disconnect', async () => {
+  const engine = new RealtimeEngine({
+    pingIntervalMs: 0,
+    disconnectTurnTimeoutMs: 70,
+  });
+
+  try {
+    const drawer = connectClient(engine);
+    sendMsg(drawer.handle, {
+      type: 'create_room',
+      gameType: 'catchMind',
+      playerName: 'Drawer',
+      settings: { startingChips: 10000, ante: 100, catchMindDrawTimeSec: 60, catchMindLapCount: 1, maxSeats: 4 },
+    });
+    const { roomId, playerId: drawerId } = drawer.ws.latestOf<{ roomId: string; playerId: string }>('session')!;
+    const guesser = connectClient(engine);
+    sendMsg(guesser.handle, { type: 'join_room', roomId, playerName: 'Guesser' });
+    const guesserSession = guesser.ws.latestOf<{ playerId: string; seatToken: string }>('session')!;
+    const spectator = connectClient(engine);
+    sendMsg(spectator.handle, { type: 'join_room', roomId, playerName: 'Spec' });
+    sendMsg(spectator.handle, { type: 'stand_up', clientSeq: 1 });
+
+    sendMsg(drawer.handle, { type: 'start_game', clientSeq: 1 });
+
+    // WORD_SELECT: only drawer gets wordChoices
+    const selDrawer = drawer.ws.latestOf<{ snapshot: { phase: string; wordChoices: { word: string }[] | null } }>('state')!;
+    const selGuesser = guesser.ws.latestOf<{ snapshot: { phase: string; wordChoices: unknown[] | null } }>('state')!;
+    assert.equal(selDrawer.snapshot.phase, 'WORD_SELECT');
+    assert.equal(selDrawer.snapshot.wordChoices?.length, 3);
+    assert.equal(selGuesser.snapshot.wordChoices, null);
+    const chosenWord = selDrawer.snapshot.wordChoices![0].word;
+
+    sendMsg(drawer.handle, { type: 'catch_mind_select_word', choiceIndex: 0, clientSeq: 2 });
+
+    // DRAWING privacy: drawer sees currentWord; guesser & spectator see null
+    const dSnap = drawer.ws.latestOf<{ snapshot: { phase: string; currentWord: string | null } }>('state')!;
+    const gSnap = guesser.ws.latestOf<{ snapshot: { phase: string; currentWord: string | null; wordLength: number } }>('state')!;
+    const sSnap = spectator.ws.latestOf<{ snapshot: { phase: string; currentWord: string | null } }>('state')!;
+    assert.equal(dSnap.snapshot.phase, 'DRAWING');
+    assert.equal(dSnap.snapshot.currentWord, chosenWord);
+    assert.equal(gSnap.snapshot.currentWord, null);
+    assert.equal(sSnap.snapshot.currentWord, null);
+    assert.equal(gSnap.snapshot.wordLength, Array.from(chosenWord).length);
+
+    // Continuous batched drawing stays strictly < 16KB per message
+    const startPayload = JSON.stringify({
+      type: 'catch_mind_draw',
+      op: { op: 'start', strokeId: 'live-1', color: '#3B82F6', width: 6, points: [100, 100, 140, 150] },
+    });
+    assert.ok(Buffer.byteLength(startPayload, 'utf8') < MAX_WS_PAYLOAD_BYTES);
+    drawer.handle.onMessage(startPayload);
+    for (let b = 0; b < 5; b++) {
+      const pts: number[] = [];
+      for (let k = 0; k < 40; k++) {
+        pts.push(Math.min(999, 140 + b * 40 + k), Math.min(999, 150 + k * 2));
+      }
+      const batchPayload = JSON.stringify({
+        type: 'catch_mind_draw',
+        op: { op: 'append', strokeId: 'live-1', points: pts },
+      });
+      assert.ok(Buffer.byteLength(batchPayload, 'utf8') < MAX_WS_PAYLOAD_BYTES, 'Draw batch exceeded 16KB limit');
+      drawer.handle.onMessage(batchPayload);
+    }
+
+    // Reconnecting guesser receives full stroke history on snapshot!
+    const reconnected = connectClient(engine);
+    sendMsg(reconnected.handle, {
+      type: 'join_room',
+      roomId,
+      playerName: 'Guesser',
+      seatToken: guesserSession.seatToken,
+    });
+    const recSnap = reconnected.ws.latestOf<{ snapshot: { strokes: { id: string; points: number[] }[]; currentWord: string | null } }>('state')!;
+    assert.equal(recSnap.snapshot.currentWord, null);
+    assert.equal(recSnap.snapshot.strokes.length, 1);
+    assert.equal(recSnap.snapshot.strokes[0].id, 'live-1');
+    assert.equal(recSnap.snapshot.strokes[0].points.length, 4 + 5 * 80);
+
+    // Pause blocks drawing and chat guessing
+    sendMsg(drawer.handle, { type: 'toggle_pause', clientSeq: 3 });
+    sendMsg(drawer.handle, { type: 'catch_mind_draw', op: { op: 'clear' }, clientSeq: 4 });
+    assert.ok(drawer.ws.latestOf<{ message: string }>('error')?.message.includes('일시정지'));
+    sendMsg(reconnected.handle, { type: 'chat', text: chosenWord, clientSeq: 5 });
+    assert.ok(reconnected.ws.latestOf<{ message: string }>('error')?.message.includes('일시정지'));
+
+    // Unpause -> submitting exact word via chat scores points WITHOUT leaking secret word in chatMessages
+    sendMsg(drawer.handle, { type: 'toggle_pause', clientSeq: 6 });
+    sendMsg(reconnected.handle, { type: 'chat', text: ` ${chosenWord} `, clientSeq: 7 });
+    const afterGuess = reconnected.ws.latestOf<{
+      snapshot: {
+        phase: string;
+        chatMessages: { text: string; isSystem?: boolean }[];
+        seats: ({ playerId: string; totalScore: number } | null)[];
+      };
+    }>('state')!;
+    assert.equal(afterGuess.snapshot.phase, 'ROUND_END');
+    assert.equal(afterGuess.snapshot.seats.find((s) => s?.playerId === guesserSession.playerId)?.totalScore, 3);
+    assert.equal(afterGuess.snapshot.seats.find((s) => s?.playerId === drawerId)?.totalScore, 2);
+    assert.ok(!afterGuess.snapshot.chatMessages.some((m) => m.text.trim() === chosenWord));
+
+    // Drawer disconnect test in a fresh room advances round to ROUND_END after timeout
+    const d2 = connectClient(engine);
+    sendMsg(d2.handle, {
+      type: 'create_room',
+      gameType: 'catch_mind',
+      playerName: 'D2',
+      settings: { startingChips: 10000, ante: 100, catchMindDrawTimeSec: 60 },
+    });
+    const r2 = d2.ws.latestOf<{ roomId: string }>('session')!.roomId;
+    const g2 = connectClient(engine);
+    sendMsg(g2.handle, { type: 'join_room', roomId: r2, playerName: 'G2' });
+    sendMsg(d2.handle, { type: 'start_game', clientSeq: 1 });
+    sendMsg(d2.handle, { type: 'catch_mind_select_word', choiceIndex: 0, clientSeq: 2 });
+    d2.handle.onClose();
+    await new Promise((r) => setTimeout(r, 140));
+    const afterDisc = g2.ws.latestOf<{ snapshot: { phase: string } }>('state')!;
+    assert.equal(afterDisc.snapshot.phase, 'ROUND_END');
+  } finally {
+    engine.dispose();
+  }
+});
+
+test('Indian Poker RealtimeEngine: hides only own card during BETTING, spectator sees all, SHOWDOWN reveals all, pause blocks, disconnect auto check/fold', async () => {
+  const engine = new RealtimeEngine({
+    pingIntervalMs: 0,
+    disconnectTurnTimeoutMs: 70,
+  });
+
+  try {
+    const p1 = connectClient(engine);
+    sendMsg(p1.handle, {
+      type: 'create_room',
+      gameType: 'indianPoker',
+      playerName: 'P1',
+      settings: { startingChips: 10000, ante: 100, turnTimeoutSec: 0, maxSeats: 3 },
+    });
+    const { roomId, playerId: id1 } = p1.ws.latestOf<{ roomId: string; playerId: string }>('session')!;
+    const p2 = connectClient(engine);
+    sendMsg(p2.handle, { type: 'join_room', roomId, playerName: 'P2' });
+    const id2 = p2.ws.latestOf<{ playerId: string }>('session')!.playerId;
+    const spec = connectClient(engine);
+    sendMsg(spec.handle, { type: 'join_room', roomId, playerName: 'Spectator' });
+    sendMsg(spec.handle, { type: 'stand_up', clientSeq: 1 });
+
+    sendMsg(p1.handle, { type: 'start_game', clientSeq: 1 });
+
+    const s1 = p1.ws.latestOf<{
+      snapshot: { phase: string; seats: ({ playerId: string; card: { rank: number } | null; isTurn: boolean } | null)[] };
+    }>('state')!;
+    const s2 = p2.ws.latestOf<{
+      snapshot: { phase: string; seats: ({ playerId: string; card: { rank: number } | null; isTurn: boolean } | null)[] };
+    }>('state')!;
+    const ss = spec.ws.latestOf<{
+      snapshot: { phase: string; seats: ({ playerId: string; card: { rank: number } | null } | null)[] };
+    }>('state')!;
+
+    assert.equal(s1.snapshot.phase, 'BETTING');
+    // P1 sees P2's card, NEVER own card
+    assert.equal(s1.snapshot.seats.find((s) => s?.playerId === id1)?.card, null);
+    assert.ok(s1.snapshot.seats.find((s) => s?.playerId === id2)?.card);
+    // P2 sees P1's card, NEVER own card
+    assert.equal(s2.snapshot.seats.find((s) => s?.playerId === id2)?.card, null);
+    assert.ok(s2.snapshot.seats.find((s) => s?.playerId === id1)?.card);
+    // Spectator sees ALL cards!
+    assert.ok(ss.snapshot.seats.find((s) => s?.playerId === id1)?.card);
+    assert.ok(ss.snapshot.seats.find((s) => s?.playerId === id2)?.card);
+
+    // Pause blocks action
+    const turnId = s1.snapshot.seats.find((s) => s?.isTurn)!.playerId;
+    const turnConn = turnId === id1 ? p1 : p2;
+    const waitConn = turnId === id1 ? p2 : p1;
+    sendMsg(p1.handle, { type: 'toggle_pause', clientSeq: 2 });
+    sendMsg(turnConn.handle, { type: 'action', action: 'CHECK', clientSeq: 10 });
+    assert.ok(turnConn.ws.latestOf<{ message: string }>('error')?.message.includes('일시정지'));
+
+    // Unpause -> disconnected active player auto-checks/folds -> progresses cleanly
+    sendMsg(p1.handle, { type: 'toggle_pause', clientSeq: 3 });
+    turnConn.handle.onClose();
+    await new Promise((r) => setTimeout(r, 140));
+    const afterTurn = waitConn.ws.latestOf<{
+      snapshot: { phase: string; seats: ({ playerId: string; card: { rank: number } | null; isTurn: boolean } | null)[] };
+    }>('state')!;
+    assert.equal(
+      afterTurn.snapshot.phase === 'SHOWDOWN' || afterTurn.snapshot.seats.find((s) => s?.playerId !== turnId)?.isTurn === true,
+      true
+    );
+
+    // Finish hand if still betting -> SHOWDOWN reveals own card too
+    if (afterTurn.snapshot.phase === 'BETTING') {
+      sendMsg(waitConn.handle, { type: 'action', action: 'CHECK', clientSeq: 20 });
+    }
+    const endSnap = waitConn.ws.latestOf<{
+      snapshot: { phase: string; seats: ({ playerId: string; card: { rank: number } | null } | null)[] };
+    }>('state')!;
+    assert.equal(endSnap.snapshot.phase, 'SHOWDOWN');
+    assert.ok(endSnap.snapshot.seats.find((s) => s?.playerId === id1)?.card);
+    assert.ok(endSnap.snapshot.seats.find((s) => s?.playerId === id2)?.card);
+  } finally {
+    engine.dispose();
+  }
+});
+
+
 

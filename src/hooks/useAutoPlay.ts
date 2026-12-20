@@ -5,6 +5,7 @@ import { findValidLexioMoves } from '../games/lexio';
 import { isValidLiarsBid } from '../games/liarsDice';
 import { findValidPresidentMoves } from '../games/president';
 import { pickBestSeotdaPairFrom3 } from '../games/seotda';
+import { decideSkullKingBotBid, decideSkullKingBotCard } from '../games/skullKing';
 import type { AnyGameSnapshot } from '../games/snapshotTypes';
 import { evaluateYachtCategory, YACHT_CATEGORIES } from '../games/yachtDice';
 import type { ActionKind } from '../poker/types';
@@ -37,6 +38,9 @@ export interface AutoPlayActions {
   sendMarbleBuy: (targetLevel: number) => void;
   sendMarbleKeyOk: () => void;
   sendMarbleTravel: (targetTileIndex: number) => void;
+  sendSkullKingBid: (bid: number) => void;
+  sendSkullKingPlay: (cardId: string) => void;
+  sendCatchMindWord: (choiceIndex: number) => void;
 }
 
 interface UseAutoPlayParams {
@@ -311,6 +315,49 @@ export function useAutoPlay({ enabled, snapshot, actions }: UseAutoPlayParams): 
           turnKey = `mb_travel:${g.matchNumber}:${g.roundNumber}`;
           run = () => actionsRef.current.sendMarbleTravel(0);
         }
+      }
+    } else if (g.gameType === 'skull_king') {
+      const seat = g.seats[youIdx];
+      if (g.phase === 'BIDDING' && seat && seat.inRound && !seat.bidSubmitted && seat.hand) {
+        turnKey = `sk_bid:${g.matchNumber}:${g.roundNumber}:${youIdx}`;
+        run = () => {
+          const fakeState = { roundNumber: g.roundNumber, seats: [{ hand: seat.hand! }] };
+          const bid = decideSkullKingBotBid(fakeState as Parameters<typeof decideSkullKingBotBid>[0], 0);
+          actionsRef.current.sendSkullKingBid(bid);
+        };
+      } else if (g.phase === 'PLAYING' && g.currentTurnIndex === youIdx && seat && seat.inRound) {
+        turnKey = `sk_play:${g.matchNumber}:${g.roundNumber}:${g.trickNumber}:${seat.handCount}:${g.currentTrick.length}`;
+        run = () => {
+          const cardId =
+            g.playableCardIds[0] ??
+            (seat.hand && seat.hand.length > 0
+              ? decideSkullKingBotCard(
+                  {
+                    roundNumber: g.roundNumber,
+                    trickNumber: g.trickNumber,
+                    currentTrick: g.currentTrick,
+                    seats: g.seats.map((s) => (s ? { ...s, hand: s.hand ?? [] } : null)),
+                  } as Parameters<typeof decideSkullKingBotCard>[0],
+                  youIdx
+                )
+              : '');
+          if (cardId) actionsRef.current.sendSkullKingPlay(cardId);
+        };
+      }
+    } else if (g.gameType === 'catch_mind') {
+      if (g.phase === 'WORD_SELECT' && g.drawerSeatIndex === youIdx && g.wordChoices && g.wordChoices.length > 0) {
+        turnKey = `cm_word:${g.matchNumber}:${g.roundNumber}`;
+        run = () => actionsRef.current.sendCatchMindWord(0);
+      }
+    } else if (g.gameType === 'indian_poker') {
+      if (g.phase === 'BETTING' && g.currentTurnIndex === youIdx) {
+        const va = g.validActions;
+        turnKey = `ip:${g.handNumber}:${g.currentBet}`;
+        run = () => {
+          if (va.canCheck) actionsRef.current.sendAction('CHECK');
+          else if (va.canCall) actionsRef.current.sendAction('CALL');
+          else actionsRef.current.sendAction('FOLD');
+        };
       }
     }
 

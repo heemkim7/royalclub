@@ -176,6 +176,42 @@ function GameCardEmblem({ gameType }: { gameType: GameType }) {
       </svg>
     );
   }
+  if (gameType === 'skull_king') {
+    return (
+      <svg viewBox="0 0 64 46" className="h-11 w-14 shrink-0" aria-hidden="true">
+        <rect x="7" y="5" width="23" height="34" rx="4" fill="#0B192C" stroke="#38BDF8" strokeWidth="1.6" transform="rotate(-8 18 22)" />
+        <circle cx="18" cy="20" r="6" fill="#0284C7" stroke="#BAE6FD" strokeWidth="1.2" transform="rotate(-8 18 22)" />
+        <path d="M13 28Q18 24 23 28" stroke="#7DD3FC" strokeWidth="2" fill="none" transform="rotate(-8 18 22)" />
+        <rect x="31" y="5" width="25" height="35" rx="4" fill="#18121E" stroke="#D4AF37" strokeWidth="1.8" transform="rotate(8 43 22)" />
+        <path d="M37 15L40 19L43.5 14L47 19L50 15L49 21H38Z" fill="#FACC15" transform="rotate(8 43 22)" />
+        <circle cx="43.5" cy="27" r="5" fill="#F5F2EB" transform="rotate(8 43 22)" />
+        <circle cx="41.8" cy="26.5" r="1.1" fill="#18121E" transform="rotate(8 43 22)" />
+        <circle cx="45.2" cy="26.5" r="1.1" fill="#18121E" transform="rotate(8 43 22)" />
+      </svg>
+    );
+  }
+  if (gameType === 'catch_mind') {
+    return (
+      <svg viewBox="0 0 64 46" className="h-11 w-14 shrink-0" aria-hidden="true">
+        <rect x="8" y="6" width="38" height="32" rx="6" fill="#FFFDF8" stroke="#F472B6" strokeWidth="1.8" />
+        <path d="M14 28Q22 14 30 24T40 16" stroke="#EC4899" strokeWidth="2.5" strokeLinecap="round" fill="none" />
+        <circle cx="17" cy="14" r="2.2" fill="#3B82F6" />
+        <circle cx="24" cy="12" r="2.2" fill="#22C55E" />
+        <circle cx="31" cy="13" r="2.2" fill="#EAB308" />
+        <path d="M40 30L53 12L57 15L44 33L38 35Z" fill="#F59E0B" stroke="#78350F" strokeWidth="1" />
+      </svg>
+    );
+  }
+  if (gameType === 'indian_poker') {
+    return (
+      <svg viewBox="0 0 64 46" className="h-11 w-14 shrink-0" aria-hidden="true">
+        <rect x="8" y="6" width="23" height="34" rx="4" fill="#1E293B" stroke="#D4AF37" strokeWidth="1.6" transform="rotate(-10 19 23)" />
+        <text x="19" y="29" textAnchor="middle" fontSize="16" fontWeight="900" fill="#F5E0A3" transform="rotate(-10 19 23)">?</text>
+        <rect x="31" y="6" width="24" height="34" rx="4" fill="#FFFDF8" stroke="#FB7185" strokeWidth="1.8" transform="rotate(9 43 23)" />
+        <text x="43" y="29" textAnchor="middle" fontSize="15" fontWeight="900" fill="#E11D48" transform="rotate(9 43 23)">10</text>
+      </svg>
+    );
+  }
   return (
     <svg viewBox="0 0 64 46" className="h-11 w-14 shrink-0" aria-hidden="true">
       <rect x="10" y="7" width="22" height="32" rx="4" fill="#2A1042" stroke="#D4AF37" strokeWidth="1.6" transform="rotate(-8 21 23)" />
@@ -187,9 +223,9 @@ function GameCardEmblem({ gameType }: { gameType: GameType }) {
 }
 
 const CATEGORY_TABS: { id: GameCategory; label: string }[] = [
-  { id: 'all', label: '전체 게임 (13)' },
-  { id: 'card', label: '카드 · 화투 (7)' },
-  { id: 'board', label: '보드 · 주사위 (6)' },
+  { id: 'all', label: '전체 게임 (16)' },
+  { id: 'card', label: '카드 · 화투 (9)' },
+  { id: 'board', label: '보드 · 파티 (7)' },
 ];
 
 export const GameSelectScreen: React.FC<GameSelectScreenProps> = ({
@@ -299,7 +335,7 @@ export const GameSelectScreen: React.FC<GameSelectScreenProps> = ({
               오늘 밤, 어떤 게임을 열까요?
             </h1>
             <p className="mt-2 text-sm sm:text-base short:text-xs text-[#C4CEC8] leading-relaxed">
-              블랙잭·원카드·라이어게임·부루마블부터 홀덤·섯다·고스톱·야추·렉시오까지 13종의 파티&카지노 게임을 친구·AI와 실시간으로 즐기세요.
+              캐치마인드·인디언포커·스컬킹·블랙잭·원카드·부루마블부터 홀덤·섯다·고스톱·야추·렉시오까지 16종의 파티&카지노 게임을 친구·AI와 실시간으로 즐기세요.
             </p>
           </div>
 
@@ -503,7 +539,7 @@ export const GameSelectScreen: React.FC<GameSelectScreenProps> = ({
           <Users className="h-3.5 w-3.5 text-[#D4AF37]" />
           <span>친구와 AI 혼합 방 실시간 지원</span>
         </span>
-        <span>블랙잭 · 원카드 · 라이어게임 · 부루마블 · 홀덤 · 섯다 · 고스톱 · 야추 · 달무티 · 렉시오</span>
+        <span>캐치마인드 · 인디언포커 · 스컬킹 · 블랙잭 · 원카드 · 라이어게임 · 부루마블 · 홀덤 · 섯다 · 고스톱 · 야추 · 달무티 · 렉시오</span>
       </footer>
     </main>
   );

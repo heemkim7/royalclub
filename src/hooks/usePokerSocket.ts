@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { CatchMindDrawOp } from '../games/catchMind';
 import type { GameType } from '../games/registry';
 import type { AnyGameSnapshot, CreateRoomPayload } from '../games/snapshotTypes';
 import type { ActionKind, SeatReaction } from '../poker/types';
@@ -139,6 +140,7 @@ export function usePokerSocket() {
   const reconnectAttemptRef = useRef<number>(0);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reactionTimersRef = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
+  const catchMindDrawListenersRef = useRef<Set<(op: CatchMindDrawOp) => void>>(new Set());
   const unmountedRef = useRef(false);
 
   const sendRaw = useCallback((payload: Record<string, unknown>) => {
@@ -247,6 +249,9 @@ export function usePokerSocket() {
               return next;
             });
           }, 2800);
+        } else if (data.type === 'catch_mind_draw' && data.op) {
+          const op = data.op as CatchMindDrawOp;
+          catchMindDrawListenersRef.current.forEach((cb) => cb(op));
         } else if (data.type === 'error') {
           const msgText = String(data.message || '오류가 발생했습니다.');
           if (msgText.includes('찾을 수 없습니다') && lastRoomRef.current?.roomId) {
@@ -438,6 +443,24 @@ export function usePokerSocket() {
       sendRaw({ type: 'marble_key_ok' }),
     sendMarbleTravel: (targetTileIndex: number) =>
       sendRaw({ type: 'marble_travel', targetTileIndex }),
+    sendSkullKingBid: (bid: number) =>
+      sendRaw({ type: 'skull_king_bid', bid }),
+    sendSkullKingPlay: (cardId: string) =>
+      sendRaw({ type: 'skull_king_play', cardId }),
+    sendCatchMindWord: (choiceIndex: number) =>
+      sendRaw({ type: 'catch_mind_select_word', choiceIndex }),
+    sendCatchMindDraw: (op: CatchMindDrawOp) =>
+      sendRaw({ type: 'catch_mind_draw', op }),
+    sendCatchMindGuess: (text: string) =>
+      sendRaw({ type: 'catch_mind_guess', text }),
+    sendCatchMindSkip: () =>
+      sendRaw({ type: 'catch_mind_skip' }),
+    subscribeCatchMindDraw: (cb: (op: CatchMindDrawOp) => void) => {
+      catchMindDrawListenersRef.current.add(cb);
+      return () => {
+        catchMindDrawListenersRef.current.delete(cb);
+      };
+    },
     sitDown: (seatIndex: number) => sendRaw({ type: 'sit_down', seatIndex }),
     standUp: () => sendRaw({ type: 'stand_up' }),
     addBot: (seatIndex?: number) => sendRaw({ type: 'add_bot', seatIndex }),

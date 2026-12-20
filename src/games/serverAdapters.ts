@@ -24,8 +24,12 @@ import type { SevenPokerSeat, SevenPokerState } from './sevenPoker.ts';
 import type {
   BlackjackPublicSeat,
   BlackjackSnapshot,
+  CatchMindPublicSeat,
+  CatchMindSnapshot,
   GostopPublicSeat,
   GostopSnapshot,
+  IndianPokerPublicSeat,
+  IndianPokerSnapshot,
   LexioPublicSeat,
   LexioSnapshot,
   LiarGameSnapshot,
@@ -43,9 +47,17 @@ import type {
   SevenPokerPublicCard,
   SevenPokerPublicSeat,
   SevenPokerSnapshot,
+  SkullKingPublicSeat,
+  SkullKingSnapshot,
   YachtPublicSeat,
   YachtSnapshot,
 } from './snapshotTypes.ts';
+import { buildCatchMindHintMask, DEFAULT_CATCH_MIND_RULES } from './catchMind.ts';
+import type { CatchMindSeat, CatchMindState } from './catchMind.ts';
+import { getIndianPokerTotalPot, getIndianPokerValidActions } from './indianPoker.ts';
+import type { IndianPokerSeat, IndianPokerState } from './indianPoker.ts';
+import { DEFAULT_SKULL_KING_RULES, getLegalSkullKingCards } from './skullKing.ts';
+import type { SkullKingSeat, SkullKingState } from './skullKing.ts';
 import { computeYachtTotals, evaluateYachtCategory, YACHT_CATEGORIES } from './yachtDice.ts';
 import type { YachtCategoryId, YachtSeat, YachtState } from './yachtDice.ts';
 
@@ -1074,6 +1086,324 @@ export function buildMarbleSnapshot(
     serverNow: Date.now(),
     winnerSeatIndex: state.winnerSeatIndex,
     winnerName: state.winnerName,
+    lastEventBanner: state.lastEventBanner,
+    lastSoundEvent: state.lastSoundEvent,
+    handLogs: state.handLogs.slice(-30),
+    chatMessages: chatMessages.slice(-40),
+  };
+}
+
+export function makeSkullKingSeat(
+  seatIndex: number,
+  playerId: string,
+  name: string,
+  chips: number,
+  isBot: boolean
+): SkullKingSeat {
+  return {
+    seatIndex,
+    playerId,
+    name,
+    chips,
+    isBot,
+    connected: true,
+    inRound: false,
+    hand: [],
+    bid: null,
+    tricksWon: 0,
+    bonusPoints: 0,
+    totalScore: 0,
+    lastRoundDelta: 0,
+    lastActionText: null,
+  };
+}
+
+export function buildSkullKingSnapshot(
+  state: SkullKingState,
+  viewerPlayerId: string,
+  chatMessages: ChatMessage[]
+): SkullKingSnapshot {
+  const viewerSeatIndex = state.seats.findIndex((s) => s?.playerId === viewerPlayerId);
+  const viewerSeat = viewerSeatIndex >= 0 ? state.seats[viewerSeatIndex] : null;
+  const hideBids = state.phase === 'BIDDING';
+
+  const publicSeats: (SkullKingPublicSeat | null)[] = state.seats.map((seat, idx) => {
+    if (!seat) return null;
+    const isSelf = seat.playerId === viewerPlayerId;
+    return {
+      seatIndex: idx,
+      playerId: seat.playerId,
+      name: seat.name,
+      chips: seat.chips,
+      isBot: seat.isBot,
+      connected: seat.connected,
+      inRound: seat.inRound,
+      hand: isSelf ? seat.hand : null,
+      handCount: seat.hand.length,
+      bidSubmitted: seat.bid !== null,
+      bid: hideBids && !isSelf ? null : seat.bid,
+      tricksWon: seat.tricksWon,
+      bonusPoints: seat.bonusPoints,
+      totalScore: seat.totalScore,
+      lastRoundDelta: seat.lastRoundDelta,
+      lastActionText: seat.lastActionText,
+      isTurn: state.phase === 'PLAYING' && state.currentTurnIndex === idx,
+      isLead: state.phase === 'PLAYING' && state.leadSeatIndex === idx,
+    };
+  });
+
+  const playableCardIds =
+    state.phase === 'PLAYING' && viewerSeat && viewerSeat.inRound && viewerSeatIndex === state.currentTurnIndex
+      ? getLegalSkullKingCards(viewerSeat.hand, state.currentTrick).map((c) => c.id)
+      : [];
+
+  return {
+    gameType: 'skull_king',
+    roomId: state.roomId,
+    hostId: state.hostId,
+    roomName: state.roomName,
+    youPlayerId: viewerPlayerId,
+    youSeatIndex: viewerSeatIndex,
+    maxSeats: state.maxSeats,
+    ante: state.ante,
+    startingChips: state.startingChips,
+    turnTimeoutSec: state.turnTimeoutSec,
+    rules: state.rules ?? DEFAULT_SKULL_KING_RULES,
+    matchNumber: state.matchNumber,
+    roundNumber: state.roundNumber,
+    maxRounds: state.maxRounds,
+    trickNumber: state.trickNumber,
+    phase: state.phase,
+    paused: state.paused,
+    seats: publicSeats,
+    pot: state.pot,
+    roundStartIndex: state.roundStartIndex,
+    leadSeatIndex: state.leadSeatIndex,
+    currentTurnIndex: state.currentTurnIndex,
+    turnDeadline: state.turnDeadline,
+    serverNow: Date.now(),
+    currentTrick: state.currentTrick,
+    leadSuit: state.leadSuit,
+    playableCardIds,
+    lastTrick: state.lastTrick,
+    roundSummaries: state.roundSummaries,
+    winnerIds: state.winnerIds,
+    winnerNames: state.winnerNames,
+    lastEventBanner: state.lastEventBanner,
+    lastSoundEvent: state.lastSoundEvent,
+    handLogs: state.handLogs.slice(-30),
+    chatMessages: chatMessages.slice(-40),
+  };
+}
+
+export function makeCatchMindSeat(
+  seatIndex: number,
+  playerId: string,
+  name: string,
+  chips: number,
+  isBot: boolean
+): CatchMindSeat {
+  return {
+    seatIndex,
+    playerId,
+    name,
+    chips,
+    isBot,
+    connected: true,
+    inRound: false,
+    totalScore: 0,
+    roundScoreDelta: 0,
+    guessedThisRound: false,
+    lastActionText: null,
+  };
+}
+
+export function buildCatchMindSnapshot(
+  state: CatchMindState,
+  viewerPlayerId: string,
+  chatMessages: ChatMessage[]
+): CatchMindSnapshot {
+  const viewerSeatIndex = state.seats.findIndex((s) => s?.playerId === viewerPlayerId);
+  const isDrawer = viewerSeatIndex >= 0 && viewerSeatIndex === state.drawerSeatIndex;
+  const revealWord =
+    isDrawer || state.phase === 'ROUND_END' || state.phase === 'GAME_OVER' || state.phase === 'WAITING';
+
+  const publicSeats: (CatchMindPublicSeat | null)[] = state.seats.map((seat, idx) => {
+    if (!seat) return null;
+    return {
+      seatIndex: idx,
+      playerId: seat.playerId,
+      name: seat.name,
+      chips: seat.chips,
+      isBot: seat.isBot,
+      connected: seat.connected,
+      inRound: seat.inRound,
+      totalScore: seat.totalScore,
+      roundScoreDelta: seat.roundScoreDelta,
+      guessedThisRound: seat.guessedThisRound,
+      lastActionText: seat.lastActionText,
+      isDrawer:
+        (state.phase === 'WORD_SELECT' || state.phase === 'DRAWING') && state.drawerSeatIndex === idx,
+    };
+  });
+
+  const trimmedWord = state.currentWord.trim();
+  const wordLength = Array.from(trimmedWord).length;
+  const hintMask =
+    state.phase === 'DRAWING' && trimmedWord ? buildCatchMindHintMask(trimmedWord, state.hintLevel) : '';
+
+  return {
+    gameType: 'catch_mind',
+    roomId: state.roomId,
+    hostId: state.hostId,
+    roomName: state.roomName,
+    youPlayerId: viewerPlayerId,
+    youSeatIndex: viewerSeatIndex,
+    maxSeats: state.maxSeats,
+    ante: state.ante,
+    startingChips: state.startingChips,
+    turnTimeoutSec: state.turnTimeoutSec,
+    rules: state.rules ?? DEFAULT_CATCH_MIND_RULES,
+    matchNumber: state.matchNumber,
+    roundNumber: state.roundNumber,
+    maxRounds: state.maxRounds,
+    phase: state.phase,
+    paused: state.paused,
+    seats: publicSeats,
+    pot: state.pot,
+    drawerSeatIndex: state.drawerSeatIndex,
+    wordChoices: state.phase === 'WORD_SELECT' && isDrawer ? state.wordChoices : null,
+    currentWord: revealWord && trimmedWord ? state.currentWord : null,
+    currentCategory: state.currentCategory,
+    wordLength,
+    hintLevel: state.hintLevel,
+    hintMask,
+    strokes: state.strokes,
+    strokeSeq: state.strokeSeq,
+    roundWinners: state.roundWinners,
+    drawerRoundPoints: state.drawerRoundPoints,
+    wrongGuesses: state.wrongGuesses.slice(-15),
+    lastRoundSummary: state.lastRoundSummary,
+    winnerIds: state.winnerIds,
+    winnerNames: state.winnerNames,
+    turnDeadline: state.turnDeadline,
+    serverNow: Date.now(),
+    lastEventBanner: state.lastEventBanner,
+    lastSoundEvent: state.lastSoundEvent,
+    handLogs: state.handLogs.slice(-30),
+    chatMessages: chatMessages.slice(-40),
+  };
+}
+
+export function makeIndianPokerSeat(
+  seatIndex: number,
+  playerId: string,
+  name: string,
+  chips: number,
+  isBot: boolean
+): IndianPokerSeat {
+  return {
+    seatIndex,
+    playerId,
+    name,
+    chips,
+    isBot,
+    connected: true,
+    inHand: false,
+    folded: false,
+    allIn: false,
+    card: null,
+    currentBet: 0,
+    totalBetThisHand: 0,
+    penaltyPaid: 0,
+    actedThisRound: false,
+    lastActionEpoch: -1,
+    lastActionText: null,
+    lastWonAmount: 0,
+  };
+}
+
+export function buildIndianPokerSnapshot(
+  state: IndianPokerState,
+  viewerPlayerId: string,
+  chatMessages: ChatMessage[]
+): IndianPokerSnapshot {
+  const viewerSeatIndex = state.seats.findIndex((s) => s?.playerId === viewerPlayerId);
+  const isSpectator = viewerSeatIndex === -1;
+  const revealAll = state.phase === 'SHOWDOWN' || isSpectator;
+
+  const publicSeats: (IndianPokerPublicSeat | null)[] = state.seats.map((seat, idx) => {
+    if (!seat) return null;
+    const isSelf = seat.playerId === viewerPlayerId;
+    // Key Indian Poker privacy rule:
+    // - Spectators and SHOWDOWN see every card
+    // - Seated players during BETTING see every opponent's card, NEVER their own card
+    const visibleCard = revealAll ? seat.card : isSelf ? null : seat.card;
+    return {
+      seatIndex: idx,
+      playerId: seat.playerId,
+      name: seat.name,
+      chips: seat.chips,
+      isBot: seat.isBot,
+      connected: seat.connected,
+      inHand: seat.inHand,
+      folded: seat.folded,
+      allIn: seat.allIn,
+      card: visibleCard,
+      currentBet: seat.currentBet,
+      totalBetThisHand: seat.totalBetThisHand,
+      penaltyPaid: seat.penaltyPaid,
+      lastActionText: seat.lastActionText,
+      lastWonAmount: seat.lastWonAmount,
+      isDealer: state.dealerIndex === idx,
+      isTurn: state.phase === 'BETTING' && state.currentTurnIndex === idx,
+    };
+  });
+
+  const validActions =
+    viewerSeatIndex >= 0
+      ? getIndianPokerValidActions(state, viewerSeatIndex)
+      : {
+          canCheck: false,
+          canCall: false,
+          callAmount: 0,
+          canBet: false,
+          minBet: 0,
+          canRaise: false,
+          minRaiseTo: 0,
+          maxBetTo: 0,
+          canAllIn: false,
+          canFold: false,
+        };
+
+  return {
+    gameType: 'indian_poker',
+    roomId: state.roomId,
+    hostId: state.hostId,
+    roomName: state.roomName,
+    youPlayerId: viewerPlayerId,
+    youSeatIndex: viewerSeatIndex,
+    maxSeats: state.maxSeats,
+    ante: state.ante,
+    startingChips: state.startingChips,
+    turnTimeoutSec: state.turnTimeoutSec,
+    handNumber: state.handNumber,
+    phase: state.phase,
+    paused: state.paused,
+    seats: publicSeats,
+    dealerIndex: state.dealerIndex,
+    currentTurnIndex: state.currentTurnIndex,
+    turnDeadline: state.turnDeadline,
+    serverNow: Date.now(),
+    currentBet: state.currentBet,
+    totalPot: getIndianPokerTotalPot(state),
+    penaltyPot: state.penaltyPot,
+    pots: state.pots,
+    potResults: state.potResults,
+    winnerIds: state.winnerIds,
+    winnerNames: state.winnerNames,
+    wonByFold: state.wonByFold,
+    validActions,
     lastEventBanner: state.lastEventBanner,
     lastSoundEvent: state.lastSoundEvent,
     handLogs: state.handLogs.slice(-30),
