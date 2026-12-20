@@ -23,6 +23,9 @@ interface PlayerSeatProps {
   onSitDown: (seatIndex: number) => void;
   onAddBot: (seatIndex: number) => void;
   onRemoveBot: (seatIndex: number) => void;
+  onRevealStateChange?: (allRevealed: boolean) => void;
+  tellNode?: React.ReactNode;
+  chipTrickNode?: React.ReactNode;
 }
 
 function cardKey(c: Card): string {
@@ -58,6 +61,9 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
   onSitDown,
   onAddBot,
   onRemoveBot,
+  onRevealStateChange,
+  tellNode,
+  chipTrickNode,
 }) => {
   const { fxLevel } = useFxLevel();
   const [revealedMap, setRevealedMap] = useState<Record<number, boolean>>({});
@@ -66,6 +72,23 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
   useEffect(() => {
     setRevealedMap({});
   }, [handNumber]);
+
+  const isFoldedForReveal = Boolean(seat?.folded);
+  const holeCount = seat?.holeCards?.length ?? 0;
+  const allHeroCardsRevealed =
+    !isHero ||
+    fxLevel === 'off' ||
+    street === 'SHOWDOWN' ||
+    street === 'WAITING' ||
+    isFoldedForReveal ||
+    holeCount === 0 ||
+    Array.from({ length: holeCount }).every((_, i) => Boolean(revealedMap[i]));
+
+  useEffect(() => {
+    if (isHero && onRevealStateChange) {
+      onRevealStateChange(allHeroCardsRevealed);
+    }
+  }, [isHero, allHeroCardsRevealed, onRevealStateChange]);
 
   const setCardRevealed = (idx: number, nextRevealed: boolean) => {
     setRevealedMap((prev) => ({ ...prev, [idx]: nextRevealed }));
@@ -114,6 +137,9 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
 
   return (
     <div className="relative flex flex-col items-center select-none">
+      {/* Opponent Tell indicator */}
+      {tellNode}
+
       {/* Floating reaction bubble */}
       {reaction && (
         <div
@@ -261,9 +287,12 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
 
         {/* Bottom Row: Chips + Action Status */}
         <div className="mt-0.5 flex items-center justify-between gap-2">
-          <span className="font-mono-num text-[13px] sm:text-sm font-extrabold text-[#F5F2EB]">
-            {seat.chips.toLocaleString()}
-          </span>
+          <div className="flex items-center gap-1 min-w-0">
+            {chipTrickNode}
+            <span className="font-mono-num text-[13px] sm:text-sm font-extrabold text-[#F5F2EB]">
+              {seat.chips.toLocaleString()}
+            </span>
+          </div>
           {actionText && (
             <span
               className={`text-[11px] font-bold whitespace-nowrap ${

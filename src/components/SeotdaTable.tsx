@@ -17,10 +17,23 @@ import {
 } from 'lucide-react';
 import type { SeotdaPublicSeat, SeotdaSnapshot } from '../games/snapshotTypes';
 import type { ActionKind, SeatReaction } from '../poker/types';
+import {
+  getPotClinkIntensity,
+  resolveOpponentTellKind,
+  screenXToPan,
+  shouldShowOpponentTell,
+} from '../utils/casinoStageLogic';
 import { resolveSeotdaCutin } from '../utils/dramaticTriggers';
 import type { DramaticCutinEvent } from '../utils/dramaticTriggers';
 import { FxToggleButton, useFxLevel } from '../utils/fxSettings';
 import { pokerSound } from '../utils/sound';
+import {
+  ChipTrickStack,
+  GestureToast,
+  LoungeAudioToggle,
+  OpponentTellIndicator,
+  ShowdownSpotlightOverlay,
+} from './CasinoAtmosphere';
 import { ChipStack, PotChipPile } from './ChipStack';
 import { DramaticOverlay } from './DramaticOverlay';
 import { HwatuCardView } from './HwatuCardView';
@@ -94,7 +107,11 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
   const { fxLevel } = useFxLevel();
   const [cutinEvent, setCutinEvent] = useState<DramaticCutinEvent | null>(null);
   const [shakeActive, setShakeActive] = useState(false);
+  const [microShakeActive, setMicroShakeActive] = useState(false);
   const [flights, setFlights] = useState<FlightItem[]>([]);
+  const [spotlightActive, setSpotlightActive] = useState(false);
+  const [gestureToast, setGestureToast] = useState<{ key: number; text: string } | null>(null);
+  const [turnStartedAtMs, setTurnStartedAtMs] = useState<number>(Date.now());
 
   const prevSnapRef = useRef<SeotdaSnapshot | null>(null);
   const lastClickRef = useRef<{ hand: number; time: number } | null>(null);
@@ -103,10 +120,36 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
   const lastTurnIndexRef = useRef<number | null>(null);
   const thudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const microShakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const spotlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const slowrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flightTimersRef = useRef<number[]>([]);
   const burstSeqRef = useRef(0);
   const cutinSeqRef = useRef(0);
   const flightSeqRef = useRef(0);
+  const toastSeqRef = useRef(0);
+
+  const triggerSpotlight = useCallback((durationMs = 1550, withHeartbeat = true) => {
+    if (fxLevel !== 'high') return;
+    setSpotlightActive(true);
+    if (withHeartbeat) pokerSound.playHeartbeatSuspense(2);
+    if (spotlightTimerRef.current) clearTimeout(spotlightTimerRef.current);
+    spotlightTimerRef.current = setTimeout(() => setSpotlightActive(false), durationMs);
+  }, [fxLevel]);
+
+  const handleHwatuSlam = useCallback(() => {
+    setMicroShakeActive(false);
+    if (microShakeTimerRef.current) clearTimeout(microShakeTimerRef.current);
+    requestAnimationFrame(() => {
+      setMicroShakeActive(true);
+      microShakeTimerRef.current = setTimeout(() => setMicroShakeActive(false), 130);
+    });
+    toastSeqRef.current += 1;
+    const tid = toastSeqRef.current;
+    setGestureToast({ key: tid, text: '착! 화투 공개!' });
+    const gtid = window.setTimeout(() => setGestureToast((c) => (c && c.key === tid ? null : c)), 1000);
+    flightTimersRef.current.push(gtid);
+  }, []);
 
   const enqueueFlights = useCallback(
     (items: Omit<FlightItem, 'id'>[], ttlMs = 820) => {
@@ -160,9 +203,22 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
     return () => {
       if (thudTimerRef.current) clearTimeout(thudTimerRef.current);
       if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+      if (microShakeTimerRef.current) clearTimeout(microShakeTimerRef.current);
+      if (spotlightTimerRef.current) clearTimeout(spotlightTimerRef.current);
+      if (slowrollTimerRef.current) clearTimeout(slowrollTimerRef.current);
       for (const t of flightTimersRef.current) window.clearTimeout(t);
     };
   }, []);
+
+  useEffect(() => {
+    setTurnStartedAtMs(Date.now());
+  }, [snapshot.currentTurnIndex, snapshot.handNumber, snapshot.phase]);
+
+  useEffect(() => {
+    if (snapshot.currentTurnIndex < 0 || snapshot.validActions || snapshot.paused) return;
+    const t = setInterval(() => setNowMs(Date.now()), 500);
+    return () => clearInterval(t);
+  }, [snapshot.currentTurnIndex, snapshot.validActions, snapshot.paused]);
 
   const isHost = snapshot.hostId === snapshot.youPlayerId;
   const maxSeats = snapshot.maxSeats;
@@ -241,30 +297,39 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
     if (ev && ev.seq > lastActionSeqRef.current) {
       lastActionSeqRef.current = ev.seq;
       const actorSeatIdx = snapshot.seats.findIndex((s) => s?.playerId === ev.playerId);
+      const visIdx = actorSeatIdx >= 0 ? (actorSeatIdx - anchorSeatIndex + maxSeats) % maxSeats : 0;
+      const src = actorSeatIdx >= 0 ? getOvalSeatAnchor(visIdx, maxSeats) : { x: 50, y: 50 };
+      const pan = screenXToPan(src.x);
+
       if (ev.action === 'ALL_IN') {
         triggerImpact('올인!', 'crimson', true);
+        triggerSpotlight(1400, true);
       }
       if (
         actorSeatIdx >= 0 &&
         (ev.action === 'BET' || ev.action === 'CALL' || ev.action === 'RAISE' || ev.action === 'ALL_IN')
       ) {
-        const visIdx = (actorSeatIdx - anchorSeatIndex + maxSeats) % maxSeats;
-        const src = getOvalSeatAnchor(visIdx, maxSeats);
-        enqueueFlights(
-          [
-            {
-              kind: 'chip',
-              fromX: src.x,
-              fromY: src.y,
-              toX: 50,
-              toY: 44,
-              durationMs: 360,
-              color: ev.action === 'ALL_IN' ? '#E11D48' : ev.action === 'RAISE' ? '#F59E0B' : '#D4AF37',
-            },
-          ],
-          480
+        const count = ev.action === 'ALL_IN' ? 6 : 2;
+        const chipFlights: Omit<FlightItem, 'id'>[] = [];
+        for (let c = 0; c < count; c++) {
+          chipFlights.push({
+            kind: 'chip',
+            fromX: src.x + (c - count / 2) * 1.4,
+            fromY: src.y,
+            toX: 50 + (c - count / 2) * 1.8,
+            toY: 56 + (c % 2) * 1.5, // stay clearly beneath pot number digits on mobile
+            delayMs: c * 38,
+            durationMs: 380,
+            color: ev.action === 'ALL_IN' ? '#E11D48' : ev.action === 'RAISE' ? '#F59E0B' : '#D4AF37',
+          });
+        }
+        enqueueFlights(chipFlights, 680);
+        const clink = getPotClinkIntensity(ev.amount || snapshot.ante, snapshot.ante);
+        pokerSound.playLayeredPotChips(
+          ev.action === 'ALL_IN' ? 7 : clink.count,
+          ev.action === 'ALL_IN' || clink.heavy,
+          pan
         );
-        pokerSound.playChipStackClink(ev.action === 'ALL_IN' ? 6 : 3);
       }
       const isHero = ev.playerId === snapshot.youPlayerId;
       const recentHeroClick =
@@ -273,7 +338,7 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
         lastClickRef.current.hand === snapshot.handNumber &&
         Date.now() - lastClickRef.current.time < 900;
       if (!recentHeroClick) {
-        pokerSound.playBettingAction(ev.action, ev.amount >= snapshot.ante * 4, false);
+        pokerSound.playBettingAction(ev.action, ev.amount >= snapshot.ante * 4, false, pan);
       }
     }
 
@@ -295,6 +360,7 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
         : undefined;
 
       if (!snapshot.wonByFold) {
+        triggerSpotlight(1650, true);
         const isBigHand = /광땡|장땡|땡|어사/.test(topHand);
         if (snapshot.isRematch || isBigHand) {
           pokerSound.playHwatuBomb();
@@ -313,46 +379,52 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
         if (won) pokerSound.playWinFanfare();
         else if (snapshot.winners.length > 0) pokerSound.playChipSweep();
 
-        // Sweep pot chips toward winner seat
+        // Staggered chip sweep from beneath pot badge toward winner seat
         const sweepItems: Omit<FlightItem, 'id'>[] = [];
+        let primaryWinPan = 0;
         snapshot.winners.forEach((w) => {
           w.winnerIds.forEach((wid) => {
             const wSeatIdx = snapshot.seats.findIndex((s) => s?.playerId === wid);
             if (wSeatIdx < 0) return;
             const visIdx = (wSeatIdx - anchorSeatIndex + maxSeats) % maxSeats;
             const dst = getOvalSeatAnchor(visIdx, maxSeats);
-            for (let k = 0; k < 4; k++) {
+            primaryWinPan = screenXToPan(dst.x);
+            for (let k = 0; k < 6; k++) {
               sweepItems.push({
                 kind: 'chip',
-                fromX: 50 + (k - 1.5) * 1.6,
-                fromY: 44,
+                fromX: 50 + (k - 2.5) * 1.4,
+                fromY: 56,
                 toX: dst.x,
                 toY: dst.y,
-                delayMs: 110 + k * 50,
-                durationMs: 500,
+                delayMs: 140 + k * 60,
+                durationMs: 520,
                 color: k % 2 === 0 ? '#F5C451' : '#EF4444',
               });
             }
           });
         });
-        enqueueFlights(sweepItems, 900);
-        pokerSound.playChipStackClink(5);
+        enqueueFlights(sweepItems, 1140);
+        const clink = getPotClinkIntensity(snapshot.totalPot, snapshot.ante);
+        pokerSound.playLayeredPotChips(clink.count, clink.heavy, primaryWinPan);
       }
 
-      // Ink-brush dramatic cut-in for 38광땡 / 광땡 / 장땡 / 암행어사 / 땡잡이 / 구사 재경기
+      // Slowroll stagger before ink-brush dramatic cut-in
       cutinSeqRef.current += 1;
-      fireCutin(
-        resolveSeotdaCutin({
-          id: `st-sd-${cutinSeqRef.current}`,
-          isRematch: snapshot.isRematch,
-          rematchReasonKo: snapshot.rematchReasonKo,
-          winnerName: winnerSeat?.name ?? '',
-          handNameKo: topHand,
-          wonByFold: snapshot.wonByFold,
-        })
-      );
+      const cutin = resolveSeotdaCutin({
+        id: `st-sd-${cutinSeqRef.current}`,
+        isRematch: snapshot.isRematch,
+        rematchReasonKo: snapshot.rematchReasonKo,
+        winnerName: winnerSeat?.name ?? '',
+        handNameKo: topHand,
+        wonByFold: snapshot.wonByFold,
+      });
+      if (cutin) {
+        if (slowrollTimerRef.current) clearTimeout(slowrollTimerRef.current);
+        const delayMs = fxLevel === 'off' ? 0 : 450;
+        slowrollTimerRef.current = setTimeout(() => fireCutin(cutin), delayMs);
+      }
     }
-  }, [snapshot, is3Card, triggerImpact, fireCutin, enqueueFlights, anchorSeatIndex, maxSeats]);
+  }, [snapshot, is3Card, triggerImpact, triggerSpotlight, fireCutin, enqueueFlights, anchorSeatIndex, maxSeats, fxLevel]);
 
   useEffect(() => {
     const isTurnNow = Boolean(snapshot.validActions);
@@ -412,8 +484,13 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
   };
 
   return (
-    <div className={`relative flex h-[100dvh] w-full flex-col overflow-hidden bg-[#120709] text-[#F5F2EB] ${shakeActive ? 'animate-screen-shake' : ''}`}>
+    <div
+      className={`relative flex h-[100dvh] w-full flex-col overflow-hidden bg-[#120709] text-[#F5F2EB] ${
+        shakeActive ? 'animate-screen-shake' : microShakeActive ? 'animate-micro-shake-120' : ''
+      }`}
+    >
       <DramaticOverlay event={cutinEvent} onComplete={() => setCutinEvent(null)} />
+      <ShowdownSpotlightOverlay active={spotlightActive} />
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(120,24,36,0.28)_0%,rgba(14,5,7,0.96)_78%)]" />
 
       {/* Header */}
@@ -450,6 +527,7 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
             <span className="hidden sm:inline">족보</span>
           </button>
           <FxToggleButton tone="crimson" />
+          <LoungeAudioToggle muted={muted} tone="crimson" />
           <button
             type="button"
             onClick={onToggleMuted}
@@ -473,9 +551,14 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
       <div className="relative z-10 flex flex-1 min-h-0 overflow-hidden">
         <main className="relative flex flex-1 items-center justify-center px-3 py-8 sm:px-8 lg:px-6 xl:px-10 sm:py-10 short:py-1 short:px-3 min-h-0 min-w-0">
         <div className="relative w-full max-w-[980px] h-full max-h-[500px] sm:max-h-[520px] short:max-h-full">
-          <TableMotionLayer flights={flights} />
+          <TableMotionLayer flights={flights} zIndexClass="z-[18]" />
           <div className="absolute inset-4 sm:inset-6 short:inset-y-2 short:inset-x-6 rounded-[180px] sm:rounded-[260px] bg-gradient-to-b from-[#45181C] via-[#2B0D10] to-[#190708] p-3 sm:p-4 short:p-2 shadow-[0_26px_64px_rgba(0,0,0,0.88)] border border-[#D4AF37]/35">
-            <div className="relative h-full w-full overflow-hidden rounded-[160px] sm:rounded-[240px] border-2 border-[#D4AF37]/45 bg-[#5E1119]">
+            <div
+              className={`relative h-full w-full overflow-hidden rounded-[160px] sm:rounded-[240px] border-2 border-[#D4AF37]/45 bg-[#5E1119] ${
+                spotlightActive && fxLevel === 'high' ? 'felt-spotlight-zoom' : ''
+              }`}
+            >
+              <GestureToast message={gestureToast?.text ?? null} toastKey={gestureToast?.key ?? 0} />
               <img
                 src="/src/assets/images/seotda_hwatu_mat_1796958819963.jpg"
                 alt="전통 화투 섯다 담요"
@@ -491,12 +574,16 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
                     label={centerBurst.label}
                     tone={centerBurst.tone}
                     heavy={centerBurst.heavy}
+                    labelClassName="-top-14 sm:-top-11"
                   />
                 )}
                 {snapshot.phase !== 'WAITING' && (
                   <>
-                    <div className={`mb-2 short:mb-1 inline-flex items-center gap-2.5 rounded-lg border border-[#D4AF37]/45 bg-black/75 px-4 py-1.5 short:px-3 short:py-1 shadow-md ${canHeroPick2 ? 'short:hidden' : ''}`}>
-                      <PotChipPile totalPot={snapshot.totalPot} />
+                    <div
+                      data-seotda-pot-badge="true"
+                      className={`relative z-30 mb-2 short:mb-1 inline-flex items-center gap-2.5 rounded-lg border border-[#D4AF37]/45 bg-black/80 px-4 py-1.5 short:px-3 short:py-1 shadow-md ${canHeroPick2 ? 'short:hidden' : ''}`}
+                    >
+                      <PotChipPile totalPot={snapshot.totalPot} baseUnit={snapshot.ante} />
                       <div className="flex items-baseline gap-2">
                         <span className="text-[11px] font-semibold text-[#D4AF37]">판돈 합계</span>
                         <span className="font-mono-num text-sm sm:text-base font-bold text-[#FFF6DC]">
@@ -637,6 +724,20 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
                   onSitDown={onSitDown}
                   onAddBot={onAddBot}
                   onRemoveBot={onRemoveBot}
+                  onStrongSlam={isHero ? handleHwatuSlam : undefined}
+                  tellNode={
+                    seat &&
+                    shouldShowOpponentTell(nowMs - turnStartedAtMs, isHero, Boolean(seat.isTurn)) ? (
+                      <OpponentTellIndicator
+                        kind={resolveOpponentTellKind(actualIdx, snapshot.totalPot, snapshot.ante)}
+                      />
+                    ) : undefined
+                  }
+                  chipTrickNode={
+                    isHero && seat && seat.chips > 0 ? (
+                      <ChipTrickStack enabled={!valid} pan={0} />
+                    ) : undefined
+                  }
                 />
               </div>
             );
@@ -701,9 +802,9 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
         />
       </div>
 
-      {/* Bottom Action Dock */}
-      <footer className="relative z-30 border-t border-white/10 bg-[#16080A]/96 px-3 py-2.5 sm:px-6 sm:py-3 short:py-1 short:px-3">
-        <div className="mx-auto flex max-w-6xl flex-col gap-2 sm:flex-row sm:items-end sm:justify-between short:flex-row short:items-center short:justify-between short:gap-2">
+      {/* Bottom Action Dock (fixed height prevents table jump on turn changes) */}
+      <footer className="relative z-30 h-[170px] sm:h-[110px] short:h-[68px] shrink-0 overflow-hidden border-t border-white/10 bg-[#16080A]/96 px-3 py-2.5 sm:px-6 sm:py-3 short:py-1 short:px-3">
+        <div className="mx-auto flex h-full max-w-6xl flex-col justify-between gap-2 sm:flex-row sm:items-end sm:justify-between short:flex-row short:items-center short:justify-between short:gap-2">
           <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3 short:flex-row short:items-center short:gap-2 min-w-0 flex-1">
             <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar min-w-0 flex-1">
               <button
@@ -747,7 +848,7 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-col items-stretch sm:items-end gap-2 short:flex-col short:items-end short:gap-1 shrink-0 min-w-0">
+          <div className="flex flex-1 sm:flex-none flex-col items-stretch justify-end sm:items-end gap-2 short:flex-col short:items-end short:gap-1 shrink-0 min-w-0">
             {valid ? (
               <>
                 {valid.canRaise && (
@@ -837,7 +938,7 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
                 </div>
               </>
             ) : (
-              <div className="text-xs text-[#A3888E] py-2 short:py-0 whitespace-nowrap">
+              <div className="flex min-h-[42px] short:min-h-0 items-center justify-center sm:justify-end rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2 short:border-0 short:bg-transparent short:p-0 text-xs text-[#B5989F] whitespace-nowrap">
                 {snapshot.phase === 'PICK_2'
                   ? '최종 2장 패를 선택하는 중입니다'
                   : snapshot.phase === 'SHOWDOWN'
@@ -850,7 +951,7 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
       </footer>
 
       {drawerOpen && (
-        <aside className="absolute bottom-20 short:bottom-14 left-3 z-40 flex h-72 short:h-56 w-80 max-w-[calc(100vw-24px)] flex-col rounded-xl border border-[#D4AF37]/30 bg-[#1B0A0D]/96 shadow-2xl">
+        <aside className="absolute bottom-[174px] sm:bottom-[114px] short:bottom-[72px] left-3 z-40 flex h-72 short:h-56 w-80 max-w-[calc(100vw-24px)] flex-col rounded-xl border border-[#D4AF37]/30 bg-[#1B0A0D]/96 shadow-2xl">
           <div className="flex items-center justify-between border-b border-white/10 px-3 py-2">
             <div className="flex items-center gap-1">
               <button
@@ -934,6 +1035,9 @@ interface SeotdaSeatCardProps {
   onSitDown: (seatIndex: number) => void;
   onAddBot: (seatIndex: number) => void;
   onRemoveBot: (seatIndex: number) => void;
+  onStrongSlam?: () => void;
+  tellNode?: React.ReactNode;
+  chipTrickNode?: React.ReactNode;
 }
 
 const SeotdaSeatCard: React.FC<SeotdaSeatCardProps> = ({
@@ -952,6 +1056,9 @@ const SeotdaSeatCard: React.FC<SeotdaSeatCardProps> = ({
   onSitDown,
   onAddBot,
   onRemoveBot,
+  onStrongSlam,
+  tellNode,
+  chipTrickNode,
 }) => {
   const { fxLevel } = useFxLevel();
   const [revealedMap, setRevealedMap] = useState<Record<number, boolean>>({});
@@ -994,6 +1101,7 @@ const SeotdaSeatCard: React.FC<SeotdaSeatCardProps> = ({
 
   return (
     <div className="relative flex flex-col items-center">
+      {tellNode}
       {reaction && (
         <div className="animate-reaction-bubble pointer-events-none absolute -top-9 z-30 rounded-lg border border-[#D4AF37]/50 bg-[#260D12] px-2.5 py-1 text-xs font-semibold text-[#FFF4D2] shadow-lg whitespace-nowrap">
           {reaction.text}
@@ -1036,8 +1144,9 @@ const SeotdaSeatCard: React.FC<SeotdaSeatCardProps> = ({
                       revealed={isCardRevealed}
                       onRevealChange={(val) => setCardRevealed(idx, val)}
                       showHint={isLastCard && !isCardRevealed}
-                      hintText="↑ 쪼기 · 탭"
+                      hintText="↑쪼기 · ↓착!"
                       resetKey={`st-${handNumber}-${phase}-${c.id}`}
+                      onStrongSlam={onStrongSlam}
                     />
                   );
                 }
@@ -1093,7 +1202,10 @@ const SeotdaSeatCard: React.FC<SeotdaSeatCardProps> = ({
         </div>
 
         <div className="mt-0.5 flex items-center justify-between gap-1.5">
-          <span className="font-mono-num text-[13px] sm:text-sm font-extrabold text-[#F5E0A3]">{seat.chips.toLocaleString()}</span>
+          <div className="flex items-center gap-1 min-w-0">
+            {chipTrickNode}
+            <span className="font-mono-num text-[13px] sm:text-sm font-extrabold text-[#F5E0A3]">{seat.chips.toLocaleString()}</span>
+          </div>
           {seat.evalResult && !seat.folded ? (
             <span className="text-xs text-amber-200 font-bold truncate max-w-[82px]">{seat.evalResult.nameKo}</span>
           ) : seat.folded ? (

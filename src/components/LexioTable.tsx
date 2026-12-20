@@ -827,9 +827,9 @@ export const LexioTable: React.FC<LexioTableProps> = ({
         <SideRankingsPanel gameType="lexio" currentHandHint={sideHint} variant="emerald" />
       </div>
 
-      {/* Bottom Action Dock */}
-      <footer className="relative z-30 border-t border-white/10 bg-[#0D1622]/96 px-3 py-2 short:py-1.5 sm:px-6">
-        <div className="mx-auto flex max-w-6xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between short:flex-row short:items-center short:justify-between">
+      {/* Bottom Action Dock (fixed height prevents layout jump on turn changes) */}
+      <footer className="relative z-30 h-[126px] sm:h-[68px] short:h-[52px] shrink-0 overflow-hidden border-t border-white/10 bg-[#0D1622]/96 px-3 py-2 short:py-1.5 sm:px-6">
+        <div className="mx-auto flex h-full max-w-6xl flex-col justify-between gap-2 sm:flex-row sm:items-center sm:justify-between short:flex-row short:items-center short:justify-between">
           <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto no-scrollbar">
             <button
               type="button"
@@ -922,7 +922,7 @@ export const LexioTable: React.FC<LexioTableProps> = ({
               </button>
             </div>
           ) : (
-            <div className="text-center sm:text-right text-xs text-[#9AA8BA] whitespace-nowrap truncate">
+            <div className="flex min-h-[38px] short:min-h-0 items-center justify-center sm:justify-end text-xs text-[#9AA8BA] whitespace-nowrap truncate">
               {snapshot.phase === 'WAITING'
                 ? '호스트가 시작하면 타일을 분배합니다.'
                 : snapshot.phase === 'ROUND_END'

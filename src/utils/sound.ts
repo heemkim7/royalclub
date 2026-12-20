@@ -12,15 +12,37 @@ class PokerSoundEngine {
   private speechPrimed = false;
   private audioUnlocked = false;
 
-  public muted = false;
+  private _muted = false;
   public voiceEnabled = true;
 
+  private loungeEnabled = false;
+  private loungeGain: GainNode | null = null;
+  private loungeSource: AudioBufferSourceNode | null = null;
+  private loungeClinkTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly loungeStorageKey = 'royalclub_lounge_audio';
+
+  public get muted(): boolean {
+    return this._muted;
+  }
+
+  public set muted(val: boolean) {
+    this._muted = val;
+    this.syncLoungeAmbienceState();
+  }
+
   constructor() {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      this.refreshVoices();
-      window.speechSynthesis.addEventListener?.('voiceschanged', () => {
+    if (typeof window !== 'undefined') {
+      try {
+        this.loungeEnabled = window.localStorage.getItem(this.loungeStorageKey) === '1';
+      } catch {
+        this.loungeEnabled = false;
+      }
+      if ('speechSynthesis' in window) {
         this.refreshVoices();
-      });
+        window.speechSynthesis.addEventListener?.('voiceschanged', () => {
+          this.refreshVoices();
+        });
+      }
     }
   }
 
@@ -171,6 +193,24 @@ class PokerSoundEngine {
     return this.masterGain ?? ctx.destination;
   }
 
+  private getPannedOutput(pan = 0): AudioNode | null {
+    const ctx = this.ensureContext();
+    if (!ctx) return null;
+    const base = this.masterGain ?? ctx.destination;
+    const clampedPan = Math.max(-0.75, Math.min(0.75, pan));
+    if (Math.abs(clampedPan) < 0.02 || typeof ctx.createStereoPanner !== 'function') {
+      return base;
+    }
+    try {
+      const panner = ctx.createStereoPanner();
+      panner.pan.setValueAtTime(clampedPan, ctx.currentTime);
+      panner.connect(base);
+      return panner;
+    } catch {
+      return base;
+    }
+  }
+
   public speakCallout(phrase: string, priority = false): void {
     if (this.muted || !this.voiceEnabled || typeof window === 'undefined') return;
     if (!('speechSynthesis' in window)) return;
@@ -263,16 +303,16 @@ class PokerSoundEngine {
     }
   }
 
-  public playBettingAction(action: ActionKind, heavy = false, priority = false): void {
+  public playBettingAction(action: ActionKind, heavy = false, priority = false, pan = 0): void {
     const triggerSfx = () => {
       if (action === 'FOLD') {
-        this.playFold();
+        this.playFold(pan);
       } else if (action === 'CHECK') {
-        this.playCheck();
+        this.playCheck(pan);
       } else if (action === 'ALL_IN') {
-        this.playAllIn();
+        this.playAllIn(pan);
       } else {
-        this.playChipBet(heavy);
+        this.playChipBet(heavy, pan);
       }
     };
 
@@ -292,9 +332,9 @@ class PokerSoundEngine {
     this.speakAction(action, priority);
   }
 
-  public playCardDeal(staggerIndex = 0): void {
+  public playCardDeal(staggerIndex = 0, pan = 0): void {
     const ctx = this.ensureContext();
-    const out = this.getOutput();
+    const out = this.getPannedOutput(pan);
     if (!ctx || !out) return;
     const t0 = ctx.currentTime + staggerIndex * 0.085;
 
@@ -355,9 +395,9 @@ class PokerSoundEngine {
     noise.start(t0);
   }
 
-  public playChipBet(heavy = false): void {
+  public playChipBet(heavy = false, pan = 0): void {
     const ctx = this.ensureContext();
-    const out = this.getOutput();
+    const out = this.getPannedOutput(pan);
     if (!ctx || !out) return;
     const now = ctx.currentTime;
     const offsets = heavy ? [0, 0.028, 0.058, 0.09, 0.125] : [0, 0.032, 0.066];
@@ -403,10 +443,10 @@ class PokerSoundEngine {
     thud.stop(now + 0.095);
   }
 
-  public playAllIn(): void {
-    this.playChipBet(true);
+  public playAllIn(pan = 0): void {
+    this.playChipBet(true, pan);
     const ctx = this.ensureContext();
-    const out = this.getOutput();
+    const out = this.getPannedOutput(pan);
     if (!ctx || !out) return;
     const now = ctx.currentTime;
 
@@ -487,9 +527,9 @@ class PokerSoundEngine {
     });
   }
 
-  public playCheck(): void {
+  public playCheck(pan = 0): void {
     const ctx = this.ensureContext();
-    const out = this.getOutput();
+    const out = this.getPannedOutput(pan);
     if (!ctx || !out) return;
     const now = ctx.currentTime;
 
@@ -512,9 +552,9 @@ class PokerSoundEngine {
     });
   }
 
-  public playFold(): void {
+  public playFold(pan = 0): void {
     const ctx = this.ensureContext();
-    const out = this.getOutput();
+    const out = this.getPannedOutput(pan);
     if (!ctx || !out) return;
     const now = ctx.currentTime;
 
@@ -854,25 +894,25 @@ class PokerSoundEngine {
     matOsc.stop(landAt + 0.03);
   }
 
-  public playHwatuMatch(accent = false): void {
+  public playHwatuMatch(accent = false, pan = 0): void {
     const ctx = this.ensureContext();
-    const out = this.getOutput();
+    const out = this.getPannedOutput(pan);
     if (!ctx || !out) return;
     this.triggerHwatuMatchAt(ctx, out, ctx.currentTime, accent);
     this.triggerHaptic(accent ? [16, 20, 26] : 18);
   }
 
-  public playHwatuToss(soft = false): void {
+  public playHwatuToss(soft = false, pan = 0): void {
     const ctx = this.ensureContext();
-    const out = this.getOutput();
+    const out = this.getPannedOutput(pan);
     if (!ctx || !out) return;
     this.triggerHwatuTossAt(ctx, out, ctx.currentTime, soft);
     if (!soft) this.triggerHaptic(10);
   }
 
-  public playHwatuSlap(heavy = false): void {
-    if (heavy) this.playHwatuMatch(false);
-    else this.playHwatuToss(false);
+  public playHwatuSlap(heavy = false, pan = 0): void {
+    if (heavy) this.playHwatuMatch(true, pan);
+    else this.playHwatuToss(false, pan);
   }
 
   public playHwatuBomb(): void {
@@ -896,9 +936,9 @@ class PokerSoundEngine {
     }
   }
 
-  public playCardFlip(staggerIndex = 0): void {
+  public playCardFlip(staggerIndex = 0, pan = 0): void {
     const ctx = this.ensureContext();
-    const out = this.getOutput();
+    const out = this.getPannedOutput(pan);
     if (!ctx || !out) return;
     const now = ctx.currentTime + staggerIndex * 0.085;
     const pitch = 0.93 + Math.random() * 0.14;
@@ -1503,13 +1543,13 @@ class PokerSoundEngine {
   /**
    * Crisp card/hwatu slap ("찰싹!" / "딱!") when snapping a card down on reveal.
    */
-  public playCardSlap(isHwatu = false): void {
+  public playCardSlap(isHwatu = false, pan = 0): void {
     if (isHwatu) {
-      this.playHwatuMatch(true);
+      this.playHwatuMatch(true, pan);
       return;
     }
     const ctx = this.ensureContext();
-    const out = this.getOutput();
+    const out = this.getPannedOutput(pan);
     if (!ctx || !out) return;
     const now = ctx.currentTime;
     const pitch = 0.94 + Math.random() * 0.12;
@@ -1563,12 +1603,12 @@ class PokerSoundEngine {
   /**
    * Cascading clay-chip clink ("짤랑-탁!") for bet flights & pot sweeps.
    */
-  public playChipStackClink(chipCount = 4): void {
+  public playChipStackClink(chipCount = 4, pan = 0): void {
     const ctx = this.ensureContext();
-    const out = this.getOutput();
+    const out = this.getPannedOutput(pan);
     if (!ctx || !out) return;
     const now = ctx.currentTime;
-    const count = Math.max(2, Math.min(7, chipCount));
+    const count = Math.max(2, Math.min(8, chipCount));
 
     for (let i = 0; i < count; i++) {
       const t = now + i * (0.026 + Math.random() * 0.012);
@@ -1696,6 +1736,237 @@ class PokerSoundEngine {
     }
 
     this.triggerHaptic(theme === 'crimson' ? [28, 22, 42] : [22, 18, 30]);
+  }
+
+  /**
+   * Low dramatic lub-dub heartbeat suspense pulse ("두근… 두근…") for climactic showdowns.
+   */
+  public playHeartbeatSuspense(beats = 2): void {
+    const ctx = this.ensureContext();
+    const out = this.getOutput();
+    if (!ctx || !out) return;
+    const base = ctx.currentTime;
+    const totalBeats = Math.max(1, Math.min(3, beats));
+    for (let i = 0; i < totalBeats; i++) {
+      const lubAt = base + i * 0.42;
+      const dubAt = lubAt + 0.14;
+      [
+        { t: lubAt, f0: 66, f1: 38, g: 0.34, dur: 0.14 },
+        { t: dubAt, f0: 56, f1: 34, g: 0.24, dur: 0.12 },
+      ].forEach(({ t, f0, f1, g, dur }) => {
+        const osc = ctx.createOscillator();
+        const lpf = ctx.createBiquadFilter();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f0, t);
+        osc.frequency.exponentialRampToValueAtTime(f1, t + dur);
+        lpf.type = 'lowpass';
+        lpf.frequency.setValueAtTime(140, t);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(g, t + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        osc.connect(lpf);
+        lpf.connect(gain);
+        gain.connect(out);
+        osc.start(t);
+        osc.stop(t + dur + 0.02);
+      });
+    }
+    this.triggerHaptic([24, 90, 18]);
+  }
+
+  /**
+   * Crisp wooden/felt double-knock gesture feedback for double-tap Check / Hit.
+   */
+  public playTableKnock(pan = 0): void {
+    const ctx = this.ensureContext();
+    const out = this.getPannedOutput(pan);
+    if (!ctx || !out) return;
+    const now = ctx.currentTime;
+    [0, 0.095].forEach((offset, idx) => {
+      const t = now + offset;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(idx === 0 ? 195 : 225, t);
+      osc.frequency.exponentialRampToValueAtTime(72, t + 0.055);
+      gain.gain.setValueAtTime(0.32, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.068);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(t);
+      osc.stop(t + 0.072);
+    });
+    this.triggerHaptic(14);
+  }
+
+  /**
+   * Rapid dry clay-chip riffle/shuffle ticks ("찰칵찰칵") for local idle Chip Trick animation.
+   */
+  public playChipTrick(pan = 0): void {
+    const ctx = this.ensureContext();
+    const out = this.getPannedOutput(pan);
+    if (!ctx || !out) return;
+    const now = ctx.currentTime;
+    const offsets = [0, 0.048, 0.092, 0.132, 0.185];
+    offsets.forEach((offset, i) => {
+      const t = now + offset;
+      const len = Math.floor(ctx.sampleRate * 0.016);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let j = 0; j < len; j++) {
+        data[j] = (Math.random() * 2 - 1) * Math.exp(-j / (len * 0.14));
+      }
+      const n = ctx.createBufferSource();
+      n.buffer = buf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(3000 + i * 190 + (Math.random() - 0.5) * 180, t);
+      bp.Q.value = 3.6;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.2 - i * 0.012, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.018);
+      n.connect(bp);
+      bp.connect(g);
+      g.connect(out);
+      n.start(t);
+    });
+  }
+
+  /**
+   * Pot-size layered chip clink synthesis (small pot: light 1-2 clinks; big/all-in: cascading spill).
+   */
+  public playLayeredPotChips(count: number, heavy: boolean, pan = 0): void {
+    this.playChipStackClink(count, pan);
+    if (heavy) {
+      window.setTimeout(() => {
+        if (!this.muted) {
+          this.playChipStackClink(Math.min(6, Math.max(3, count - 1)), pan * 0.5);
+        }
+      }, 95);
+    }
+  }
+
+  public getLoungeAmbience(): boolean {
+    return this.loungeEnabled;
+  }
+
+  public setLoungeAmbience(on: boolean): void {
+    this.loungeEnabled = on;
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(this.loungeStorageKey, on ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+    }
+    this.syncLoungeAmbienceState();
+  }
+
+  public syncLoungeAmbienceState(): void {
+    if (this.loungeEnabled && !this._muted) {
+      this.startLoungeAmbience();
+    } else {
+      this.stopLoungeAmbience();
+    }
+  }
+
+  private startLoungeAmbience(): void {
+    const ctx = this.ensureContext();
+    const out = this.getOutput();
+    if (!ctx || !out || this.loungeSource) return;
+
+    try {
+      // Synthesize a warm 4-second looping brown-ish casino lounge room tone
+      const sampleRate = ctx.sampleRate;
+      const length = sampleRate * 4;
+      const buffer = ctx.createBuffer(1, length, sampleRate);
+      const data = buffer.getChannelData(0);
+      let lastOut = 0;
+      for (let i = 0; i < length; i++) {
+        const white = Math.random() * 2 - 1;
+        lastOut = (lastOut + 0.02 * white) / 1.02;
+        data[i] = lastOut * 2.2;
+      }
+
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+
+      const lpf = ctx.createBiquadFilter();
+      lpf.type = 'lowpass';
+      lpf.frequency.setValueAtTime(280, ctx.currentTime);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, ctx.currentTime);
+      gain.gain.linearRampToValueAtTime(0.055, ctx.currentTime + 0.65);
+
+      source.connect(lpf);
+      lpf.connect(gain);
+      gain.connect(out);
+      source.start();
+
+      this.loungeSource = source;
+      this.loungeGain = gain;
+      this.scheduleDistantLoungeClink();
+    } catch {
+      // ignore ambience start failure
+    }
+  }
+
+  private scheduleDistantLoungeClink(): void {
+    if (this.loungeClinkTimer) clearTimeout(this.loungeClinkTimer);
+    if (!this.loungeEnabled || this._muted) return;
+    const delayMs = 3600 + Math.random() * 5200;
+    this.loungeClinkTimer = setTimeout(() => {
+      if (!this.loungeEnabled || this._muted || !this.loungeSource) return;
+      const ctx = this.ensureContext();
+      const pan = (Math.random() * 2 - 1) * 0.65;
+      const out = this.getPannedOutput(pan);
+      if (ctx && out) {
+        const now = ctx.currentTime;
+        const taps = Math.random() > 0.55 ? 2 : 1;
+        for (let i = 0; i < taps; i++) {
+          const t = now + i * 0.08;
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(2400 + Math.random() * 800, t);
+          osc.frequency.exponentialRampToValueAtTime(1600, t + 0.03);
+          g.gain.setValueAtTime(0.014, t);
+          g.gain.exponentialRampToValueAtTime(0.0005, t + 0.034);
+          osc.connect(g);
+          g.connect(out);
+          osc.start(t);
+          osc.stop(t + 0.036);
+        }
+      }
+      this.scheduleDistantLoungeClink();
+    }, delayMs);
+  }
+
+  private stopLoungeAmbience(): void {
+    if (this.loungeClinkTimer) {
+      clearTimeout(this.loungeClinkTimer);
+      this.loungeClinkTimer = null;
+    }
+    if (this.loungeSource) {
+      try {
+        this.loungeSource.stop();
+        this.loungeSource.disconnect();
+      } catch {
+        // ignore stop errors
+      }
+      this.loungeSource = null;
+    }
+    if (this.loungeGain) {
+      try {
+        this.loungeGain.disconnect();
+      } catch {
+        // ignore disconnect errors
+      }
+      this.loungeGain = null;
+    }
   }
 }
 

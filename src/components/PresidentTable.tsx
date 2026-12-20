@@ -634,9 +634,9 @@ export const PresidentTable: React.FC<PresidentTableProps> = ({
         <SideRankingsPanel gameType="president" currentHandHint={sideHint} variant="crimson" />
       </div>
 
-      {/* Bottom Action Dock */}
-      <footer className="relative z-30 border-t border-white/10 bg-[#150C20]/96 px-3 py-2 short:py-1.5 sm:px-6">
-        <div className="mx-auto flex max-w-6xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between short:flex-row short:items-center short:justify-between">
+      {/* Bottom Action Dock (fixed height prevents layout jump on turn changes) */}
+      <footer className="relative z-30 h-[126px] sm:h-[68px] short:h-[52px] shrink-0 overflow-hidden border-t border-white/10 bg-[#150C20]/96 px-3 py-2 short:py-1.5 sm:px-6">
+        <div className="mx-auto flex h-full max-w-6xl flex-col justify-between gap-2 sm:flex-row sm:items-center sm:justify-between short:flex-row short:items-center short:justify-between">
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             <button
               type="button"
@@ -727,7 +727,7 @@ export const PresidentTable: React.FC<PresidentTableProps> = ({
               </button>
             </div>
           ) : (
-            <div className="text-center sm:text-right text-xs text-[#B6A8C9] whitespace-nowrap">
+            <div className="flex min-h-[38px] short:min-h-0 items-center justify-center sm:justify-end text-xs text-[#B6A8C9] whitespace-nowrap">
               {snapshot.phase === 'WAITING'
                 ? '호스트가 시작하면 54장의 카드를 분배합니다.'
                 : snapshot.phase === 'ROUND_END'

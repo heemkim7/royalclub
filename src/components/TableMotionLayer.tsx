@@ -17,13 +17,17 @@ export interface FlightItem {
 
 interface TableMotionLayerProps {
   flights: FlightItem[];
+  zIndexClass?: string;
 }
 
 /**
  * Pure GPU transform/opacity flight layer for dealing cards/hwatu and tossing/sweeping chips.
  * Zero layout thrashing and always pointer-events-none.
  */
-export const TableMotionLayer: React.FC<TableMotionLayerProps> = ({ flights }) => {
+export const TableMotionLayer: React.FC<TableMotionLayerProps> = ({
+  flights,
+  zIndexClass = 'z-25',
+}) => {
   const { fxLevel } = useFxLevel();
   if (fxLevel === 'off' || flights.length === 0) return null;
 
@@ -31,7 +35,7 @@ export const TableMotionLayer: React.FC<TableMotionLayerProps> = ({ flights }) =
     <div
       aria-hidden="true"
       data-motion-layer="true"
-      className="pointer-events-none absolute inset-0 z-25 overflow-hidden"
+      className={`pointer-events-none absolute inset-0 ${zIndexClass} overflow-hidden`}
       style={{ containerType: 'size' }}
     >
       {flights.map((item) => {

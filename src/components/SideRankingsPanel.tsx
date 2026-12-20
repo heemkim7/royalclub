@@ -171,8 +171,11 @@ export const SideRankingsPanel: React.FC<SideRankingsPanelProps> = ({
                           ? LEXIO_ROWS
                           : POKER_ROWS;
 
+  const isMaskedHint =
+    currentHandHint === '카드 확인 중...' || currentHandHint === '히든 확인 전';
+
   const isMatched = (row: RankRow): boolean => {
-    if (!currentHandHint) return false;
+    if (!currentHandHint || isMaskedHint) return false;
     // Handle exact/specific matches for Seotda (avoid '땡' matching '38광땡' or '18광땡')
     if (gameType === 'seotda_2' || gameType === 'seotda_3') {
       if (row.rank === '3') {

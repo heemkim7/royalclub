@@ -1,4 +1,5 @@
 import React from 'react';
+import { getPotChipTowerSpec } from '../utils/casinoStageLogic';
 
 interface ChipStackProps {
   amount: number;
@@ -74,30 +75,33 @@ export const ChipStack: React.FC<ChipStackProps> = ({
   );
 };
 
-export const PotChipPile: React.FC<{ totalPot: number; className?: string }> = ({ totalPot, className = '' }) => {
+export const PotChipPile: React.FC<{
+  totalPot: number;
+  baseUnit?: number;
+  className?: string;
+}> = ({ totalPot, baseUnit = 100, className = '' }) => {
   if (totalPot <= 0) return null;
 
-  const columns: { tier: ChipColorTier; height: number }[] = [
-    { tier: getChipTier(100), height: totalPot >= 500 ? 4 : 2 },
-    { tier: getChipTier(totalPot >= 2000 ? 5000 : 500), height: totalPot >= 1500 ? 5 : 3 },
-  ];
-  if (totalPot >= 1000) {
-    columns.push({ tier: getChipTier(1000), height: totalPot >= 4000 ? 6 : 3 });
-  }
+  const spec = getPotChipTowerSpec(totalPot, baseUnit);
+  const chipSize = spec.tier === 'massive' ? 21 : spec.tier === 'large' ? 20 : 19;
 
   return (
     <div
-      key={totalPot}
-      className={`animate-pot-pulse inline-flex items-end -space-x-1.5 ${className}`}
+      key={`${spec.tier}-${totalPot}`}
+      data-pot-tier={spec.tier}
+      data-pot-chips={spec.totalVisualChips}
+      className={`animate-pot-pulse inline-flex items-end -space-x-2 ${className}`}
       aria-hidden="true"
     >
-      {columns.map((col, cIdx) => {
-        const h = 14 + (col.height - 1) * 3;
+      {spec.columns.map((col, cIdx) => {
+        const tier = getChipTier(col.chipValue);
+        const stepPx = spec.tier === 'massive' ? 3.2 : 3;
+        const h = Math.round(chipSize * 0.72) + (col.count - 1) * stepPx;
         return (
-          <div key={cIdx} className="relative" style={{ width: 20, height: h }}>
-            {Array.from({ length: col.height }).map((_, idx) => (
-              <div key={idx} className="absolute left-0" style={{ bottom: idx * 3 }}>
-                <ChipDisc tier={col.tier} size={20} />
+          <div key={cIdx} className="relative" style={{ width: chipSize, height: h }}>
+            {Array.from({ length: col.count }).map((_, idx) => (
+              <div key={idx} className="absolute left-0" style={{ bottom: idx * stepPx }}>
+                <ChipDisc tier={tier} size={chipSize} />
               </div>
             ))}
           </div>

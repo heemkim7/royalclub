@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { HwatuCard } from '../games/hwatuDeck';
 import type { Card } from '../poker/types';
+import { detectStrongDownSwipe } from '../utils/casinoStageLogic';
 import { useFxLevel } from '../utils/fxSettings';
 import { pokerSound } from '../utils/sound';
 import { HwatuCardView } from './HwatuCardView';
@@ -12,6 +13,7 @@ interface ImpactBurstProps {
   tone?: 'gold' | 'emerald' | 'crimson' | 'orange';
   heavy?: boolean;
   className?: string;
+  labelClassName?: string;
 }
 
 const TONE_STYLE: Record<
@@ -56,6 +58,7 @@ export const ImpactBurst: React.FC<ImpactBurstProps> = ({
   tone = 'gold',
   heavy = false,
   className = '',
+  labelClassName = '-top-5',
 }) => {
   const { fxLevel } = useFxLevel();
   if (fxLevel === 'off') return null;
@@ -93,7 +96,7 @@ export const ImpactBurst: React.FC<ImpactBurstProps> = ({
       {/* Optional crisp comic sound/impact cue ("탁!", "짝!", "오픈!") */}
       {label && (
         <span
-          className={`animate-impact-word relative -top-5 rounded-md border px-2 py-0.5 text-[11px] sm:text-xs font-black tracking-tight shadow-lg whitespace-nowrap ${palette.bg} ${palette.text}`}
+          className={`animate-impact-word relative ${labelClassName} rounded-md border px-2 py-0.5 text-[11px] sm:text-xs font-black tracking-tight shadow-lg whitespace-nowrap ${palette.bg} ${palette.text}`}
         >
           {label}
         </span>
@@ -344,6 +347,7 @@ interface SqueezeWrapperProps {
   className?: string;
   resetKey?: string | number;
   allowToggleBack?: boolean;
+  onStrongSlam?: () => void;
 }
 
 /**
@@ -364,13 +368,16 @@ const SqueezeCardSurface: React.FC<SqueezeWrapperProps> = ({
   className = '',
   resetKey,
   allowToggleBack = true,
+  onStrongSlam,
 }) => {
   const { fxLevel } = useFxLevel();
   const [peel, setPeel] = useState(0); // 0 = fully hidden, 1 = fully peeled open
   const [dragging, setDragging] = useState(false);
   const [flipNonce, setFlipNonce] = useState(0);
+  const [slammed, setSlammed] = useState(false);
 
   const downAtRef = useRef<number>(0);
+  const startXRef = useRef<number>(0);
   const startYRef = useRef<number>(0);
   const maxDragRef = useRef<number>(0);
   const peelRef = useRef<number>(0);
@@ -435,6 +442,7 @@ const SqueezeCardSurface: React.FC<SqueezeWrapperProps> = ({
     pokerSound.unlock();
     pointerActiveRef.current = true;
     downAtRef.current = performance.now();
+    startXRef.current = e.clientX;
     startYRef.current = e.clientY;
     maxDragRef.current = 0;
     lastSoundBucketRef.current = -1;
@@ -479,8 +487,28 @@ const SqueezeCardSurface: React.FC<SqueezeWrapperProps> = ({
     setDragging(false);
 
     const elapsedMs = performance.now() - downAtRef.current;
+    const dx = e.clientX - startXRef.current;
+    const dyDown = e.clientY - startYRef.current;
+    if (onStrongSlam && detectStrongDownSwipe(dx, dyDown, elapsedMs)) {
+      peelRef.current = 0;
+      setPeel(0);
+      setSlammed(true);
+      setFlipNonce((n) => n + 1);
+      pokerSound.unlock();
+      pokerSound.playHwatuSlap(true);
+      try {
+        navigator.vibrate?.(35);
+      } catch {
+        // ignore unsupported vibrate
+      }
+      onStrongSlam();
+      onRevealChange(true);
+      return;
+    }
+
     const wasQuickTap = elapsedMs < 240 && maxDragRef.current < 12;
     if (wasQuickTap || peelRef.current >= 0.45) {
+      setSlammed(false);
       revealWithSnap();
     } else {
       peelRef.current = 0;
@@ -518,7 +546,10 @@ const SqueezeCardSurface: React.FC<SqueezeWrapperProps> = ({
           front
         ) : (
           <div className="card-flip-perspective inline-block">
-            <div key={`sq-open-${resetKey ?? ''}-${flipNonce}`} className="card-flip-inner-fast">
+            <div
+              key={`sq-open-${resetKey ?? ''}-${flipNonce}`}
+              className={slammed ? 'animate-hwatu-slam-down' : 'card-flip-inner-fast'}
+            >
               <div className="card-flip-face relative overflow-hidden rounded-[8px]">
                 {front}
                 {fxLevel === 'high' && (
@@ -664,6 +695,7 @@ interface SqueezeHwatuCardProps {
   hintText?: string;
   resetKey?: string | number;
   className?: string;
+  onStrongSlam?: () => void;
 }
 
 export const SqueezeHwatuCard: React.FC<SqueezeHwatuCardProps> = ({
@@ -677,6 +709,7 @@ export const SqueezeHwatuCard: React.FC<SqueezeHwatuCardProps> = ({
   hintText = '↑ 쪼기',
   resetKey,
   className = '',
+  onStrongSlam,
 }) => {
   return (
     <SqueezeCardSurface
@@ -697,6 +730,7 @@ export const SqueezeHwatuCard: React.FC<SqueezeHwatuCardProps> = ({
       hintText={hintText}
       resetKey={resetKey}
       ariaLabel={`${card.month}월 화투패 쪼기 또는 탭해서 공개`}
+      onStrongSlam={onStrongSlam}
     />
   );
 };

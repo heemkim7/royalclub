@@ -6,7 +6,7 @@ import {
   resolvePokerBigHandCutin,
   resolvePokerShowdownCutin,
   resolveSeotdaCutin,
-} from './dramaticTriggers';
+} from './dramaticTriggers.ts';
 
 test('Poker: ALL-IN cut-in returns gold dramatic event', () => {
   const ev = resolvePokerAllInCutin('민수', 15000, 'ai-1');

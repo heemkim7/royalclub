@@ -494,8 +494,8 @@ export const LiarsDiceTable: React.FC<LiarsDiceTableProps> = ({
       </div>
 
       {/* Bottom Action Dock */}
-      <footer className="relative z-30 border-t border-white/10 bg-[#0A1611]/96 px-3 py-2.5 sm:px-6 sm:py-3 short:py-1.5 short:px-3">
-        <div className="mx-auto flex max-w-6xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between short:flex-row short:items-center short:justify-between short:gap-1.5">
+      <footer className="relative z-30 h-[188px] sm:h-[96px] short:h-[64px] shrink-0 overflow-hidden border-t border-white/10 bg-[#0A1611]/96 px-3 py-2.5 sm:px-6 sm:py-3 short:py-1.5 short:px-3">
+        <div className="mx-auto flex h-full max-w-6xl flex-col justify-between gap-2 sm:flex-row sm:items-center sm:justify-between short:flex-row short:items-center short:justify-between short:gap-1.5">
           <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar min-w-0 flex-1">
             <button
               type="button"
@@ -636,7 +636,7 @@ export const LiarsDiceTable: React.FC<LiarsDiceTableProps> = ({
 
       {/* Chat & Log Drawer */}
       {drawerOpen && (
-        <aside className="fixed right-3 bottom-20 short:bottom-14 z-40 flex h-80 short:h-60 w-80 max-w-[92vw] flex-col rounded-xl border border-[#D4AF37]/30 bg-[#0A1611]/96 shadow-2xl">
+        <aside className="fixed right-3 bottom-[192px] sm:bottom-[100px] short:bottom-[68px] z-40 flex h-80 short:h-60 w-80 max-w-[92vw] flex-col rounded-xl border border-[#D4AF37]/30 bg-[#0A1611]/96 shadow-2xl">
           <div className="flex items-center justify-between border-b border-white/10 px-3 py-2">
             <div className="flex items-center gap-1">
               <button

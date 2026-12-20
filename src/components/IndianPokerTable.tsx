@@ -328,9 +328,10 @@ export const IndianPokerTable: React.FC<IndianPokerTableProps> = ({
         </div>
       </div>
 
-      {/* Betting Action Bar */}
-      {isMyTurn && (
-        <div className="flex flex-col gap-2 rounded-2xl bg-slate-900/95 border border-amber-400/35 p-2.5 shadow-xl">
+      {/* Betting Action Bar (always mounted with fixed height to prevent table jump) */}
+      <div className="flex h-[108px] sm:h-[104px] shrink-0 flex-col justify-center gap-2 rounded-2xl bg-slate-900/95 border border-amber-400/35 p-2.5 shadow-xl">
+        {isMyTurn ? (
+          <>
           {(va.canBet || va.canRaise) && (
             <div className="flex items-center gap-2">
               <input
@@ -404,8 +405,17 @@ export const IndianPokerTable: React.FC<IndianPokerTableProps> = ({
               올인
             </button>
           </div>
-        </div>
-      )}
+          </>
+        ) : (
+          <div className="flex h-full items-center justify-center text-xs sm:text-sm font-semibold text-emerald-100/75">
+            {snapshot.phase === 'SHOWDOWN'
+              ? '쇼다운 결과를 확인하는 중입니다...'
+              : snapshot.phase === 'WAITING'
+                ? '게임 시작을 기다리는 중입니다...'
+                : '다른 플레이어의 베팅을 기다리는 중입니다...'}
+          </div>
+        )}
+      </div>
     </div>
   );
 };

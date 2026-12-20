@@ -18,12 +18,31 @@ import {
 import type { SevenPokerPublicSeat, SevenPokerSnapshot } from '../games/snapshotTypes';
 import type { ActionKind, SeatReaction } from '../poker/types';
 import {
+  detectDoubleTap,
+  getPotClinkIntensity,
+  maskSevenPokerHandHint,
+  resolveOpponentTellKind,
+  screenXToPan,
+  shouldShowOpponentTell,
+} from '../utils/casinoStageLogic';
+import type { TapPoint } from '../utils/casinoStageLogic';
+import {
   resolvePokerAllInCutin,
   resolvePokerShowdownCutin,
 } from '../utils/dramaticTriggers';
 import type { DramaticCutinEvent } from '../utils/dramaticTriggers';
 import { FxToggleButton, useFxLevel } from '../utils/fxSettings';
 import { pokerSound } from '../utils/sound';
+import {
+  ChipTrickStack,
+  GestureTipBadge,
+  GestureToast,
+  LoungeAudioToggle,
+  OpponentTellIndicator,
+  ShowdownSpotlightOverlay,
+  TableRippleLayer,
+} from './CasinoAtmosphere';
+import type { TableRippleItem } from './CasinoAtmosphere';
 import { ChipStack, PotChipPile } from './ChipStack';
 import { DramaticOverlay } from './DramaticOverlay';
 import { PlayingCard } from './PlayingCard';
@@ -111,6 +130,11 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
   const [cutinEvent, setCutinEvent] = useState<DramaticCutinEvent | null>(null);
   const [shakeActive, setShakeActive] = useState(false);
   const [flights, setFlights] = useState<FlightItem[]>([]);
+  const [seventhRevealed, setSeventhRevealed] = useState(false);
+  const [spotlightActive, setSpotlightActive] = useState(false);
+  const [ripples, setRipples] = useState<TableRippleItem[]>([]);
+  const [gestureToast, setGestureToast] = useState<{ key: number; text: string } | null>(null);
+  const [turnStartedAtMs, setTurnStartedAtMs] = useState<number>(Date.now());
 
   const prevSnapRef = useRef<SevenPokerSnapshot | null>(null);
   const lastClickRef = useRef<{ hand: number; time: number } | null>(null);
@@ -119,10 +143,39 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
   const lastTurnIndexRef = useRef<number | null>(null);
   const thudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const spotlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const slowrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flightTimersRef = useRef<number[]>([]);
+  const lastTapRef = useRef<TapPoint | null>(null);
   const burstSeqRef = useRef(0);
   const cutinSeqRef = useRef(0);
   const flightSeqRef = useRef(0);
+  const rippleSeqRef = useRef(0);
+  const toastSeqRef = useRef(0);
+
+  const spawnRippleAndToast = useCallback((clientX: number, clientY: number, rect: DOMRect, text: string) => {
+    rippleSeqRef.current += 1;
+    const rid = rippleSeqRef.current;
+    const xPct = Math.max(8, Math.min(92, ((clientX - rect.left) / Math.max(1, rect.width)) * 100));
+    const yPct = Math.max(8, Math.min(92, ((clientY - rect.top) / Math.max(1, rect.height)) * 100));
+    setRipples((prev) => [...prev.slice(-4), { id: rid, xPct, yPct }]);
+    const rtid = window.setTimeout(() => setRipples((prev) => prev.filter((r) => r.id !== rid)), 520);
+    flightTimersRef.current.push(rtid);
+
+    toastSeqRef.current += 1;
+    const tid = toastSeqRef.current;
+    setGestureToast({ key: tid, text });
+    const gtid = window.setTimeout(() => setGestureToast((c) => (c && c.key === tid ? null : c)), 1150);
+    flightTimersRef.current.push(gtid);
+  }, []);
+
+  const triggerSpotlight = useCallback((durationMs = 1500, withHeartbeat = true) => {
+    if (fxLevel !== 'high') return;
+    setSpotlightActive(true);
+    if (withHeartbeat) pokerSound.playHeartbeatSuspense(2);
+    if (spotlightTimerRef.current) clearTimeout(spotlightTimerRef.current);
+    spotlightTimerRef.current = setTimeout(() => setSpotlightActive(false), durationMs);
+  }, [fxLevel]);
 
   const enqueueFlights = useCallback(
     (items: Omit<FlightItem, 'id'>[], ttlMs = 820) => {
@@ -176,9 +229,25 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
     return () => {
       if (thudTimerRef.current) clearTimeout(thudTimerRef.current);
       if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+      if (spotlightTimerRef.current) clearTimeout(spotlightTimerRef.current);
+      if (slowrollTimerRef.current) clearTimeout(slowrollTimerRef.current);
       for (const t of flightTimersRef.current) window.clearTimeout(t);
     };
   }, []);
+
+  useEffect(() => {
+    setSeventhRevealed(fxLevel === 'off');
+  }, [snapshot.handNumber, fxLevel]);
+
+  useEffect(() => {
+    setTurnStartedAtMs(Date.now());
+  }, [snapshot.currentTurnIndex, snapshot.handNumber, snapshot.phase]);
+
+  useEffect(() => {
+    if (snapshot.currentTurnIndex < 0 || snapshot.validActions || snapshot.paused) return;
+    const t = setInterval(() => setNowMs(Date.now()), 500);
+    return () => clearInterval(t);
+  }, [snapshot.currentTurnIndex, snapshot.validActions, snapshot.paused]);
 
   const isHost = snapshot.hostId === snapshot.youPlayerId;
   const maxSeats = snapshot.maxSeats;
@@ -246,6 +315,7 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
         triggerImpact(guLabel, 'gold', false);
       } else if (snapshot.phase === 'BET_7') {
         triggerImpact('7구 히든!', 'orange', false);
+        triggerSpotlight(1200, false);
       }
       if (prev.seats.some((s) => (s?.betThisRound ?? 0) > 0)) pokerSound.playChipSweep();
     }
@@ -255,8 +325,13 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
       lastActionSeqRef.current = ev.seq;
       const actorSeatIdx = snapshot.seats.findIndex((s) => s?.playerId === ev.playerId);
       const actorName = actorSeatIdx >= 0 ? (snapshot.seats[actorSeatIdx]?.name ?? '') : '';
+      const visIdx = actorSeatIdx >= 0 ? (actorSeatIdx - anchorSeatIndex + maxSeats) % maxSeats : 0;
+      const src = actorSeatIdx >= 0 ? getOvalSeatAnchor(visIdx, maxSeats) : { x: 50, y: 50 };
+      const pan = screenXToPan(src.x);
+
       if (ev.action === 'ALL_IN') {
         triggerImpact('올인!', 'crimson', true);
+        triggerSpotlight(1400, true);
         cutinSeqRef.current += 1;
         fireCutin(resolvePokerAllInCutin(actorName || '플레이어', ev.amount, `sp-ai-${cutinSeqRef.current}`));
       }
@@ -264,23 +339,27 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
         actorSeatIdx >= 0 &&
         (ev.action === 'BET' || ev.action === 'CALL' || ev.action === 'RAISE' || ev.action === 'ALL_IN')
       ) {
-        const visIdx = (actorSeatIdx - anchorSeatIndex + maxSeats) % maxSeats;
-        const src = getOvalSeatAnchor(visIdx, maxSeats);
-        enqueueFlights(
-          [
-            {
-              kind: 'chip',
-              fromX: src.x,
-              fromY: src.y,
-              toX: 50,
-              toY: 44,
-              durationMs: 360,
-              color: ev.action === 'ALL_IN' ? '#E11D48' : ev.action === 'RAISE' ? '#F59E0B' : '#D4AF37',
-            },
-          ],
-          480
+        const count = ev.action === 'ALL_IN' ? 6 : 2;
+        const chipFlights: Omit<FlightItem, 'id'>[] = [];
+        for (let c = 0; c < count; c++) {
+          chipFlights.push({
+            kind: 'chip',
+            fromX: src.x + (c - count / 2) * 1.4,
+            fromY: src.y,
+            toX: 50 + (c - count / 2) * 1.6,
+            toY: 44 + (c % 2) * 1.5,
+            delayMs: c * 38,
+            durationMs: 380,
+            color: ev.action === 'ALL_IN' ? '#E11D48' : ev.action === 'RAISE' ? '#F59E0B' : '#D4AF37',
+          });
+        }
+        enqueueFlights(chipFlights, 680);
+        const clink = getPotClinkIntensity(ev.amount || snapshot.ante, snapshot.ante);
+        pokerSound.playLayeredPotChips(
+          ev.action === 'ALL_IN' ? 7 : clink.count,
+          ev.action === 'ALL_IN' || clink.heavy,
+          pan
         );
-        pokerSound.playChipStackClink(ev.action === 'ALL_IN' ? 6 : 3);
       }
       const isHero = ev.playerId === snapshot.youPlayerId;
       const recentHeroClick =
@@ -289,7 +368,7 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
         lastClickRef.current.hand === snapshot.handNumber &&
         Date.now() - lastClickRef.current.time < 900;
       if (!recentHeroClick) {
-        pokerSound.playBettingAction(ev.action, ev.amount >= snapshot.ante * 4, false);
+        pokerSound.playBettingAction(ev.action, ev.amount >= snapshot.ante * 4, false, pan);
       }
     }
 
@@ -305,7 +384,9 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
 
     if (snapshot.phase === 'SHOWDOWN' && prev.phase !== 'SHOWDOWN') {
       if (!snapshot.wonByFold) {
-        pokerSound.playCardFlip(0);
+        triggerSpotlight(1650, true);
+        pokerSound.playCardFlip(0, -0.25);
+        pokerSound.playCardFlip(1, 0.25);
       }
       triggerImpact(snapshot.wonByFold ? '승리!' : '쇼다운!', 'emerald', !snapshot.wonByFold);
       const won = snapshot.winners.some((w) => w.winnerIds.includes(snapshot.youPlayerId));
@@ -313,45 +394,51 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
       else if (snapshot.winners.length > 0) pokerSound.playChipSweep();
 
       const sweepItems: Omit<FlightItem, 'id'>[] = [];
+      let primaryWinPan = 0;
       snapshot.winners.forEach((w) => {
         w.winnerIds.forEach((wid) => {
           const wSeatIdx = snapshot.seats.findIndex((s) => s?.playerId === wid);
           if (wSeatIdx < 0) return;
           const visIdx = (wSeatIdx - anchorSeatIndex + maxSeats) % maxSeats;
           const dst = getOvalSeatAnchor(visIdx, maxSeats);
-          for (let k = 0; k < 4; k++) {
+          primaryWinPan = screenXToPan(dst.x);
+          for (let k = 0; k < 6; k++) {
             sweepItems.push({
               kind: 'chip',
-              fromX: 50 + (k - 1.5) * 1.6,
+              fromX: 50 + (k - 2.5) * 1.4,
               fromY: 44,
               toX: dst.x,
               toY: dst.y,
-              delayMs: 110 + k * 50,
-              durationMs: 500,
+              delayMs: 130 + k * 60,
+              durationMs: 530,
               color: k % 2 === 0 ? '#F5C451' : '#10B981',
             });
           }
         });
       });
-      enqueueFlights(sweepItems, 900);
-      pokerSound.playChipStackClink(5);
+      enqueueFlights(sweepItems, 1140);
+      const clink = getPotClinkIntensity(snapshot.totalPot, snapshot.ante);
+      pokerSound.playLayeredPotChips(clink.count, clink.heavy, primaryWinPan);
 
       const primaryWinner = snapshot.winners[0];
       if (primaryWinner && !snapshot.wonByFold) {
         const winnerSeat = snapshot.seats.find((s) => primaryWinner.winnerIds.includes(s?.playerId ?? ''));
         cutinSeqRef.current += 1;
-        fireCutin(
-          resolvePokerShowdownCutin({
-            id: `sp-sd-${cutinSeqRef.current}`,
-            wonByFold: snapshot.wonByFold,
-            winnerName: winnerSeat?.name ?? '',
-            winnerHandNameKo: primaryWinner.handNameKo,
-            heroWon: won,
-          })
-        );
+        const cutin = resolvePokerShowdownCutin({
+          id: `sp-sd-${cutinSeqRef.current}`,
+          wonByFold: snapshot.wonByFold,
+          winnerName: winnerSeat?.name ?? '',
+          winnerHandNameKo: primaryWinner.handNameKo,
+          heroWon: won,
+        });
+        if (cutin) {
+          if (slowrollTimerRef.current) clearTimeout(slowrollTimerRef.current);
+          const delayMs = fxLevel === 'off' ? 0 : 450;
+          slowrollTimerRef.current = setTimeout(() => fireCutin(cutin), delayMs);
+        }
       }
     }
-  }, [snapshot, triggerImpact, fireCutin, enqueueFlights, anchorSeatIndex, maxSeats]);
+  }, [snapshot, triggerImpact, triggerSpotlight, fireCutin, enqueueFlights, anchorSeatIndex, maxSeats, fxLevel]);
 
   useEffect(() => {
     const isTurnNow = Boolean(snapshot.validActions);
@@ -409,9 +496,37 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
     }
   };
 
+  const hasSeventhHiddenCard =
+    snapshot.phase === 'BET_7' &&
+    Boolean(heroSeat && !heroSeat.folded && heroSeat.cards.length > 0 && !heroSeat.cards[heroSeat.cards.length - 1]?.faceUp);
+  const maskedHandHint = maskSevenPokerHandHint(
+    snapshot.yourHandHint,
+    hasSeventhHiddenCard && !seventhRevealed,
+    snapshot.phase === 'SHOWDOWN' || Boolean(heroSeat?.folded)
+  );
+
+  const handleFeltPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, input, textarea, [data-squeeze-card="true"]')) return;
+    const now = Date.now();
+    if (detectDoubleTap(lastTapRef.current, e.clientX, e.clientY, now)) {
+      lastTapRef.current = null;
+      if (valid?.canCheck) {
+        const rect = e.currentTarget.getBoundingClientRect();
+        pokerSound.unlock();
+        pokerSound.playTableKnock(0);
+        spawnRippleAndToast(e.clientX, e.clientY, rect, '톡톡 · 체크!');
+        handleBetAction('CHECK');
+      }
+      return;
+    }
+    lastTapRef.current = { x: e.clientX, y: e.clientY, timeMs: now };
+  };
+
   return (
     <div className={`relative flex h-[100dvh] w-full flex-col overflow-hidden bg-[#060E0B] text-[#F5F2EB] ${shakeActive ? 'animate-screen-shake' : ''}`}>
       <DramaticOverlay event={cutinEvent} onComplete={() => setCutinEvent(null)} />
+      <ShowdownSpotlightOverlay active={spotlightActive} />
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(14,56,42,0.28)_0%,rgba(6,14,11,0.96)_78%)]" />
 
       {/* Top HUD */}
@@ -448,6 +563,7 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
             <span className="hidden sm:inline">족보</span>
           </button>
           <FxToggleButton tone="emerald" />
+          <LoungeAudioToggle muted={muted} tone="emerald" />
           <button
             type="button"
             onClick={onToggleMuted}
@@ -472,8 +588,16 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
         <main className="relative flex flex-1 items-center justify-center px-3 py-8 sm:px-8 lg:px-6 xl:px-10 sm:py-10 short:py-1 short:px-3 min-h-0 min-w-0">
         <div className="relative w-full max-w-[980px] h-full max-h-[500px] sm:max-h-[520px] short:max-h-full">
           <TableMotionLayer flights={flights} />
+          <GestureTipBadge text="팁: 빈 테이블 두 번 탭 = 체크" />
           <div className="absolute inset-4 sm:inset-6 short:inset-y-2 short:inset-x-6 rounded-[180px] sm:rounded-[260px] bg-gradient-to-b from-[#3A2218] via-[#26160F] to-[#1A0E09] p-3 sm:p-4 short:p-2 shadow-[0_26px_64px_rgba(0,0,0,0.85)] border border-[#5A3828]/60">
-            <div className="relative h-full w-full overflow-hidden rounded-[160px] sm:rounded-[240px] border-2 border-[#D4AF37]/40 bg-[#0D4A30]">
+            <div
+              onPointerUp={handleFeltPointerUp}
+              className={`relative h-full w-full overflow-hidden rounded-[160px] sm:rounded-[240px] border-2 border-[#D4AF37]/40 bg-[#0D4A30] ${
+                spotlightActive && fxLevel === 'high' ? 'felt-spotlight-zoom' : ''
+              }`}
+            >
+              <TableRippleLayer ripples={ripples} />
+              <GestureToast message={gestureToast?.text ?? null} toastKey={gestureToast?.key ?? 0} />
               <img
                 src="/src/assets/images/vegas_poker_felt_1796958819831.jpg"
                 alt="라스베가스 세븐포커 펠트"
@@ -490,12 +614,13 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
                     label={centerBurst.label}
                     tone={centerBurst.tone}
                     heavy={centerBurst.heavy}
+                    labelClassName="-top-14 sm:-top-11"
                   />
                 )}
                 {snapshot.phase !== 'WAITING' && (
                   <>
                     <div className={`mb-2 short:mb-1 inline-flex items-center gap-2.5 rounded-lg border border-[#D4AF37]/45 bg-black/75 px-3.5 py-1.5 short:px-3 short:py-0.5 shadow-md ${canHeroChoice ? 'short:hidden' : ''}`}>
-                      <PotChipPile totalPot={snapshot.totalPot} />
+                      <PotChipPile totalPot={snapshot.totalPot} baseUnit={snapshot.ante} />
                       <div className="flex items-baseline gap-2">
                         <span className="text-[11px] font-semibold text-[#D4AF37]">TOTAL POT</span>
                         <span className="font-mono-num text-sm sm:text-base font-bold text-[#FFF6DC]">
@@ -629,6 +754,20 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
                   onSitDown={onSitDown}
                   onAddBot={onAddBot}
                   onRemoveBot={onRemoveBot}
+                  onSeventhRevealChange={isHero ? setSeventhRevealed : undefined}
+                  tellNode={
+                    seat &&
+                    shouldShowOpponentTell(nowMs - turnStartedAtMs, isHero, Boolean(seat.isTurn)) ? (
+                      <OpponentTellIndicator
+                        kind={resolveOpponentTellKind(actualIdx, snapshot.totalPot, snapshot.ante)}
+                      />
+                    ) : undefined
+                  }
+                  chipTrickNode={
+                    isHero && seat && seat.chips > 0 ? (
+                      <ChipTrickStack enabled={!valid} pan={0} />
+                    ) : undefined
+                  }
                 />
               </div>
             );
@@ -706,14 +845,14 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
       </main>
         <SideRankingsPanel
           gameType="seven_poker"
-          currentHandHint={snapshot.yourHandHint}
+          currentHandHint={maskedHandHint}
           variant="emerald"
         />
       </div>
 
-      {/* Bottom Action Dock */}
-      <footer className="relative z-30 border-t border-white/10 bg-[#08120E]/96 px-3 py-2.5 sm:px-6 sm:py-3 short:py-1 short:px-3">
-        <div className="mx-auto flex max-w-6xl flex-col gap-2 sm:flex-row sm:items-end sm:justify-between short:flex-row short:items-center short:justify-between short:gap-2">
+      {/* Bottom Action Dock (fixed height prevents table jump on turn changes) */}
+      <footer className="relative z-30 h-[170px] sm:h-[110px] short:h-[68px] shrink-0 overflow-hidden border-t border-white/10 bg-[#08120E]/96 px-3 py-2.5 sm:px-6 sm:py-3 short:py-1 short:px-3">
+        <div className="mx-auto flex h-full max-w-6xl flex-col justify-between gap-2 sm:flex-row sm:items-end sm:justify-between short:flex-row short:items-center short:justify-between short:gap-2">
           <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3 short:flex-row short:items-center short:gap-2 min-w-0 flex-1">
             <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar min-w-0 flex-1">
               <button
@@ -748,16 +887,19 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
                   <span>리바인 (+{snapshot.startingChips.toLocaleString()})</span>
                 </button>
               )}
-              {snapshot.yourHandHint && (
-                <div className="text-xs sm:text-sm short:text-xs font-semibold text-[#F5E0A3] truncate min-w-0">
+              {maskedHandHint && (
+                <div
+                  data-hand-hint-masked={maskedHandHint === '히든 확인 전' ? 'true' : 'false'}
+                  className="text-xs sm:text-sm short:text-xs font-semibold text-[#F5E0A3] truncate min-w-0"
+                >
                   <span className="short:hidden">현재 족보: </span>
-                  <span className="text-white">{snapshot.yourHandHint}</span>
+                  <span className="text-white">{maskedHandHint}</span>
                 </div>
               )}
             </div>
           </div>
 
-          <div className="flex flex-col items-stretch sm:items-end gap-2 short:flex-col short:items-end short:gap-1 shrink-0 min-w-0">
+          <div className="flex flex-1 sm:flex-none flex-col items-stretch justify-end sm:items-end gap-2 short:flex-col short:items-end short:gap-1 shrink-0 min-w-0">
             {valid ? (
               <>
                 {valid.canRaise && (
@@ -848,7 +990,7 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
                 </div>
               </>
             ) : (
-              <div className="text-xs text-[#7D8C84] py-2 short:py-0 whitespace-nowrap">
+              <div className="flex min-h-[42px] short:min-h-0 items-center justify-center sm:justify-end rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2 short:border-0 short:bg-transparent short:p-0 text-xs text-[#8D9C94] whitespace-nowrap">
                 {snapshot.phase === 'CHOICE'
                   ? '초이스 선택을 진행 중입니다'
                   : snapshot.phase === 'SHOWDOWN'
@@ -862,7 +1004,7 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
 
       {/* Chat/Log Drawer */}
       {drawerOpen && (
-        <aside className="absolute bottom-20 short:bottom-14 left-3 z-40 flex h-72 short:h-56 w-80 max-w-[calc(100vw-24px)] flex-col rounded-xl border border-[#D4AF37]/30 bg-[#0A1510]/96 shadow-2xl">
+        <aside className="absolute bottom-[174px] sm:bottom-[114px] short:bottom-[72px] left-3 z-40 flex h-72 short:h-56 w-80 max-w-[calc(100vw-24px)] flex-col rounded-xl border border-[#D4AF37]/30 bg-[#0A1510]/96 shadow-2xl">
           <div className="flex items-center justify-between border-b border-white/10 px-3 py-2">
             <div className="flex items-center gap-1">
               <button
@@ -947,6 +1089,9 @@ interface SevenSeatCardProps {
   onSitDown: (seatIndex: number) => void;
   onAddBot: (seatIndex: number) => void;
   onRemoveBot: (seatIndex: number) => void;
+  onSeventhRevealChange?: (revealed: boolean) => void;
+  tellNode?: React.ReactNode;
+  chipTrickNode?: React.ReactNode;
 }
 
 const SevenSeatCard: React.FC<SevenSeatCardProps> = ({
@@ -966,6 +1111,9 @@ const SevenSeatCard: React.FC<SevenSeatCardProps> = ({
   onSitDown,
   onAddBot,
   onRemoveBot,
+  onSeventhRevealChange,
+  tellNode,
+  chipTrickNode,
 }) => {
   const { fxLevel } = useFxLevel();
   const [revealedMap, setRevealedMap] = useState<Record<number, boolean>>({});
@@ -973,6 +1121,21 @@ const SevenSeatCard: React.FC<SevenSeatCardProps> = ({
   useEffect(() => {
     setRevealedMap({});
   }, [handNumber]);
+
+  const lastIdx = seat && seat.cards.length > 0 ? seat.cards.length - 1 : -1;
+  const isSeventhRevealed =
+    !isHero ||
+    phase !== 'BET_7' ||
+    fxLevel === 'off' ||
+    lastIdx < 0 ||
+    Boolean(seat?.cards[lastIdx]?.faceUp) ||
+    Boolean(revealedMap[lastIdx]);
+
+  useEffect(() => {
+    if (isHero && onSeventhRevealChange) {
+      onSeventhRevealChange(isSeventhRevealed);
+    }
+  }, [isHero, isSeventhRevealed, onSeventhRevealChange]);
 
   const setCardRevealed = (idx: number, nextRevealed: boolean) => {
     setRevealedMap((prev) => ({ ...prev, [idx]: nextRevealed }));
@@ -1008,6 +1171,7 @@ const SevenSeatCard: React.FC<SevenSeatCardProps> = ({
 
   return (
     <div className="relative flex flex-col items-center">
+      {tellNode}
       {reaction && (
         <div className="animate-reaction-bubble pointer-events-none absolute -top-9 z-30 rounded-lg border border-[#D4AF37]/50 bg-[#102019] px-2.5 py-1 text-xs font-semibold text-[#FFF4D2] shadow-lg whitespace-nowrap">
           {reaction.text}
@@ -1120,7 +1284,10 @@ const SevenSeatCard: React.FC<SevenSeatCardProps> = ({
         </div>
 
         <div className="mt-0.5 flex items-center justify-between gap-1.5">
-          <span className="font-mono-num text-[13px] sm:text-sm font-extrabold text-[#F5E0A3]">{seat.chips.toLocaleString()}</span>
+          <div className="flex items-center gap-1 min-w-0">
+            {chipTrickNode}
+            <span className="font-mono-num text-[13px] sm:text-sm font-extrabold text-[#F5E0A3]">{seat.chips.toLocaleString()}</span>
+          </div>
           {seat.folded ? (
             <span className="text-xs text-rose-400 font-semibold">다이</span>
           ) : seat.allIn ? (
