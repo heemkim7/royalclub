@@ -368,6 +368,13 @@ export function normalizeCatchMindText(raw: string): string {
     .toLowerCase();
 }
 
+export function catchMindTextContainsWord(rawText: string, targetWord: string): boolean {
+  const normWord = normalizeCatchMindText(targetWord);
+  if (!normWord) return false;
+  const normText = normalizeCatchMindText(rawText);
+  return normText.length > 0 && normText.includes(normWord);
+}
+
 export function getKoreanChoseong(ch: string): string {
   if (!ch) return '';
   const code = ch.charCodeAt(0);
@@ -823,6 +830,8 @@ export function submitCatchMindGuess(
   ok: boolean;
   error?: string;
   matched?: boolean;
+  alreadyGuessed?: boolean;
+  blocked?: boolean;
   pointsAwarded?: number;
   drawerBonus?: number;
   roundEnded?: boolean;
@@ -837,8 +846,8 @@ export function submitCatchMindGuess(
   if (!clean) return { ok: false, error: '정답을 입력하세요.' };
 
   if (seat.guessedThisRound) {
-    // Already solved in allowMultipleCorrect mode
-    return { ok: true, matched: false };
+    // Already solved in allowMultipleCorrect mode: ignore so the word is never echoed to chat
+    return { ok: true, matched: false, alreadyGuessed: true };
   }
 
   if (normalizeCatchMindText(clean) === normalizeCatchMindText(state.currentWord)) {
@@ -893,6 +902,11 @@ export function submitCatchMindGuess(
       drawerBonus: drawerPts,
       roundEnded: shouldEnd,
     };
+  }
+
+  if (catchMindTextContainsWord(clean, state.currentWord)) {
+    // Block substring leaks from entering wrongGuesses or public lastActionText
+    return { ok: true, matched: false, blocked: true };
   }
 
   state.wrongGuesses.push({

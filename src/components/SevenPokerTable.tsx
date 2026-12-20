@@ -17,11 +17,20 @@ import {
 } from 'lucide-react';
 import type { SevenPokerPublicSeat, SevenPokerSnapshot } from '../games/snapshotTypes';
 import type { ActionKind, SeatReaction } from '../poker/types';
+import {
+  resolvePokerAllInCutin,
+  resolvePokerShowdownCutin,
+} from '../utils/dramaticTriggers';
+import type { DramaticCutinEvent } from '../utils/dramaticTriggers';
+import { FxToggleButton, useFxLevel } from '../utils/fxSettings';
 import { pokerSound } from '../utils/sound';
 import { ChipStack, PotChipPile } from './ChipStack';
+import { DramaticOverlay } from './DramaticOverlay';
 import { PlayingCard } from './PlayingCard';
 import { SideRankingsPanel } from './SideRankingsPanel';
-import { FlipCard3D, ImpactBurst } from './TactileEffects';
+import { TableMotionLayer, getOvalSeatAnchor } from './TableMotionLayer';
+import type { FlightItem } from './TableMotionLayer';
+import { FlipCard3D, ImpactBurst, SqueezePlayingCard } from './TactileEffects';
 
 interface SevenPokerTableProps {
   snapshot: SevenPokerSnapshot;
@@ -98,28 +107,76 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
     heavy?: boolean;
   } | null>(null);
 
+  const { fxLevel } = useFxLevel();
+  const [cutinEvent, setCutinEvent] = useState<DramaticCutinEvent | null>(null);
+  const [shakeActive, setShakeActive] = useState(false);
+  const [flights, setFlights] = useState<FlightItem[]>([]);
+
   const prevSnapRef = useRef<SevenPokerSnapshot | null>(null);
   const lastClickRef = useRef<{ hand: number; time: number } | null>(null);
   const prevTurnActiveRef = useRef(false);
   const lastActionSeqRef = useRef(-1);
   const lastTurnIndexRef = useRef<number | null>(null);
   const thudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flightTimersRef = useRef<number[]>([]);
   const burstSeqRef = useRef(0);
+  const cutinSeqRef = useRef(0);
+  const flightSeqRef = useRef(0);
 
-  const triggerImpact = useCallback((label: string | undefined, tone: 'gold' | 'emerald' | 'crimson' | 'orange', heavy = false) => {
-    burstSeqRef.current += 1;
-    setCenterBurst({ key: burstSeqRef.current, label, tone, heavy });
-    setTableThud(false);
-    if (thudTimerRef.current) clearTimeout(thudTimerRef.current);
-    requestAnimationFrame(() => {
-      setTableThud(true);
-      thudTimerRef.current = setTimeout(() => setTableThud(false), 210);
-    });
-  }, []);
+  const enqueueFlights = useCallback(
+    (items: Omit<FlightItem, 'id'>[], ttlMs = 820) => {
+      if (fxLevel === 'off' || items.length === 0) return;
+      const stamped = items.map((it) => {
+        flightSeqRef.current += 1;
+        return { ...it, id: `sp-fl-${flightSeqRef.current}` };
+      });
+      setFlights((prev) => [...prev.slice(-18), ...stamped]);
+      const idSet = new Set(stamped.map((s) => s.id));
+      const tid = window.setTimeout(() => {
+        setFlights((prev) => prev.filter((f) => !idSet.has(f.id)));
+      }, ttlMs);
+      flightTimersRef.current.push(tid);
+    },
+    [fxLevel]
+  );
+
+  const fireCutin = useCallback(
+    (ev: DramaticCutinEvent | null) => {
+      if (!ev || fxLevel === 'off') return;
+      setCutinEvent(ev);
+      if (ev.shake && fxLevel === 'high') {
+        setShakeActive(false);
+        if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+        requestAnimationFrame(() => {
+          setShakeActive(true);
+          shakeTimerRef.current = setTimeout(() => setShakeActive(false), 380);
+        });
+      }
+    },
+    [fxLevel]
+  );
+
+  const triggerImpact = useCallback(
+    (label: string | undefined, tone: 'gold' | 'emerald' | 'crimson' | 'orange', heavy = false) => {
+      if (fxLevel === 'off') return;
+      burstSeqRef.current += 1;
+      setCenterBurst({ key: burstSeqRef.current, label, tone, heavy });
+      setTableThud(false);
+      if (thudTimerRef.current) clearTimeout(thudTimerRef.current);
+      requestAnimationFrame(() => {
+        setTableThud(true);
+        thudTimerRef.current = setTimeout(() => setTableThud(false), 210);
+      });
+    },
+    [fxLevel]
+  );
 
   useEffect(() => {
     return () => {
       if (thudTimerRef.current) clearTimeout(thudTimerRef.current);
+      if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+      for (const t of flightTimersRef.current) window.clearTimeout(t);
     };
   }, []);
 
@@ -171,6 +228,17 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
       pokerSound.playCardDeal(0);
       pokerSound.playCardDeal(1);
       pokerSound.playChipSweep();
+      const dealItems: Omit<FlightItem, 'id'>[] = [];
+      let delay = 0;
+      for (let v = 0; v < maxSeats; v++) {
+        const aIdx = (anchorSeatIndex + v) % maxSeats;
+        const s = snapshot.seats[aIdx];
+        if (!s || s.folded) continue;
+        const dst = getOvalSeatAnchor(v, maxSeats);
+        dealItems.push({ kind: 'card', fromX: 50, fromY: 24, toX: dst.x, toY: dst.y, delayMs: delay, durationMs: 380 });
+        delay += 60;
+      }
+      enqueueFlights(dealItems, delay + 460);
     } else if (snapshot.phase !== prev.phase && snapshot.phase !== 'SHOWDOWN') {
       pokerSound.playCardFlip(0);
       if (snapshot.phase === 'BET_4' || snapshot.phase === 'BET_5' || snapshot.phase === 'BET_6') {
@@ -185,8 +253,34 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
     const ev = snapshot.lastActionEvent;
     if (ev && ev.seq > lastActionSeqRef.current) {
       lastActionSeqRef.current = ev.seq;
+      const actorSeatIdx = snapshot.seats.findIndex((s) => s?.playerId === ev.playerId);
+      const actorName = actorSeatIdx >= 0 ? (snapshot.seats[actorSeatIdx]?.name ?? '') : '';
       if (ev.action === 'ALL_IN') {
         triggerImpact('올인!', 'crimson', true);
+        cutinSeqRef.current += 1;
+        fireCutin(resolvePokerAllInCutin(actorName || '플레이어', ev.amount, `sp-ai-${cutinSeqRef.current}`));
+      }
+      if (
+        actorSeatIdx >= 0 &&
+        (ev.action === 'BET' || ev.action === 'CALL' || ev.action === 'RAISE' || ev.action === 'ALL_IN')
+      ) {
+        const visIdx = (actorSeatIdx - anchorSeatIndex + maxSeats) % maxSeats;
+        const src = getOvalSeatAnchor(visIdx, maxSeats);
+        enqueueFlights(
+          [
+            {
+              kind: 'chip',
+              fromX: src.x,
+              fromY: src.y,
+              toX: 50,
+              toY: 44,
+              durationMs: 360,
+              color: ev.action === 'ALL_IN' ? '#E11D48' : ev.action === 'RAISE' ? '#F59E0B' : '#D4AF37',
+            },
+          ],
+          480
+        );
+        pokerSound.playChipStackClink(ev.action === 'ALL_IN' ? 6 : 3);
       }
       const isHero = ev.playerId === snapshot.youPlayerId;
       const recentHeroClick =
@@ -217,8 +311,47 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
       const won = snapshot.winners.some((w) => w.winnerIds.includes(snapshot.youPlayerId));
       if (won) pokerSound.playWinFanfare();
       else if (snapshot.winners.length > 0) pokerSound.playChipSweep();
+
+      const sweepItems: Omit<FlightItem, 'id'>[] = [];
+      snapshot.winners.forEach((w) => {
+        w.winnerIds.forEach((wid) => {
+          const wSeatIdx = snapshot.seats.findIndex((s) => s?.playerId === wid);
+          if (wSeatIdx < 0) return;
+          const visIdx = (wSeatIdx - anchorSeatIndex + maxSeats) % maxSeats;
+          const dst = getOvalSeatAnchor(visIdx, maxSeats);
+          for (let k = 0; k < 4; k++) {
+            sweepItems.push({
+              kind: 'chip',
+              fromX: 50 + (k - 1.5) * 1.6,
+              fromY: 44,
+              toX: dst.x,
+              toY: dst.y,
+              delayMs: 110 + k * 50,
+              durationMs: 500,
+              color: k % 2 === 0 ? '#F5C451' : '#10B981',
+            });
+          }
+        });
+      });
+      enqueueFlights(sweepItems, 900);
+      pokerSound.playChipStackClink(5);
+
+      const primaryWinner = snapshot.winners[0];
+      if (primaryWinner && !snapshot.wonByFold) {
+        const winnerSeat = snapshot.seats.find((s) => primaryWinner.winnerIds.includes(s?.playerId ?? ''));
+        cutinSeqRef.current += 1;
+        fireCutin(
+          resolvePokerShowdownCutin({
+            id: `sp-sd-${cutinSeqRef.current}`,
+            wonByFold: snapshot.wonByFold,
+            winnerName: winnerSeat?.name ?? '',
+            winnerHandNameKo: primaryWinner.handNameKo,
+            heroWon: won,
+          })
+        );
+      }
     }
-  }, [snapshot, triggerImpact]);
+  }, [snapshot, triggerImpact, fireCutin, enqueueFlights, anchorSeatIndex, maxSeats]);
 
   useEffect(() => {
     const isTurnNow = Boolean(snapshot.validActions);
@@ -277,7 +410,8 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
   };
 
   return (
-    <div className="relative flex h-[100dvh] w-full flex-col overflow-hidden bg-[#060E0B] text-[#F5F2EB]">
+    <div className={`relative flex h-[100dvh] w-full flex-col overflow-hidden bg-[#060E0B] text-[#F5F2EB] ${shakeActive ? 'animate-screen-shake' : ''}`}>
+      <DramaticOverlay event={cutinEvent} onComplete={() => setCutinEvent(null)} />
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(14,56,42,0.28)_0%,rgba(6,14,11,0.96)_78%)]" />
 
       {/* Top HUD */}
@@ -313,6 +447,7 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
             <BookOpen className="h-3.5 w-3.5 text-[#D4AF37]" />
             <span className="hidden sm:inline">족보</span>
           </button>
+          <FxToggleButton tone="emerald" />
           <button
             type="button"
             onClick={onToggleMuted}
@@ -336,6 +471,7 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
       <div className="relative z-10 flex flex-1 min-h-0 overflow-hidden">
         <main className="relative flex flex-1 items-center justify-center px-3 py-8 sm:px-8 lg:px-6 xl:px-10 sm:py-10 short:py-1 short:px-3 min-h-0 min-w-0">
         <div className="relative w-full max-w-[980px] h-full max-h-[500px] sm:max-h-[520px] short:max-h-full">
+          <TableMotionLayer flights={flights} />
           <div className="absolute inset-4 sm:inset-6 short:inset-y-2 short:inset-x-6 rounded-[180px] sm:rounded-[260px] bg-gradient-to-b from-[#3A2218] via-[#26160F] to-[#1A0E09] p-3 sm:p-4 short:p-2 shadow-[0_26px_64px_rgba(0,0,0,0.85)] border border-[#5A3828]/60">
             <div className="relative h-full w-full overflow-hidden rounded-[160px] sm:rounded-[240px] border-2 border-[#D4AF37]/40 bg-[#0D4A30]">
               <img
@@ -831,25 +967,15 @@ const SevenSeatCard: React.FC<SevenSeatCardProps> = ({
   onAddBot,
   onRemoveBot,
 }) => {
-  const [peekHidden, setPeekHidden] = useState<Record<number, boolean>>({});
-  const [flipNonce, setFlipNonce] = useState<Record<number, number>>({});
+  const { fxLevel } = useFxLevel();
+  const [revealedMap, setRevealedMap] = useState<Record<number, boolean>>({});
 
   useEffect(() => {
-    setPeekHidden({});
-    setFlipNonce({});
+    setRevealedMap({});
   }, [handNumber]);
 
-  const toggleHeroPeek = (idx: number) => {
-    if (!isHero || !seat || seat.folded || phase === 'SHOWDOWN' || phase === 'CHOICE') return;
-    pokerSound.unlock();
-    pokerSound.playCardFlip(0);
-    setPeekHidden((prev) => {
-      const nextHidden = !prev[idx];
-      if (!nextHidden) {
-        setFlipNonce((n) => ({ ...n, [idx]: (n[idx] ?? 0) + 1 }));
-      }
-      return { ...prev, [idx]: nextHidden };
-    });
+  const setCardRevealed = (idx: number, nextRevealed: boolean) => {
+    setRevealedMap((prev) => ({ ...prev, [idx]: nextRevealed }));
   };
 
   if (!seat) {
@@ -905,22 +1031,43 @@ const SevenSeatCard: React.FC<SevenSeatCardProps> = ({
         <div className={`mb-1 flex items-center -space-x-3 sm:-space-x-2.5 ${seat.folded ? 'opacity-40' : ''} ${hideCardsOnShort ? 'short:hidden' : ''}`}>
           {seat.cards.map((entry, idx) => {
             const isHiddenCard = !entry.faceUp;
-            const isPeekHidden = isHero && isHiddenCard && phase !== 'SHOWDOWN' && phase !== 'CHOICE' && !seat.folded && Boolean(peekHidden[idx]);
-            const canPeek = isHero && isHiddenCard && !seat.folded && phase !== 'SHOWDOWN' && phase !== 'CHOICE';
-            const shouldUseFlip3D = Boolean(entry.card) && (entry.faceUp || isHero || phase === 'SHOWDOWN');
+            const isSeventhHidden = isHiddenCard && idx === seat.cards.length - 1 && phase === 'BET_7';
+            const canSqueeze = isHero && isHiddenCard && !seat.folded && phase !== 'SHOWDOWN' && phase !== 'CHOICE';
+            const defaultVisible = !isSeventhHidden || fxLevel === 'off';
+            const isCardRevealed =
+              fxLevel === 'off' ||
+              phase === 'SHOWDOWN' ||
+              phase === 'CHOICE' ||
+              seat.folded ||
+              (revealedMap[idx] ?? defaultVisible);
 
+            if (canSqueeze && entry.card) {
+              return (
+                <SqueezePlayingCard
+                  key={`${idx}-${entry.card.rank}-${entry.card.suit}`}
+                  card={entry.card}
+                  size="sm"
+                  fourColor={fourColor}
+                  revealed={isCardRevealed}
+                  onRevealChange={(val) => setCardRevealed(idx, val)}
+                  showHint={isSeventhHidden && !isCardRevealed}
+                  hintText="7구 ↑쪼기"
+                  resetKey={`sp-${handNumber}-${phase}-${idx}`}
+                />
+              );
+            }
+
+            const shouldUseFlip3D = Boolean(entry.card) && (entry.faceUp || isHero || phase === 'SHOWDOWN');
             if (shouldUseFlip3D && entry.card) {
               return (
                 <FlipCard3D
                   key={`${idx}-${entry.card.rank}-${entry.card.suit}`}
                   card={entry.card}
-                  faceDown={isPeekHidden}
+                  faceDown={false}
                   size={isHero ? 'sm' : 'xs'}
                   fourColor={fourColor}
-                  flipKey={`sp-${handNumber}-${idx}-${entry.card.rank}-${entry.card.suit}-${entry.faceUp ? 'up' : phase === 'SHOWDOWN' ? 'sd' : 'hd'}-${flipNonce[idx] ?? 0}`}
+                  flipKey={`sp-${handNumber}-${idx}-${entry.card.rank}-${entry.card.suit}-${entry.faceUp ? 'up' : phase === 'SHOWDOWN' ? 'sd' : 'hd'}`}
                   delayMs={phase === 'SHOWDOWN' && !entry.faceUp ? idx * 65 : 0}
-                  clickable={canPeek}
-                  onClick={canPeek ? () => toggleHeroPeek(idx) : undefined}
                   className={entry.faceUp ? 'ring-1 ring-[#38BDF8]/50' : ''}
                 />
               );

@@ -1456,6 +1456,248 @@ class PokerSoundEngine {
     });
     this.triggerHaptic([14, 18, 28]);
   }
+
+  /**
+   * Subtle card-on-felt friction whisper for 패 쪼기 (Squeeze) peeking.
+   * Throttled so dragging smoothly produces realistic sliding texture without clipping.
+   */
+  private lastSqueezeSfxAt = 0;
+  public playCardSlideSqueeze(intensity = 0.5): void {
+    const nowMs = Date.now();
+    if (nowMs - this.lastSqueezeSfxAt < 85) return;
+    this.lastSqueezeSfxAt = nowMs;
+
+    const ctx = this.ensureContext();
+    const out = this.getOutput();
+    if (!ctx || !out) return;
+    const now = ctx.currentTime;
+    const clamped = Math.max(0.15, Math.min(1, intensity));
+
+    const dur = 0.085;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const env = Math.sin((i / len) * Math.PI);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1050 + clamped * 1150, now);
+    bp.frequency.exponentialRampToValueAtTime(1450 + clamped * 1300, now + dur);
+    bp.Q.value = 1.6;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.08 + clamped * 0.11, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    noise.connect(bp);
+    bp.connect(gain);
+    gain.connect(out);
+    noise.start(now);
+  }
+
+  /**
+   * Crisp card/hwatu slap ("찰싹!" / "딱!") when snapping a card down on reveal.
+   */
+  public playCardSlap(isHwatu = false): void {
+    if (isHwatu) {
+      this.playHwatuMatch(true);
+      return;
+    }
+    const ctx = this.ensureContext();
+    const out = this.getOutput();
+    if (!ctx || !out) return;
+    const now = ctx.currentTime;
+    const pitch = 0.94 + Math.random() * 0.12;
+
+    // Sharp linen card snap
+    const snapLen = Math.floor(ctx.sampleRate * 0.032);
+    const snapBuf = ctx.createBuffer(1, snapLen, ctx.sampleRate);
+    const snapData = snapBuf.getChannelData(0);
+    for (let i = 0; i < snapLen; i++) {
+      snapData[i] = (Math.random() * 2 - 1) * Math.exp(-i / (snapLen * 0.15));
+    }
+    const snap = ctx.createBufferSource();
+    snap.buffer = snapBuf;
+
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(920, now);
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'peaking';
+    bp.frequency.setValueAtTime(2200 * pitch, now);
+    bp.Q.value = 1.5;
+    bp.gain.value = 7;
+
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.55, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.034);
+
+    snap.connect(hp);
+    hp.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(out);
+    snap.start(now);
+
+    // Table wood/felt body thump
+    const thud = ctx.createOscillator();
+    const thudGain = ctx.createGain();
+    thud.type = 'triangle';
+    thud.frequency.setValueAtTime(205 * pitch, now);
+    thud.frequency.exponentialRampToValueAtTime(68 * pitch, now + 0.052);
+    thudGain.gain.setValueAtTime(0.28, now);
+    thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.058);
+    thud.connect(thudGain);
+    thudGain.connect(out);
+    thud.start(now);
+    thud.stop(now + 0.062);
+
+    this.triggerHaptic(18);
+  }
+
+  /**
+   * Cascading clay-chip clink ("짤랑-탁!") for bet flights & pot sweeps.
+   */
+  public playChipStackClink(chipCount = 4): void {
+    const ctx = this.ensureContext();
+    const out = this.getOutput();
+    if (!ctx || !out) return;
+    const now = ctx.currentTime;
+    const count = Math.max(2, Math.min(7, chipCount));
+
+    for (let i = 0; i < count; i++) {
+      const t = now + i * (0.026 + Math.random() * 0.012);
+      const baseFreq = 2600 + i * 240 + (Math.random() - 0.5) * 260;
+
+      // Transient click
+      const len = Math.floor(ctx.sampleRate * 0.02);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let j = 0; j < len; j++) {
+        data[j] = (Math.random() * 2 - 1) * Math.exp(-j / (len * 0.14));
+      }
+      const n = ctx.createBufferSource();
+      n.buffer = buf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(baseFreq, t);
+      bp.Q.value = 3.2;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.22 - i * 0.015, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.022);
+      n.connect(bp);
+      bp.connect(g);
+      g.connect(out);
+      n.start(t);
+
+      // Brief ceramic ping harmonic
+      const osc = ctx.createOscillator();
+      const og = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(1650 + i * 190, t);
+      osc.frequency.exponentialRampToValueAtTime(1250 + i * 110, t + 0.032);
+      og.gain.setValueAtTime(0.075, t);
+      og.gain.exponentialRampToValueAtTime(0.001, t + 0.034);
+      osc.connect(og);
+      og.connect(out);
+      osc.start(t);
+      osc.stop(t + 0.036);
+    }
+  }
+
+  /**
+   * Short dramatic drum/taiko boom + speed-line whoosh for comic cut-ins.
+   */
+  public playCutinImpact(theme: 'gold' | 'crimson' | 'ink' | 'electric' = 'gold'): void {
+    const ctx = this.ensureContext();
+    const out = this.getOutput();
+    if (!ctx || !out) return;
+    const now = ctx.currentTime;
+
+    // 1. Taiko / cinematic drum boom
+    const drum = ctx.createOscillator();
+    const drumGain = ctx.createGain();
+    drum.type = theme === 'crimson' ? 'sawtooth' : 'triangle';
+    const startHz = theme === 'ink' ? 145 : theme === 'crimson' ? 160 : 185;
+    drum.frequency.setValueAtTime(startHz, now);
+    drum.frequency.exponentialRampToValueAtTime(42, now + 0.34);
+
+    const lpf = ctx.createBiquadFilter();
+    lpf.type = 'lowpass';
+    lpf.frequency.setValueAtTime(theme === 'crimson' ? 540 : 720, now);
+
+    drumGain.gain.setValueAtTime(0.42, now);
+    drumGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+
+    drum.connect(lpf);
+    lpf.connect(drumGain);
+    drumGain.connect(out);
+    drum.start(now);
+    drum.stop(now + 0.4);
+
+    // 2. Sharp wind/whoosh sweep (speed lines feel)
+    const wLen = Math.floor(ctx.sampleRate * 0.24);
+    const wBuf = ctx.createBuffer(1, wLen, ctx.sampleRate);
+    const wData = wBuf.getChannelData(0);
+    for (let i = 0; i < wLen; i++) {
+      const env = Math.sin((i / wLen) * Math.PI);
+      wData[i] = (Math.random() * 2 - 1) * env * env;
+    }
+    const whoosh = ctx.createBufferSource();
+    whoosh.buffer = wBuf;
+    const wBp = ctx.createBiquadFilter();
+    wBp.type = 'bandpass';
+    wBp.frequency.setValueAtTime(theme === 'ink' ? 680 : 950, now);
+    wBp.frequency.exponentialRampToValueAtTime(theme === 'electric' ? 3200 : 2100, now + 0.2);
+    wBp.Q.value = 1.25;
+    const wGain = ctx.createGain();
+    wGain.gain.setValueAtTime(0.24, now);
+    wGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    whoosh.connect(wBp);
+    wBp.connect(wGain);
+    wGain.connect(out);
+    whoosh.start(now);
+
+    // 3. Thematic metallic ring / wooden clack (traditional Jangguchime for Seotda ink)
+    if (theme === 'ink') {
+      [587.33, 880, 1174.66].forEach((f, idx) => {
+        const t = now + 0.04 + idx * 0.045;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.16, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+        osc.connect(g);
+        g.connect(out);
+        osc.start(t);
+        osc.stop(t + 0.38);
+      });
+    } else if (theme === 'gold' || theme === 'electric') {
+      const chord = theme === 'electric' ? [440, 554.37, 659.25, 880] : [392, 493.88, 587.33, 783.99];
+      chord.forEach((f, idx) => {
+        const t = now + 0.03 + idx * 0.035;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.12, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
+        osc.connect(g);
+        g.connect(out);
+        osc.start(t);
+        osc.stop(t + 0.34);
+      });
+    }
+
+    this.triggerHaptic(theme === 'crimson' ? [28, 22, 42] : [22, 18, 30]);
+  }
 }
 
 export const pokerSound = new PokerSoundEngine();
+

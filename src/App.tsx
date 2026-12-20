@@ -25,6 +25,7 @@ import type { GameType } from './games/registry';
 import type { CreateRoomPayload } from './games/snapshotTypes';
 import { getSavedNickname, usePokerSocket } from './hooks/usePokerSocket';
 import { useAutoPlay } from './hooks/useAutoPlay';
+import { FxProvider } from './utils/fxSettings';
 import { pokerSound } from './utils/sound';
 
 export default function App() {
@@ -294,7 +295,7 @@ export default function App() {
   }, [snapshot, rankingsOpen]);
 
   return (
-    <>
+    <FxProvider>
       {errorMessage && (
         <div
           role="alert"
@@ -788,6 +789,6 @@ export default function App() {
           <span>자동 플레이 중 · 끄기</span>
         </button>
       )}
-    </>
+    </FxProvider>
   );
 }

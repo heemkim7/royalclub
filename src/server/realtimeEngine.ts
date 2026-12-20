@@ -149,6 +149,7 @@ import type { SkullKingState } from '../games/skullKing.ts';
 import {
   advanceCatchMindHints,
   applyCatchMindDrawOp,
+  catchMindTextContainsWord,
   chooseCatchMindBotGuess,
   createCatchMindState,
   finishCatchMindRound,
@@ -2562,9 +2563,11 @@ export class RealtimeEngine {
               this.clearRoomTimers(room);
               this.broadcastState(room);
               this.scheduleNextStep(room);
-            } else {
+            } else if (!res.blocked && !catchMindTextContainsWord(guess, state.currentWord)) {
               this.pushChat(room, pick.playerId, pick.name, guess, false);
               this.broadcastState(room);
+              this.scheduleNextStep(room);
+            } else {
               this.scheduleNextStep(room);
             }
           }, 4200 + crypto.randomInt(2600));
@@ -3676,6 +3679,10 @@ export class RealtimeEngine {
         this.sendJson(ws, { type: 'error', message: res.error || '정답 입력 오류' });
         return;
       }
+      if (res.alreadyGuessed) {
+        this.sendJson(ws, { type: 'error', message: '이미 정답을 맞히셨습니다. 다른 플레이어를 기다려주세요.' });
+        return;
+      }
       if (res.matched) {
         this.pushChat(room, 'system', '시스템', `🎉 ${conn.playerName}님 정답! (+${res.pointsAwarded ?? 0}점)`, true);
         if (res.roundEnded) {
@@ -3683,6 +3690,9 @@ export class RealtimeEngine {
         }
         this.broadcastState(room);
         if (res.roundEnded) this.scheduleNextStep(room);
+      } else if (res.blocked || catchMindTextContainsWord(text, g.state.currentWord)) {
+        this.sendJson(ws, { type: 'error', message: '정답이 포함된 메시지는 채팅으로 보낼 수 없습니다.' });
+        return;
       } else {
         this.pushChat(room, conn.playerId, conn.playerName, text, false);
         this.broadcastState(room);
@@ -3705,12 +3715,21 @@ export class RealtimeEngine {
       if (!text) return;
       if (g.gameType === 'catch_mind' && g.state.phase === 'DRAWING') {
         const seatIdx = g.state.seats.findIndex((s) => s?.playerId === conn.playerId);
-        if (seatIdx !== -1 && seatIdx !== g.state.drawerSeatIndex) {
+        const seat = seatIdx !== -1 ? g.state.seats[seatIdx] : null;
+        if (seat && seatIdx !== g.state.drawerSeatIndex) {
+          if (seat.guessedThisRound) {
+            this.sendJson(ws, { type: 'error', message: '이미 정답을 맞히셨습니다. 다른 플레이어를 기다려주세요.' });
+            return;
+          }
           if (g.state.paused) {
             this.sendJson(ws, { type: 'error', message: '게임이 일시정지 중입니다.' });
             return;
           }
           const res = submitCatchMindGuess(g.state, seatIdx, text);
+          if (res.alreadyGuessed) {
+            this.sendJson(ws, { type: 'error', message: '이미 정답을 맞히셨습니다. 다른 플레이어를 기다려주세요.' });
+            return;
+          }
           if (res.ok && res.matched) {
             this.pushChat(room, 'system', '시스템', `🎉 ${conn.playerName}님 정답! (+${res.pointsAwarded ?? 0}점)`, true);
             if (res.roundEnded) this.clearRoomTimers(room);
@@ -3718,6 +3737,15 @@ export class RealtimeEngine {
             if (res.roundEnded) this.scheduleNextStep(room);
             return;
           }
+          if (res.blocked) {
+            this.sendJson(ws, { type: 'error', message: '정답이 포함된 메시지는 채팅으로 보낼 수 없습니다.' });
+            return;
+          }
+        }
+        // Block drawer, spectators, and everyone else from leaking the word during DRAWING
+        if (catchMindTextContainsWord(text, g.state.currentWord)) {
+          this.sendJson(ws, { type: 'error', message: '정답이 포함된 메시지는 라운드가 끝난 뒤에 보낼 수 있습니다.' });
+          return;
         }
       }
       this.pushChat(room, conn.playerId, conn.playerName, text, false);

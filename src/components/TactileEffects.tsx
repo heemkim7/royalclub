@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { HwatuCard } from '../games/hwatuDeck';
 import type { Card } from '../poker/types';
+import { useFxLevel } from '../utils/fxSettings';
+import { pokerSound } from '../utils/sound';
 import { HwatuCardView } from './HwatuCardView';
 import { PlayingCard } from './PlayingCard';
 
@@ -55,7 +57,12 @@ export const ImpactBurst: React.FC<ImpactBurstProps> = ({
   heavy = false,
   className = '',
 }) => {
+  const { fxLevel } = useFxLevel();
+  if (fxLevel === 'off') return null;
+
   const palette = TONE_STYLE[tone];
+  const isHigh = fxLevel === 'high';
+
   return (
     <div
       key={burstKey}
@@ -64,9 +71,9 @@ export const ImpactBurst: React.FC<ImpactBurstProps> = ({
     >
       {/* Expanding felt shockwave ring */}
       <span
-        className={`animate-impact-ring absolute ${heavy ? 'h-16 w-16 border-2' : 'h-12 w-12 border'} rounded-full ${palette.ring}`}
+        className={`animate-impact-ring absolute ${heavy && isHigh ? 'h-16 w-16 border-2' : 'h-12 w-12 border'} rounded-full ${palette.ring}`}
       />
-      {heavy && (
+      {heavy && isHigh && (
         <span
           className={`animate-impact-ring absolute h-10 w-10 rounded-full border ${palette.ring}`}
           style={{ animationDelay: '70ms' }}
@@ -74,13 +81,14 @@ export const ImpactBurst: React.FC<ImpactBurstProps> = ({
       )}
 
       {/* Radial spark particles */}
-      {SPARK_ANGLES.map((angle) => (
-        <span
-          key={angle}
-          className={`animate-impact-spark absolute ${heavy ? 'h-2 w-1' : 'h-1.5 w-1'} rounded-full ${palette.spark}`}
-          style={{ '--spark-angle': `${angle}deg` } as React.CSSProperties}
-        />
-      ))}
+      {isHigh &&
+        SPARK_ANGLES.map((angle) => (
+          <span
+            key={angle}
+            className={`animate-impact-spark absolute ${heavy ? 'h-2 w-1' : 'h-1.5 w-1'} rounded-full ${palette.spark}`}
+            style={{ '--spark-angle': `${angle}deg` } as React.CSSProperties}
+          />
+        ))}
 
       {/* Optional crisp comic sound/impact cue ("탁!", "짝!", "오픈!") */}
       {label && (
@@ -124,6 +132,8 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
   onClick,
   className = '',
 }) => {
+  const { fxLevel } = useFxLevel();
+
   if (faceDown || !card) {
     const node = <PlayingCard faceDown size={size} dimmed={dimmed} className={className} />;
     if (clickable && onClick) {
@@ -139,6 +149,27 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
       );
     }
     return node;
+  }
+
+  if (fxLevel === 'off') {
+    const staticCard = (
+      <PlayingCard
+        card={card}
+        size={size}
+        fourColor={fourColor}
+        highlighted={highlighted}
+        dimmed={dimmed}
+        className={className}
+      />
+    );
+    if (clickable && onClick) {
+      return (
+        <button type="button" onClick={onClick} aria-label="내 카드 뒤집기" className="cursor-pointer focus:outline-none">
+          {staticCard}
+        </button>
+      );
+    }
+    return staticCard;
   }
 
   const inner = (
@@ -158,11 +189,13 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
             dimmed={dimmed}
             className={className}
           />
-          <span
-            aria-hidden="true"
-            className="animate-card-sheen pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/55 to-transparent"
-            style={{ animationDelay: `${delayMs + 130}ms` }}
-          />
+          {fxLevel === 'high' && (
+            <span
+              aria-hidden="true"
+              className="animate-card-sheen pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/55 to-transparent"
+              style={{ animationDelay: `${delayMs + 130}ms` }}
+            />
+          )}
         </div>
         {/* Back Face visible during first half of 180deg -> 0deg flip */}
         <div className="card-flip-back">
@@ -215,6 +248,8 @@ export const FlipHwatu3D: React.FC<FlipHwatu3DProps> = ({
   onClick,
   className = '',
 }) => {
+  const { fxLevel } = useFxLevel();
+
   if (faceDown || !card) {
     const node = <HwatuCardView faceDown size={size} dimmed={dimmed} className={className} />;
     if (clickable && onClick) {
@@ -232,6 +267,26 @@ export const FlipHwatu3D: React.FC<FlipHwatu3DProps> = ({
     return node;
   }
 
+  if (fxLevel === 'off') {
+    const staticCard = (
+      <HwatuCardView
+        card={card}
+        size={size}
+        highlighted={highlighted}
+        dimmed={dimmed}
+        className={className}
+      />
+    );
+    if (clickable && onClick) {
+      return (
+        <button type="button" onClick={onClick} aria-label={`${card.month}월 패 뒤집기`} className="cursor-pointer focus:outline-none">
+          {staticCard}
+        </button>
+      );
+    }
+    return staticCard;
+  }
+
   const inner = (
     <div className="card-flip-perspective inline-block">
       <div
@@ -247,11 +302,13 @@ export const FlipHwatu3D: React.FC<FlipHwatu3DProps> = ({
             dimmed={dimmed}
             className={className}
           />
-          <span
-            aria-hidden="true"
-            className="animate-card-sheen pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-amber-100/55 to-transparent"
-            style={{ animationDelay: `${delayMs + 120}ms` }}
-          />
+          {fxLevel === 'high' && (
+            <span
+              aria-hidden="true"
+              className="animate-card-sheen pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-amber-100/55 to-transparent"
+              style={{ animationDelay: `${delayMs + 120}ms` }}
+            />
+          )}
         </div>
         <div className="card-flip-back">
           <HwatuCardView faceDown size={size} />
@@ -273,4 +330,373 @@ export const FlipHwatu3D: React.FC<FlipHwatu3DProps> = ({
     );
   }
   return inner;
+};
+
+interface SqueezeWrapperProps {
+  front: React.ReactNode;
+  back: React.ReactNode;
+  revealed: boolean;
+  onRevealChange: (revealed: boolean) => void;
+  isHwatu?: boolean;
+  showHint?: boolean;
+  hintText?: string;
+  ariaLabel?: string;
+  className?: string;
+  resetKey?: string | number;
+  allowToggleBack?: boolean;
+}
+
+/**
+ * Interactive tactile "패 쪼기 (Squeeze)" wrapper.
+ * - Hold (>150ms) or drag upward to slowly curl the card back and peek underneath.
+ * - Quick single tap reveals immediately with a crisp 3D flip + slap sound.
+ * - Pure GPU transform/opacity curl shadow + touch-action: none for smooth mobile use.
+ */
+const SqueezeCardSurface: React.FC<SqueezeWrapperProps> = ({
+  front,
+  back,
+  revealed,
+  onRevealChange,
+  isHwatu = false,
+  showHint = false,
+  hintText = '↑ 쪼기',
+  ariaLabel = '카드 쪼기 또는 탭하여 공개',
+  className = '',
+  resetKey,
+  allowToggleBack = true,
+}) => {
+  const { fxLevel } = useFxLevel();
+  const [peel, setPeel] = useState(0); // 0 = fully hidden, 1 = fully peeled open
+  const [dragging, setDragging] = useState(false);
+  const [flipNonce, setFlipNonce] = useState(0);
+
+  const downAtRef = useRef<number>(0);
+  const startYRef = useRef<number>(0);
+  const maxDragRef = useRef<number>(0);
+  const peelRef = useRef<number>(0);
+  const rafRef = useRef<number | null>(null);
+  const holdTimerRef = useRef<number | null>(null);
+  const lastSoundBucketRef = useRef<number>(-1);
+  const pointerActiveRef = useRef(false);
+
+  const stopTimers = useCallback(() => {
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return stopTimers;
+  }, [stopTimers]);
+
+  useEffect(() => {
+    stopTimers();
+    peelRef.current = 0;
+    setPeel(0);
+    setDragging(false);
+    pointerActiveRef.current = false;
+  }, [resetKey, revealed, stopTimers]);
+
+  const revealWithSnap = useCallback(() => {
+    stopTimers();
+    peelRef.current = 0;
+    setPeel(0);
+    setDragging(false);
+    pointerActiveRef.current = false;
+    pokerSound.unlock();
+    pokerSound.playCardSlap(isHwatu);
+    setFlipNonce((n) => n + 1);
+    onRevealChange(true);
+  }, [isHwatu, onRevealChange, stopTimers]);
+
+  const updatePeel = useCallback((nextVal: number) => {
+    const clamped = Math.max(0, Math.min(1, nextVal));
+    peelRef.current = clamped;
+    setPeel(clamped);
+    const bucket = Math.floor(clamped * 5);
+    if (bucket !== lastSoundBucketRef.current && clamped > 0.08 && clamped < 0.96) {
+      lastSoundBucketRef.current = bucket;
+      pokerSound.playCardSlideSqueeze(clamped);
+    }
+  }, []);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (revealed) return;
+    if (fxLevel === 'off') {
+      revealWithSnap();
+      return;
+    }
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    pokerSound.unlock();
+    pointerActiveRef.current = true;
+    downAtRef.current = performance.now();
+    startYRef.current = e.clientY;
+    maxDragRef.current = 0;
+    lastSoundBucketRef.current = -1;
+    setDragging(true);
+
+    // Hold-to-squeeze: after 155ms without releasing, slowly curl the card upward for suspense!
+    stopTimers();
+    holdTimerRef.current = window.setTimeout(() => {
+      if (!pointerActiveRef.current || maxDragRef.current > 10) return;
+      const startTime = performance.now();
+      const basePeel = peelRef.current;
+      const step = (now: number) => {
+        if (!pointerActiveRef.current) return;
+        const elapsed = (now - startTime) / 1000;
+        // Ease up to 0.88 so player feels real edge tension before snapping open on release
+        const target = Math.min(0.88, basePeel + elapsed * 0.72);
+        updatePeel(target);
+        if (target < 0.88) {
+          rafRef.current = window.requestAnimationFrame(step);
+        }
+      };
+      rafRef.current = window.requestAnimationFrame(step);
+    }, 155);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!pointerActiveRef.current || revealed) return;
+    const dyUp = startYRef.current - e.clientY;
+    maxDragRef.current = Math.max(maxDragRef.current, Math.abs(dyUp));
+    if (maxDragRef.current > 8) {
+      stopTimers(); // User is actively dragging; drive peel directly by finger/mouse
+      const progress = Math.max(0, Math.min(1, dyUp / 78));
+      updatePeel(progress);
+    }
+  };
+
+  const handlePointerFinish = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!pointerActiveRef.current || revealed) return;
+    pointerActiveRef.current = false;
+    e.currentTarget.releasePointerCapture?.(e.pointerId);
+    stopTimers();
+    setDragging(false);
+
+    const elapsedMs = performance.now() - downAtRef.current;
+    const wasQuickTap = elapsedMs < 240 && maxDragRef.current < 12;
+    if (wasQuickTap || peelRef.current >= 0.45) {
+      revealWithSnap();
+    } else {
+      peelRef.current = 0;
+      setPeel(0);
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      if (revealed) {
+        if (allowToggleBack) onRevealChange(false);
+      } else {
+        revealWithSnap();
+      }
+    }
+  };
+
+  if (revealed) {
+    return (
+      <div
+        role="button"
+        tabIndex={0}
+        aria-label={allowToggleBack ? '카드 다시 덮기' : '공개된 카드'}
+        onClick={() => {
+          if (!allowToggleBack) return;
+          pokerSound.unlock();
+          pokerSound.playHwatuToss(true);
+          onRevealChange(false);
+        }}
+        onKeyDown={handleKeyDown}
+        className={`relative inline-block cursor-pointer focus:outline-none ${className}`}
+      >
+        {fxLevel === 'off' ? (
+          front
+        ) : (
+          <div className="card-flip-perspective inline-block">
+            <div key={`sq-open-${resetKey ?? ''}-${flipNonce}`} className="card-flip-inner-fast">
+              <div className="card-flip-face relative overflow-hidden rounded-[8px]">
+                {front}
+                {fxLevel === 'high' && (
+                  <span
+                    aria-hidden="true"
+                    className="animate-card-sheen pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/55 to-transparent"
+                  />
+                )}
+              </div>
+              <div className="card-flip-back">{back}</div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // Hidden / active squeezing state
+  const liftPct = peel * 86;
+  const curlDeg = peel * 58;
+  const shadowOpacity = Math.min(0.68, peel * 0.85);
+
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      data-squeeze-card="true"
+      data-squeeze-peel={peel.toFixed(2)}
+      aria-label={ariaLabel}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerFinish}
+      onPointerCancel={handlePointerFinish}
+      onKeyDown={handleKeyDown}
+      style={{ touchAction: 'none', perspective: '460px' }}
+      className={`relative inline-block cursor-grab active:cursor-grabbing select-none rounded-[8px] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5E0A3] ${className}`}
+    >
+      {/* Revealed face underneath (gradually uncovered from the bottom upward) */}
+      <div className="relative overflow-hidden rounded-[inherit]">
+        {front}
+        {/* Dynamic cast shadow from the curling card back */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/80 via-black/35 to-transparent"
+          style={{
+            opacity: shadowOpacity,
+            transform: `translateY(${Math.max(-20, -peel * 70)}%)`,
+            transition: dragging ? 'none' : 'opacity 180ms ease, transform 220ms cubic-bezier(0.22,1,0.36,1)',
+          }}
+        />
+      </div>
+
+      {/* Sliding & curling card back layer on top */}
+      <div
+        className="pointer-events-none absolute inset-0 origin-top overflow-hidden rounded-[inherit]"
+        style={{
+          transform: `translate3d(0, -${liftPct}%, ${peel * 14}px) rotateX(${curlDeg}deg)`,
+          transition: dragging ? 'none' : 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)',
+          boxShadow: peel > 0.05 ? `0 ${Math.round(peel * 18)}px ${Math.round(peel * 26)}px rgba(0,0,0,0.68)` : undefined,
+        }}
+      >
+        {back}
+        {/* Subtle curled paper edge highlight along bottom edge while squeezing */}
+        <div
+          aria-hidden="true"
+          className="absolute inset-x-0 bottom-0 h-2 bg-gradient-to-t from-white/55 via-[#FDE68A]/35 to-transparent"
+          style={{ opacity: peel > 0.04 ? Math.min(1, peel * 1.4) : 0 }}
+        />
+      </div>
+
+      {/* Crisp non-blocking squeeze cue */}
+      {showHint && peel < 0.12 && (
+        <span
+          aria-hidden="true"
+          className="animate-squeeze-hint pointer-events-none absolute bottom-2 left-1/2 z-20 whitespace-nowrap rounded border border-[#F5E0A3]/75 bg-black/88 px-1.5 py-[1px] text-[9px] font-extrabold text-[#FFF3CC] shadow-md"
+        >
+          {hintText}
+        </span>
+      )}
+    </div>
+  );
+};
+
+interface SqueezePlayingCardProps {
+  card: Card;
+  size?: 'xs' | 'sm' | 'md' | 'lg';
+  fourColor?: boolean;
+  highlighted?: boolean;
+  dimmed?: boolean;
+  revealed: boolean;
+  onRevealChange: (revealed: boolean) => void;
+  showHint?: boolean;
+  hintText?: string;
+  resetKey?: string | number;
+  className?: string;
+}
+
+export const SqueezePlayingCard: React.FC<SqueezePlayingCardProps> = ({
+  card,
+  size = 'md',
+  fourColor = false,
+  highlighted = false,
+  dimmed = false,
+  revealed,
+  onRevealChange,
+  showHint = false,
+  hintText = '↑ 쪼기',
+  resetKey,
+  className = '',
+}) => {
+  return (
+    <SqueezeCardSurface
+      front={
+        <PlayingCard
+          card={card}
+          size={size}
+          fourColor={fourColor}
+          highlighted={highlighted}
+          dimmed={dimmed}
+          className={className}
+        />
+      }
+      back={<PlayingCard faceDown size={size} dimmed={dimmed} className={className} />}
+      revealed={revealed}
+      onRevealChange={onRevealChange}
+      isHwatu={false}
+      showHint={showHint}
+      hintText={hintText}
+      resetKey={resetKey}
+      ariaLabel="내 히든 카드 쪼기 또는 탭해서 공개"
+    />
+  );
+};
+
+interface SqueezeHwatuCardProps {
+  card: HwatuCard;
+  size?: '2xs' | 'xs' | 'sm' | 'md' | 'lg';
+  highlighted?: boolean;
+  dimmed?: boolean;
+  revealed: boolean;
+  onRevealChange: (revealed: boolean) => void;
+  showHint?: boolean;
+  hintText?: string;
+  resetKey?: string | number;
+  className?: string;
+}
+
+export const SqueezeHwatuCard: React.FC<SqueezeHwatuCardProps> = ({
+  card,
+  size = 'sm',
+  highlighted = false,
+  dimmed = false,
+  revealed,
+  onRevealChange,
+  showHint = false,
+  hintText = '↑ 쪼기',
+  resetKey,
+  className = '',
+}) => {
+  return (
+    <SqueezeCardSurface
+      front={
+        <HwatuCardView
+          card={card}
+          size={size}
+          highlighted={highlighted}
+          dimmed={dimmed}
+          className={className}
+        />
+      }
+      back={<HwatuCardView faceDown size={size} dimmed={dimmed} className={className} />}
+      revealed={revealed}
+      onRevealChange={onRevealChange}
+      isHwatu
+      showHint={showHint}
+      hintText={hintText}
+      resetKey={resetKey}
+      ariaLabel={`${card.month}월 화투패 쪼기 또는 탭해서 공개`}
+    />
+  );
 };

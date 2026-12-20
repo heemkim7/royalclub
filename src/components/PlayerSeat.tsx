@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Bot, Plus, UserMinus } from 'lucide-react';
 import type { Card, PublicSeatView, SeatReaction } from '../poker/types';
-import { pokerSound } from '../utils/sound';
+import { useFxLevel } from '../utils/fxSettings';
 import { ChipStack } from './ChipStack';
 import { PlayingCard } from './PlayingCard';
-import { FlipCard3D } from './TactileEffects';
+import { FlipCard3D, SqueezePlayingCard } from './TactileEffects';
 
 interface PlayerSeatProps {
   seatIndex: number;
@@ -59,25 +59,16 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
   onAddBot,
   onRemoveBot,
 }) => {
-  const [peekHidden, setPeekHidden] = useState<Record<number, boolean>>({});
-  const [flipNonce, setFlipNonce] = useState<Record<number, number>>({});
+  const { fxLevel } = useFxLevel();
+  const [revealedMap, setRevealedMap] = useState<Record<number, boolean>>({});
 
+  // Start Hero hole cards face-down for tactile squeeze when a new hand deals (unless FX is off)
   useEffect(() => {
-    setPeekHidden({});
-    setFlipNonce({});
+    setRevealedMap({});
   }, [handNumber]);
 
-  const toggleHeroPeek = (idx: number) => {
-    if (!isHero || !seat || seat.folded || street === 'SHOWDOWN') return;
-    pokerSound.unlock();
-    pokerSound.playCardFlip(0);
-    setPeekHidden((prev) => {
-      const nextHidden = !prev[idx];
-      if (!nextHidden) {
-        setFlipNonce((n) => ({ ...n, [idx]: (n[idx] ?? 0) + 1 }));
-      }
-      return { ...prev, [idx]: nextHidden };
-    });
+  const setCardRevealed = (idx: number, nextRevealed: boolean) => {
+    setRevealedMap((prev) => ({ ...prev, [idx]: nextRevealed }));
   };
 
   if (!seat) {
@@ -156,8 +147,33 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
           {seat.holeCards ? (
             seat.holeCards.map((card, i) => {
               const isWinCard = winningCardKeys.size > 0 && winningCardKeys.has(cardKey(card));
-              const isHiddenForPeek = isHero && street !== 'SHOWDOWN' && !isFolded && Boolean(peekHidden[i]);
-              const canPeek = isHero && !isFolded && street !== 'SHOWDOWN';
+              const canSqueeze = isHero && !isFolded && street !== 'SHOWDOWN' && street !== 'WAITING';
+              const isCardRevealed =
+                fxLevel === 'off' || street === 'SHOWDOWN' || isFolded || Boolean(revealedMap[i]);
+
+              if (canSqueeze) {
+                return (
+                  <div
+                    key={`${card.rank}-${card.suit}-${i}`}
+                    className="animate-card-deal"
+                    style={{ animationDelay: `${i * 80}ms` }}
+                  >
+                    <SqueezePlayingCard
+                      card={card}
+                      size="md"
+                      fourColor={fourColor}
+                      highlighted={isWinCard}
+                      dimmed={false}
+                      revealed={isCardRevealed}
+                      onRevealChange={(val) => setCardRevealed(i, val)}
+                      showHint={i === (seat.holeCards?.length ?? 1) - 1 && !isCardRevealed}
+                      hintText="↑ 쪼기 · 탭"
+                      resetKey={`holdem-${handNumber}-${i}`}
+                    />
+                  </div>
+                );
+              }
+
               return (
                 <div
                   key={`${card.rank}-${card.suit}-${i}`}
@@ -166,15 +182,13 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
                 >
                   <FlipCard3D
                     card={card}
-                    faceDown={isHiddenForPeek}
+                    faceDown={false}
                     size={isHero ? 'md' : 'sm'}
                     fourColor={fourColor}
                     highlighted={isWinCard}
                     dimmed={isFolded || (winningCardKeys.size > 0 && !isWinCard && !seat.isWinner)}
-                    flipKey={`${isHero ? 'hero' : 'opp'}-${handNumber}-${card.rank}-${card.suit}-${flipNonce[i] ?? 0}`}
-                    delayMs={isHero ? ((flipNonce[i] ?? 0) > 0 ? 0 : i * 95) : i * 100}
-                    clickable={canPeek}
-                    onClick={canPeek ? () => toggleHeroPeek(i) : undefined}
+                    flipKey={`${isHero ? 'hero' : 'opp'}-${handNumber}-${card.rank}-${card.suit}`}
+                    delayMs={isHero ? i * 95 : i * 100}
                   />
                 </div>
               );

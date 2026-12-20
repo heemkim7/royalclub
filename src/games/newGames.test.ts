@@ -794,6 +794,21 @@ test('CatchMind: 150+ word pool, draw ops, hints at 30s/15s, scoring, allowMulti
   assert.equal(seats[1].totalScore, 3);
   assert.equal(seats[0].totalScore, 2);
 
+  // Second solver has not guessed yet: substring leak is blocked from wrongGuesses & lastActionText
+  const subLeak = submitCatchMindGuess(state, 2, '혹시 김 치 찌 개 인가?');
+  assert.equal(subLeak.ok, true);
+  assert.equal(subLeak.matched, false);
+  assert.equal(subLeak.blocked, true);
+  assert.equal(state.wrongGuesses.length, 0);
+  assert.ok(!(seats[2].lastActionText ?? '').includes('김치'));
+
+  // Already-guessed player re-input returns alreadyGuessed: true and does not record wrongGuesses
+  const repeatGuess = submitCatchMindGuess(state, 1, '김치찌개');
+  assert.equal(repeatGuess.ok, true);
+  assert.equal(repeatGuess.matched, false);
+  assert.equal(repeatGuess.alreadyGuessed, true);
+  assert.equal(state.wrongGuesses.length, 0);
+
   // Second solver ends round cleanly
   const g2 = submitCatchMindGuess(state, 2, '김치찌개');
   assert.equal(g2.matched, true);

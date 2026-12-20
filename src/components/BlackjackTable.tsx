@@ -19,8 +19,14 @@ import { evaluateBlackjackHand } from '../games/blackjack';
 import type { BlackjackHand, BlackjackOutcome } from '../games/blackjack';
 import type { BlackjackSnapshot } from '../games/snapshotTypes';
 import type { SeatReaction } from '../poker/types';
+import { resolveBlackjackCutin } from '../utils/dramaticTriggers';
+import type { DramaticCutinEvent } from '../utils/dramaticTriggers';
+import { FxToggleButton, useFxLevel } from '../utils/fxSettings';
 import { pokerSound } from '../utils/sound';
+import { DramaticOverlay } from './DramaticOverlay';
 import { SideRankingsPanel } from './SideRankingsPanel';
+import { TableMotionLayer } from './TableMotionLayer';
+import type { FlightItem } from './TableMotionLayer';
 import { FlipCard3D, ImpactBurst } from './TactileEffects';
 
 interface BlackjackTableProps {
@@ -95,7 +101,49 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
     heavy?: boolean;
   } | null>(null);
 
+  const { fxLevel } = useFxLevel();
+  const [cutinEvent, setCutinEvent] = useState<DramaticCutinEvent | null>(null);
+  const [shakeActive, setShakeActive] = useState(false);
+  const [flights, setFlights] = useState<FlightItem[]>([]);
+
   const lastSoundSeqRef = useRef<number>(0);
+  const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flightTimersRef = useRef<number[]>([]);
+  const flightSeqRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+      for (const t of flightTimersRef.current) window.clearTimeout(t);
+    };
+  }, []);
+
+  const fireCutin = (ev: DramaticCutinEvent | null) => {
+    if (!ev || fxLevel === 'off') return;
+    setCutinEvent(ev);
+    if (ev.shake && fxLevel === 'high') {
+      setShakeActive(false);
+      if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+      requestAnimationFrame(() => {
+        setShakeActive(true);
+        shakeTimerRef.current = setTimeout(() => setShakeActive(false), 380);
+      });
+    }
+  };
+
+  const enqueueFlights = (items: Omit<FlightItem, 'id'>[], ttlMs = 760) => {
+    if (fxLevel === 'off' || items.length === 0) return;
+    const stamped = items.map((it) => {
+      flightSeqRef.current += 1;
+      return { ...it, id: `bj-fl-${flightSeqRef.current}` };
+    });
+    setFlights((prev) => [...prev.slice(-16), ...stamped]);
+    const idSet = new Set(stamped.map((s) => s.id));
+    const tid = window.setTimeout(() => {
+      setFlights((prev) => prev.filter((f) => !idSet.has(f.id)));
+    }, ttlMs);
+    flightTimersRef.current.push(tid);
+  };
 
   useEffect(() => {
     setBetAmount((prev) => {
@@ -111,28 +159,78 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
 
     if (ev.kind === 'bet') {
       pokerSound.playChipBet(false);
+      pokerSound.playChipStackClink(3);
+      enqueueFlights(
+        [{ kind: 'chip', fromX: 50, fromY: 84, toX: 50, toY: 32, durationMs: 360, color: '#D4AF37' }],
+        460
+      );
     } else if (ev.kind === 'deal') {
       pokerSound.playCardDeal(0);
       pokerSound.playCardDeal(1);
+      const seatCount = Math.max(1, snapshot.seats.filter(Boolean).length);
+      const dealItems: Omit<FlightItem, 'id'>[] = [];
+      for (let i = 0; i < Math.min(seatCount, 5); i++) {
+        dealItems.push({
+          kind: 'card',
+          fromX: 50,
+          fromY: 22,
+          toX: 18 + (i * 64) / Math.max(1, Math.min(seatCount, 5) - 1 || 1),
+          toY: 64,
+          delayMs: i * 65,
+          durationMs: 360,
+        });
+      }
+      enqueueFlights(dealItems, 760);
     } else if (ev.kind === 'hit') {
       pokerSound.playCardFlip(0);
+      pokerSound.playCardSlap(false);
       setBurstCue({ key: ev.seq, label: '히트!', tone: 'emerald' });
     } else if (ev.kind === 'stand') {
       pokerSound.playCheck();
     } else if (ev.kind === 'double') {
       pokerSound.playAllIn();
       pokerSound.playCardSlam(1, true);
+      pokerSound.playChipStackClink(5);
       setBurstCue({ key: ev.seq, label: '더블 다운 ×2!', tone: 'gold', heavy: true });
+      enqueueFlights(
+        [
+          { kind: 'chip', fromX: 48, fromY: 84, toX: 50, toY: 32, durationMs: 360, color: '#F59E0B' },
+          { kind: 'chip', fromX: 52, fromY: 84, toX: 50, toY: 32, delayMs: 60, durationMs: 360, color: '#FACC15' },
+        ],
+        560
+      );
     } else if (ev.kind === 'blackjack') {
       pokerSound.playScoreChime(true);
       pokerSound.playWinFanfare();
       setBurstCue({ key: ev.seq, label: 'BLACKJACK 21!', tone: 'gold', heavy: true });
+      fireCutin(resolveBlackjackCutin({ id: `bj-nat-${ev.seq}`, kind: 'blackjack' }));
     } else if (ev.kind === 'bust') {
       pokerSound.playBlackjackBust();
       setBurstCue({ key: ev.seq, label: '버스트 💥', tone: 'crimson', heavy: true });
+      fireCutin(resolveBlackjackCutin({ id: `bj-bust-${ev.seq}`, kind: 'bust' }));
     } else if (ev.kind === 'win') {
       pokerSound.playWinFanfare();
+      pokerSound.playChipStackClink(5);
       setBurstCue({ key: ev.seq, label: '라운드 정산 승리!', tone: 'gold', heavy: true });
+      const me = snapshot.youSeatIndex >= 0 ? snapshot.seats[snapshot.youSeatIndex] : null;
+      const doubleWon = Boolean(me?.hands.some((h) => h.doubled && (h.outcome === 'WIN' || h.outcome === 'BLACKJACK')));
+      enqueueFlights(
+        [
+          { kind: 'chip', fromX: 46, fromY: 26, toX: 50, toY: 72, durationMs: 480, color: '#FACC15' },
+          { kind: 'chip', fromX: 50, fromY: 26, toX: 50, toY: 72, delayMs: 60, durationMs: 480, color: '#10B981' },
+          { kind: 'chip', fromX: 54, fromY: 26, toX: 50, toY: 72, delayMs: 120, durationMs: 480, color: '#FACC15' },
+        ],
+        780
+      );
+      if (doubleWon) {
+        fireCutin(
+          resolveBlackjackCutin({
+            id: `bj-dbl-${ev.seq}`,
+            kind: 'double_win',
+            amount: me?.netDelta ?? 0,
+          })
+        );
+      }
     } else if (ev.kind === 'push' || ev.kind === 'lose') {
       pokerSound.playChipSweep();
     }
@@ -173,9 +271,11 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
   };
 
   return (
-    <div className="relative flex h-[100dvh] w-full overflow-hidden bg-[#040B08] text-[#F5F2EB] select-none">
+    <div className={`relative flex h-[100dvh] w-full overflow-hidden bg-[#040B08] text-[#F5F2EB] select-none ${shakeActive ? 'animate-screen-shake' : ''}`}>
+      <DramaticOverlay event={cutinEvent} onComplete={() => setCutinEvent(null)} />
       {/* Main Table Stage */}
       <div className="relative flex flex-1 min-w-0 flex-col justify-between overflow-hidden">
+        <TableMotionLayer flights={flights} />
         {/* Casino Blackjack Felt Backdrop */}
         <div className="pointer-events-none absolute inset-0">
           <img
@@ -232,6 +332,7 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
               <BookOpen className="h-4 w-4" />
               <span className="hidden sm:inline">규칙</span>
             </button>
+            <FxToggleButton tone="emerald" />
             <button
               type="button"
               onClick={onToggleMuted}

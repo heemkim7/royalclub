@@ -22,10 +22,19 @@ import type {
   SeatReaction,
   TableSnapshot,
 } from '../poker/types';
+import {
+  resolvePokerAllInCutin,
+  resolvePokerShowdownCutin,
+} from '../utils/dramaticTriggers';
+import type { DramaticCutinEvent } from '../utils/dramaticTriggers';
+import { FxToggleButton, useFxLevel } from '../utils/fxSettings';
 import { pokerSound } from '../utils/sound';
 import { ChipStack, PotChipPile } from './ChipStack';
+import { DramaticOverlay } from './DramaticOverlay';
 import { PlayerSeat } from './PlayerSeat';
 import { SideRankingsPanel } from './SideRankingsPanel';
+import { TableMotionLayer, getOvalSeatAnchor } from './TableMotionLayer';
+import type { FlightItem } from './TableMotionLayer';
 import { FlipCard3D, ImpactBurst } from './TactileEffects';
 
 interface PokerTableProps {
@@ -113,28 +122,76 @@ export const PokerTable: React.FC<PokerTableProps> = ({
     heavy?: boolean;
   } | null>(null);
 
+  const { fxLevel } = useFxLevel();
+  const [cutinEvent, setCutinEvent] = useState<DramaticCutinEvent | null>(null);
+  const [shakeActive, setShakeActive] = useState(false);
+  const [flights, setFlights] = useState<FlightItem[]>([]);
+
   const prevSnapRef = useRef<TableSnapshot | null>(null);
   const prevTurnActiveRef = useRef(false);
   const lastHeroClickActionRef = useRef<{ hand: number; street: string; time: number } | null>(null);
   const lastTickSecRef = useRef<number>(-1);
   const lastTurnIndexRef = useRef<number | null>(null);
   const thudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flightTimersRef = useRef<number[]>([]);
   const burstSeqRef = useRef(0);
+  const cutinSeqRef = useRef(0);
+  const flightSeqRef = useRef(0);
 
-  const triggerImpact = useCallback((label: string | undefined, tone: 'gold' | 'emerald' | 'crimson' | 'orange', heavy = false) => {
-    burstSeqRef.current += 1;
-    setCenterBurst({ key: burstSeqRef.current, label, tone, heavy });
-    setTableThud(false);
-    if (thudTimerRef.current) clearTimeout(thudTimerRef.current);
-    requestAnimationFrame(() => {
-      setTableThud(true);
-      thudTimerRef.current = setTimeout(() => setTableThud(false), 210);
-    });
-  }, []);
+  const enqueueFlights = useCallback(
+    (items: Omit<FlightItem, 'id'>[], ttlMs = 820) => {
+      if (fxLevel === 'off' || items.length === 0) return;
+      const stamped = items.map((it) => {
+        flightSeqRef.current += 1;
+        return { ...it, id: `fl-${flightSeqRef.current}` };
+      });
+      setFlights((prev) => [...prev.slice(-18), ...stamped]);
+      const idSet = new Set(stamped.map((s) => s.id));
+      const tid = window.setTimeout(() => {
+        setFlights((prev) => prev.filter((f) => !idSet.has(f.id)));
+      }, ttlMs);
+      flightTimersRef.current.push(tid);
+    },
+    [fxLevel]
+  );
+
+  const fireCutin = useCallback(
+    (ev: DramaticCutinEvent | null) => {
+      if (!ev || fxLevel === 'off') return;
+      setCutinEvent(ev);
+      if (ev.shake && fxLevel === 'high') {
+        setShakeActive(false);
+        if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+        requestAnimationFrame(() => {
+          setShakeActive(true);
+          shakeTimerRef.current = setTimeout(() => setShakeActive(false), 380);
+        });
+      }
+    },
+    [fxLevel]
+  );
+
+  const triggerImpact = useCallback(
+    (label: string | undefined, tone: 'gold' | 'emerald' | 'crimson' | 'orange', heavy = false) => {
+      if (fxLevel === 'off') return;
+      burstSeqRef.current += 1;
+      setCenterBurst({ key: burstSeqRef.current, label, tone, heavy });
+      setTableThud(false);
+      if (thudTimerRef.current) clearTimeout(thudTimerRef.current);
+      requestAnimationFrame(() => {
+        setTableThud(true);
+        thudTimerRef.current = setTimeout(() => setTableThud(false), 210);
+      });
+    },
+    [fxLevel]
+  );
 
   useEffect(() => {
     return () => {
       if (thudTimerRef.current) clearTimeout(thudTimerRef.current);
+      if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+      for (const t of flightTimersRef.current) window.clearTimeout(t);
     };
   }, []);
 
@@ -201,10 +258,34 @@ export const PokerTable: React.FC<PokerTableProps> = ({
 
     const bb = snapshot.settings.bigBlind;
 
-    // 1. New hand dealt
+    // 1. New hand dealt -> sequential dealing card flights from dealer to occupied seats
     if (snapshot.handNumber > prev.handNumber) {
       pokerSound.playCardDeal(0);
       pokerSound.playCardDeal(1);
+      const dealerIdx = snapshot.seats.findIndex((s) => Boolean(s?.isDealer));
+      const dealerVis = dealerIdx >= 0 ? (dealerIdx - anchorSeatIndex + maxSeats) % maxSeats : 3;
+      const origin = dealerIdx >= 0 ? getOvalSeatAnchor(dealerVis, maxSeats) : { x: 50, y: 24 };
+      const dealItems: Omit<FlightItem, 'id'>[] = [];
+      let delay = 0;
+      for (let v = 0; v < maxSeats; v++) {
+        const aIdx = (anchorSeatIndex + v) % maxSeats;
+        const s = snapshot.seats[aIdx];
+        if (!s || s.sittingOut) continue;
+        const dst = getOvalSeatAnchor(v, maxSeats);
+        dealItems.push({
+          kind: 'card',
+          fromX: origin.x,
+          fromY: origin.y,
+          toX: dst.x,
+          toY: dst.y,
+          delayMs: delay,
+          durationMs: 390,
+          rot0: -18,
+          rot1: v % 2 === 0 ? 10 : -8,
+        });
+        delay += 55;
+      }
+      enqueueFlights(dealItems, delay + 460);
     }
 
     // 2. Street transition -> chip sweep + community card deal snaps
@@ -251,6 +332,37 @@ export const PokerTable: React.FC<PokerTableProps> = ({
 
         if (seat.lastAction === 'ALL_IN') {
           triggerImpact('올인!', 'crimson', true);
+          cutinSeqRef.current += 1;
+          fireCutin(resolvePokerAllInCutin(seat.name, seat.lastActionAmount, `pk-ai-${cutinSeqRef.current}`));
+        }
+
+        // Chip flight from seat to center pot on bet / call / raise / all-in
+        if (
+          seat.lastAction === 'BET' ||
+          seat.lastAction === 'CALL' ||
+          seat.lastAction === 'RAISE' ||
+          seat.lastAction === 'ALL_IN'
+        ) {
+          const visIdx = (idx - anchorSeatIndex + maxSeats) % maxSeats;
+          const src = getOvalSeatAnchor(visIdx, maxSeats);
+          const chipColor =
+            seat.lastAction === 'ALL_IN' ? '#E11D48' : seat.lastAction === 'RAISE' ? '#F59E0B' : '#D4AF37';
+          const count = seat.lastAction === 'ALL_IN' ? 3 : 1;
+          const chipFlights: Omit<FlightItem, 'id'>[] = [];
+          for (let c = 0; c < count; c++) {
+            chipFlights.push({
+              kind: 'chip',
+              fromX: src.x + (c - 1) * 1.6,
+              fromY: src.y,
+              toX: 50 + (c - 1) * 2,
+              toY: 44,
+              delayMs: c * 50,
+              durationMs: 360,
+              color: chipColor,
+            });
+          }
+          enqueueFlights(chipFlights, 560);
+          pokerSound.playChipStackClink(seat.lastAction === 'ALL_IN' ? 6 : 3);
         }
 
         // Avoid double-playing Hero's own just-clicked action sound
@@ -280,7 +392,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
       lastTurnIndexRef.current = currentTurnIdx;
     }
 
-    // 5. Showdown win fanfare or pot sweep
+    // 5. Showdown win fanfare, pot chip sweep to winner, & decisive comic cut-in
     if (snapshot.street === 'SHOWDOWN' && prev.street !== 'SHOWDOWN') {
       if (!snapshot.wonByFold) {
         pokerSound.playCardFlip(0);
@@ -289,8 +401,53 @@ export const PokerTable: React.FC<PokerTableProps> = ({
       const won = snapshot.winners.some((w) => w.winnerIds.includes(snapshot.youPlayerId));
       if (won) pokerSound.playWinFanfare();
       else if (snapshot.winners.length > 0) pokerSound.playChipSweep();
+
+      // Sweep chips from center pot toward each winner seat
+      const sweepItems: Omit<FlightItem, 'id'>[] = [];
+      snapshot.winners.forEach((w) => {
+        w.winnerIds.forEach((wid) => {
+          const wSeatIdx = snapshot.seats.findIndex((s) => s?.playerId === wid);
+          if (wSeatIdx < 0) return;
+          const visIdx = (wSeatIdx - anchorSeatIndex + maxSeats) % maxSeats;
+          const dst = getOvalSeatAnchor(visIdx, maxSeats);
+          for (let k = 0; k < 4; k++) {
+            sweepItems.push({
+              kind: 'chip',
+              fromX: 50 + (k - 1.5) * 1.5,
+              fromY: 44,
+              toX: dst.x,
+              toY: dst.y,
+              delayMs: 120 + k * 55,
+              durationMs: 520,
+              color: k % 2 === 0 ? '#F5C451' : '#10B981',
+            });
+          }
+        });
+      });
+      enqueueFlights(sweepItems, 920);
+      pokerSound.playChipStackClink(5);
+
+      // Decisive comic cut-in (Full House / Quads / Straight Flush / Royal Flush / Comeback win)
+      const primaryWinner = snapshot.winners[0];
+      if (primaryWinner && !snapshot.wonByFold) {
+        const winnerSeat = snapshot.seats.find((s) => primaryWinner.winnerIds.includes(s?.playerId ?? ''));
+        const runnerUpSeat = snapshot.seats
+          .filter((s) => s && !s.folded && !primaryWinner.winnerIds.includes(s.playerId) && s.evaluatedHand)
+          .sort((a, b) => (b?.evaluatedHand?.category ?? 0) - (a?.evaluatedHand?.category ?? 0))[0];
+        cutinSeqRef.current += 1;
+        fireCutin(
+          resolvePokerShowdownCutin({
+            id: `pk-sd-${cutinSeqRef.current}`,
+            wonByFold: snapshot.wonByFold,
+            winnerName: winnerSeat?.name ?? '',
+            winnerHandNameKo: primaryWinner.handNameKo,
+            runnerUpHandNameKo: runnerUpSeat?.evaluatedHand?.nameKo ?? null,
+            heroWon: won,
+          })
+        );
+      }
     }
-  }, [snapshot, triggerImpact]);
+  }, [snapshot, triggerImpact, fireCutin, enqueueFlights, anchorSeatIndex, maxSeats]);
 
   useEffect(() => {
     const isTurnNow = Boolean(snapshot.validActions);
@@ -420,7 +577,8 @@ export const PokerTable: React.FC<PokerTableProps> = ({
   };
 
   return (
-    <div className="relative flex h-[100dvh] w-full flex-col overflow-hidden bg-[#060E0B] text-[#F5F2EB]">
+    <div className={`relative flex h-[100dvh] w-full flex-col overflow-hidden bg-[#060E0B] text-[#F5F2EB] ${shakeActive ? 'animate-screen-shake' : ''}`}>
+      <DramaticOverlay event={cutinEvent} onComplete={() => setCutinEvent(null)} />
       {/* Subtle room ambiance vignette */}
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(19,58,42,0.28)_0%,rgba(6,14,11,0.96)_78%)]" />
 
@@ -469,6 +627,8 @@ export const PokerTable: React.FC<PokerTableProps> = ({
             <span className="hidden sm:inline">족보</span>
           </button>
 
+          <FxToggleButton tone="emerald" />
+
           <button
             type="button"
             onClick={onToggleMuted}
@@ -493,6 +653,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
       <div className="relative z-10 flex flex-1 min-h-0 overflow-hidden">
         <main className="relative flex flex-1 items-center justify-center px-3 py-8 sm:px-8 lg:px-6 xl:px-10 sm:py-10 short:py-1 short:px-3 min-h-0 min-w-0">
         <div className="relative w-full max-w-[980px] h-full max-h-[500px] sm:max-h-[520px] short:max-h-full">
+          <TableMotionLayer flights={flights} />
           {/* Outer Mahogany / Leather Rail */}
           <div className="absolute inset-4 sm:inset-6 short:inset-y-2 short:inset-x-6 rounded-[180px] sm:rounded-[260px] bg-gradient-to-b from-[#3A2218] via-[#26160F] to-[#1A0E09] p-3 sm:p-4 short:p-2 shadow-[0_26px_64px_rgba(0,0,0,0.85),inset_0_2px_6px_rgba(255,220,170,0.16)] border border-[#5A3828]/60">
             {/* Inner Brass Trim + Emerald Felt */}

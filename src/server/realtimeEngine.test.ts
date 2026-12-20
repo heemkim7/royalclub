@@ -904,6 +904,119 @@ test('CatchMind RealtimeEngine: word privacy, chat-guess non-leak, <16KB draw sy
   }
 });
 
+test('CatchMind RealtimeEngine: blocks already-guessed re-input, drawer/spectator leaks, and substring leaks during DRAWING (allowMultipleCorrect ON)', () => {
+  const engine = new RealtimeEngine({
+    pingIntervalMs: 0,
+    disconnectTurnTimeoutMs: 0,
+  });
+
+  try {
+    const drawer = connectClient(engine);
+    sendMsg(drawer.handle, {
+      type: 'create_room',
+      gameType: 'catchMind',
+      playerName: 'Drawer',
+      settings: {
+        startingChips: 10000,
+        ante: 100,
+        catchMindDrawTimeSec: 60,
+        catchMindLapCount: 1,
+        catchMindAllowMultiple: true,
+        maxSeats: 5,
+      },
+    });
+    const { roomId } = drawer.ws.latestOf<{ roomId: string }>('session')!;
+    const guesserA = connectClient(engine);
+    sendMsg(guesserA.handle, { type: 'join_room', roomId, playerName: 'GuesserA' });
+    const guesserB = connectClient(engine);
+    sendMsg(guesserB.handle, { type: 'join_room', roomId, playerName: 'GuesserB' });
+    const spectator = connectClient(engine);
+    sendMsg(spectator.handle, { type: 'join_room', roomId, playerName: 'Spec' });
+    sendMsg(spectator.handle, { type: 'stand_up', clientSeq: 1 });
+
+    sendMsg(drawer.handle, { type: 'start_game', clientSeq: 1 });
+    const selDrawer = drawer.ws.latestOf<{ snapshot: { wordChoices: { word: string }[] } }>('state')!;
+    const chosenWord = selDrawer.snapshot.wordChoices[0].word;
+    const normWord = chosenWord.replace(/\s+/g, '').toLowerCase();
+    const spacedUpper = Array.from(chosenWord).join(' ').toUpperCase();
+
+    sendMsg(drawer.handle, { type: 'catch_mind_select_word', choiceIndex: 0, clientSeq: 2 });
+
+    // 1. Drawer tries to leak exact word and substring via chat during DRAWING
+    sendMsg(drawer.handle, { type: 'chat', text: chosenWord, clientSeq: 3 });
+    assert.ok(drawer.ws.latestOf<{ message: string }>('error')?.message.includes('정답'));
+    sendMsg(drawer.handle, { type: 'chat', text: `힌트: ${spacedUpper} 임`, clientSeq: 4 });
+    assert.ok(drawer.ws.latestOf<{ message: string }>('error')?.message.includes('정답'));
+
+    // 2. Spectator tries to leak exact word and substring via chat during DRAWING
+    sendMsg(spectator.handle, { type: 'chat', text: spacedUpper, clientSeq: 2 });
+    assert.ok(spectator.ws.latestOf<{ message: string }>('error')?.message.includes('정답'));
+    sendMsg(spectator.handle, { type: 'chat', text: `정답은 ${chosenWord}!`, clientSeq: 3 });
+    assert.ok(spectator.ws.latestOf<{ message: string }>('error')?.message.includes('정답'));
+
+    // 3. Unsolved guesser B sends substring via catch_mind_guess and chat
+    sendMsg(guesserB.handle, { type: 'catch_mind_guess', text: `혹시 ${chosenWord}인가요`, clientSeq: 1 });
+    assert.ok(guesserB.ws.latestOf<{ message: string }>('error')?.message.includes('정답'));
+    sendMsg(guesserB.handle, { type: 'chat', text: `${spacedUpper} 맞나요?`, clientSeq: 2 });
+    assert.ok(guesserB.ws.latestOf<{ message: string }>('error')?.message.includes('정답'));
+
+    // Non-leaking chat from drawer still passes through during DRAWING
+    sendMsg(drawer.handle, { type: 'chat', text: '열심히 그리는 중!', clientSeq: 5 });
+
+    // 4. Guesser A solves in allowMultipleCorrect ON mode -> round continues for Guesser B
+    sendMsg(guesserA.handle, { type: 'catch_mind_guess', text: chosenWord, clientSeq: 1 });
+    const midSnap = guesserB.ws.latestOf<{
+      snapshot: {
+        phase: string;
+        chatMessages: { text: string }[];
+        wrongGuesses: { text: string }[];
+        handLogs: { text: string }[];
+        seats: ({ lastActionText: string } | null)[];
+      };
+    }>('state')!;
+    assert.equal(midSnap.snapshot.phase, 'DRAWING');
+
+    // 5. Already-guessed Guesser A re-enters exact word / spaced word / chatter via BOTH catch_mind_guess and chat
+    sendMsg(guesserA.handle, { type: 'catch_mind_guess', text: chosenWord, clientSeq: 2 });
+    assert.ok(guesserA.ws.latestOf<{ message: string }>('error')?.message.includes('이미 정답'));
+    sendMsg(guesserA.handle, { type: 'chat', text: chosenWord, clientSeq: 3 });
+    assert.ok(guesserA.ws.latestOf<{ message: string }>('error')?.message.includes('이미 정답'));
+    sendMsg(guesserA.handle, { type: 'chat', text: `힌트 줄게 ${spacedUpper}`, clientSeq: 4 });
+    assert.ok(guesserA.ws.latestOf<{ message: string }>('error')?.message.includes('이미 정답'));
+    sendMsg(guesserA.handle, { type: 'chat', text: '쉽네요 ㅋㅋ', clientSeq: 5 });
+    assert.ok(guesserA.ws.latestOf<{ message: string }>('error')?.message.includes('이미 정답'));
+
+    // Verify ZERO leak in public chatMessages, wrongGuesses, handLogs, or seat lastActionText for Guesser B
+    const containsNorm = (s: string) => s.replace(/\s+/g, '').toLowerCase().includes(normWord);
+    const checkSnap = guesserB.ws.latestOf<{
+      snapshot: {
+        phase: string;
+        chatMessages: { text: string }[];
+        wrongGuesses: { text: string }[];
+        handLogs: { text: string }[];
+        seats: ({ lastActionText: string } | null)[];
+      };
+    }>('state')!;
+    assert.ok(checkSnap.snapshot.chatMessages.some((m) => m.text === '열심히 그리는 중!'));
+    assert.ok(!checkSnap.snapshot.chatMessages.some((m) => containsNorm(m.text)));
+    assert.ok(!checkSnap.snapshot.chatMessages.some((m) => m.text === '쉽네요 ㅋㅋ'));
+    assert.ok(!checkSnap.snapshot.wrongGuesses.some((w) => containsNorm(w.text)));
+    assert.ok(!checkSnap.snapshot.handLogs.some((l) => containsNorm(l.text)));
+    assert.ok(!checkSnap.snapshot.seats.some((s) => s && containsNorm(s.lastActionText)));
+
+    // 6. Guesser B solves -> ROUND_END -> normal chat containing word is now allowed
+    sendMsg(guesserB.handle, { type: 'chat', text: chosenWord, clientSeq: 3 });
+    const endSnap = guesserB.ws.latestOf<{ snapshot: { phase: string } }>('state')!;
+    assert.equal(endSnap.snapshot.phase, 'ROUND_END');
+
+    sendMsg(drawer.handle, { type: 'chat', text: `정답은 ${chosenWord}였습니다!`, clientSeq: 6 });
+    const afterRoundChat = guesserB.ws.latestOf<{ snapshot: { chatMessages: { text: string }[] } }>('state')!;
+    assert.ok(afterRoundChat.snapshot.chatMessages.some((m) => m.text === `정답은 ${chosenWord}였습니다!`));
+  } finally {
+    engine.dispose();
+  }
+});
+
 test('Indian Poker RealtimeEngine: hides only own card during BETTING, spectator sees all, SHOWDOWN reveals all, pause blocks, disconnect auto check/fold', async () => {
   const engine = new RealtimeEngine({
     pingIntervalMs: 0,

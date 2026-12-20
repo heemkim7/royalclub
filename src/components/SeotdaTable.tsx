@@ -17,11 +17,17 @@ import {
 } from 'lucide-react';
 import type { SeotdaPublicSeat, SeotdaSnapshot } from '../games/snapshotTypes';
 import type { ActionKind, SeatReaction } from '../poker/types';
+import { resolveSeotdaCutin } from '../utils/dramaticTriggers';
+import type { DramaticCutinEvent } from '../utils/dramaticTriggers';
+import { FxToggleButton, useFxLevel } from '../utils/fxSettings';
 import { pokerSound } from '../utils/sound';
 import { ChipStack, PotChipPile } from './ChipStack';
+import { DramaticOverlay } from './DramaticOverlay';
 import { HwatuCardView } from './HwatuCardView';
 import { SideRankingsPanel } from './SideRankingsPanel';
-import { FlipHwatu3D, ImpactBurst } from './TactileEffects';
+import { TableMotionLayer, getOvalSeatAnchor } from './TableMotionLayer';
+import type { FlightItem } from './TableMotionLayer';
+import { FlipHwatu3D, ImpactBurst, SqueezeHwatuCard } from './TactileEffects';
 
 interface SeotdaTableProps {
   snapshot: SeotdaSnapshot;
@@ -85,28 +91,76 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
     heavy?: boolean;
   } | null>(null);
 
+  const { fxLevel } = useFxLevel();
+  const [cutinEvent, setCutinEvent] = useState<DramaticCutinEvent | null>(null);
+  const [shakeActive, setShakeActive] = useState(false);
+  const [flights, setFlights] = useState<FlightItem[]>([]);
+
   const prevSnapRef = useRef<SeotdaSnapshot | null>(null);
   const lastClickRef = useRef<{ hand: number; time: number } | null>(null);
   const prevTurnActiveRef = useRef(false);
   const lastActionSeqRef = useRef(-1);
   const lastTurnIndexRef = useRef<number | null>(null);
   const thudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flightTimersRef = useRef<number[]>([]);
   const burstSeqRef = useRef(0);
+  const cutinSeqRef = useRef(0);
+  const flightSeqRef = useRef(0);
 
-  const triggerImpact = useCallback((label: string | undefined, tone: 'gold' | 'emerald' | 'crimson' | 'orange', heavy = false) => {
-    burstSeqRef.current += 1;
-    setCenterBurst({ key: burstSeqRef.current, label, tone, heavy });
-    setTableThud(false);
-    if (thudTimerRef.current) clearTimeout(thudTimerRef.current);
-    requestAnimationFrame(() => {
-      setTableThud(true);
-      thudTimerRef.current = setTimeout(() => setTableThud(false), 210);
-    });
-  }, []);
+  const enqueueFlights = useCallback(
+    (items: Omit<FlightItem, 'id'>[], ttlMs = 820) => {
+      if (fxLevel === 'off' || items.length === 0) return;
+      const stamped = items.map((it) => {
+        flightSeqRef.current += 1;
+        return { ...it, id: `st-fl-${flightSeqRef.current}` };
+      });
+      setFlights((prev) => [...prev.slice(-18), ...stamped]);
+      const idSet = new Set(stamped.map((s) => s.id));
+      const tid = window.setTimeout(() => {
+        setFlights((prev) => prev.filter((f) => !idSet.has(f.id)));
+      }, ttlMs);
+      flightTimersRef.current.push(tid);
+    },
+    [fxLevel]
+  );
+
+  const fireCutin = useCallback(
+    (ev: DramaticCutinEvent | null) => {
+      if (!ev || fxLevel === 'off') return;
+      setCutinEvent(ev);
+      if (ev.shake && fxLevel === 'high') {
+        setShakeActive(false);
+        if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+        requestAnimationFrame(() => {
+          setShakeActive(true);
+          shakeTimerRef.current = setTimeout(() => setShakeActive(false), 380);
+        });
+      }
+    },
+    [fxLevel]
+  );
+
+  const triggerImpact = useCallback(
+    (label: string | undefined, tone: 'gold' | 'emerald' | 'crimson' | 'orange', heavy = false) => {
+      if (fxLevel === 'off') return;
+      burstSeqRef.current += 1;
+      setCenterBurst({ key: burstSeqRef.current, label, tone, heavy });
+      setTableThud(false);
+      if (thudTimerRef.current) clearTimeout(thudTimerRef.current);
+      requestAnimationFrame(() => {
+        setTableThud(true);
+        thudTimerRef.current = setTimeout(() => setTableThud(false), 210);
+      });
+    },
+    [fxLevel]
+  );
 
   useEffect(() => {
     return () => {
       if (thudTimerRef.current) clearTimeout(thudTimerRef.current);
+      if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+      for (const t of flightTimersRef.current) window.clearTimeout(t);
     };
   }, []);
 
@@ -156,16 +210,61 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
     if (snapshot.handNumber > prev.handNumber || (snapshot.phase === 'BET_1' && prev.phase === 'SHOWDOWN')) {
       pokerSound.playHwatuDeal(is3Card ? 5 : 4);
       pokerSound.playChipSweep();
+      const dealItems: Omit<FlightItem, 'id'>[] = [];
+      let delay = 0;
+      for (let v = 0; v < maxSeats; v++) {
+        const aIdx = (anchorSeatIndex + v) % maxSeats;
+        const s = snapshot.seats[aIdx];
+        if (!s || s.folded) continue;
+        const dst = getOvalSeatAnchor(v, maxSeats);
+        dealItems.push({ kind: 'hwatu', fromX: 50, fromY: 24, toX: dst.x, toY: dst.y, delayMs: delay, durationMs: 390 });
+        delay += 60;
+      }
+      enqueueFlights(dealItems, delay + 460);
     } else if (snapshot.phase === 'BET_2' && prev.phase === 'BET_1') {
       pokerSound.playHwatuDeal(3);
       pokerSound.playChipSweep();
+      const dealItems: Omit<FlightItem, 'id'>[] = [];
+      let delay = 0;
+      for (let v = 0; v < maxSeats; v++) {
+        const aIdx = (anchorSeatIndex + v) % maxSeats;
+        const s = snapshot.seats[aIdx];
+        if (!s || s.folded) continue;
+        const dst = getOvalSeatAnchor(v, maxSeats);
+        dealItems.push({ kind: 'hwatu', fromX: 50, fromY: 24, toX: dst.x, toY: dst.y, delayMs: delay, durationMs: 370 });
+        delay += 55;
+      }
+      enqueueFlights(dealItems, delay + 440);
     }
 
     const ev = snapshot.lastActionEvent;
     if (ev && ev.seq > lastActionSeqRef.current) {
       lastActionSeqRef.current = ev.seq;
+      const actorSeatIdx = snapshot.seats.findIndex((s) => s?.playerId === ev.playerId);
       if (ev.action === 'ALL_IN') {
         triggerImpact('올인!', 'crimson', true);
+      }
+      if (
+        actorSeatIdx >= 0 &&
+        (ev.action === 'BET' || ev.action === 'CALL' || ev.action === 'RAISE' || ev.action === 'ALL_IN')
+      ) {
+        const visIdx = (actorSeatIdx - anchorSeatIndex + maxSeats) % maxSeats;
+        const src = getOvalSeatAnchor(visIdx, maxSeats);
+        enqueueFlights(
+          [
+            {
+              kind: 'chip',
+              fromX: src.x,
+              fromY: src.y,
+              toX: 50,
+              toY: 44,
+              durationMs: 360,
+              color: ev.action === 'ALL_IN' ? '#E11D48' : ev.action === 'RAISE' ? '#F59E0B' : '#D4AF37',
+            },
+          ],
+          480
+        );
+        pokerSound.playChipStackClink(ev.action === 'ALL_IN' ? 6 : 3);
       }
       const isHero = ev.playerId === snapshot.youPlayerId;
       const recentHeroClick =
@@ -189,9 +288,14 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
     }
 
     if (snapshot.phase === 'SHOWDOWN' && prev.phase !== 'SHOWDOWN') {
+      const topWin = snapshot.winners[0];
+      const topHand = topWin?.handNameKo ?? '';
+      const winnerSeat = topWin
+        ? snapshot.seats.find((s) => topWin.winnerIds.includes(s?.playerId ?? ''))
+        : undefined;
+
       if (!snapshot.wonByFold) {
-        const topHand = snapshot.winners[0]?.handNameKo ?? '';
-        const isBigHand = /광땡|장땡|땡/.test(topHand);
+        const isBigHand = /광땡|장땡|땡|어사/.test(topHand);
         if (snapshot.isRematch || isBigHand) {
           pokerSound.playHwatuBomb();
         } else {
@@ -201,15 +305,54 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
       } else {
         triggerImpact('승리!', 'emerald', false);
       }
+
       if (snapshot.isRematch) {
         pokerSound.playSpecialCallout();
       } else {
         const won = snapshot.winners.some((w) => w.winnerIds.includes(snapshot.youPlayerId));
         if (won) pokerSound.playWinFanfare();
         else if (snapshot.winners.length > 0) pokerSound.playChipSweep();
+
+        // Sweep pot chips toward winner seat
+        const sweepItems: Omit<FlightItem, 'id'>[] = [];
+        snapshot.winners.forEach((w) => {
+          w.winnerIds.forEach((wid) => {
+            const wSeatIdx = snapshot.seats.findIndex((s) => s?.playerId === wid);
+            if (wSeatIdx < 0) return;
+            const visIdx = (wSeatIdx - anchorSeatIndex + maxSeats) % maxSeats;
+            const dst = getOvalSeatAnchor(visIdx, maxSeats);
+            for (let k = 0; k < 4; k++) {
+              sweepItems.push({
+                kind: 'chip',
+                fromX: 50 + (k - 1.5) * 1.6,
+                fromY: 44,
+                toX: dst.x,
+                toY: dst.y,
+                delayMs: 110 + k * 50,
+                durationMs: 500,
+                color: k % 2 === 0 ? '#F5C451' : '#EF4444',
+              });
+            }
+          });
+        });
+        enqueueFlights(sweepItems, 900);
+        pokerSound.playChipStackClink(5);
       }
+
+      // Ink-brush dramatic cut-in for 38광땡 / 광땡 / 장땡 / 암행어사 / 땡잡이 / 구사 재경기
+      cutinSeqRef.current += 1;
+      fireCutin(
+        resolveSeotdaCutin({
+          id: `st-sd-${cutinSeqRef.current}`,
+          isRematch: snapshot.isRematch,
+          rematchReasonKo: snapshot.rematchReasonKo,
+          winnerName: winnerSeat?.name ?? '',
+          handNameKo: topHand,
+          wonByFold: snapshot.wonByFold,
+        })
+      );
     }
-  }, [snapshot, is3Card, triggerImpact]);
+  }, [snapshot, is3Card, triggerImpact, fireCutin, enqueueFlights, anchorSeatIndex, maxSeats]);
 
   useEffect(() => {
     const isTurnNow = Boolean(snapshot.validActions);
@@ -269,7 +412,8 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
   };
 
   return (
-    <div className="relative flex h-[100dvh] w-full flex-col overflow-hidden bg-[#120709] text-[#F5F2EB]">
+    <div className={`relative flex h-[100dvh] w-full flex-col overflow-hidden bg-[#120709] text-[#F5F2EB] ${shakeActive ? 'animate-screen-shake' : ''}`}>
+      <DramaticOverlay event={cutinEvent} onComplete={() => setCutinEvent(null)} />
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(120,24,36,0.28)_0%,rgba(14,5,7,0.96)_78%)]" />
 
       {/* Header */}
@@ -305,6 +449,7 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
             <BookOpen className="h-3.5 w-3.5 text-[#D4AF37]" />
             <span className="hidden sm:inline">족보</span>
           </button>
+          <FxToggleButton tone="crimson" />
           <button
             type="button"
             onClick={onToggleMuted}
@@ -328,6 +473,7 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
       <div className="relative z-10 flex flex-1 min-h-0 overflow-hidden">
         <main className="relative flex flex-1 items-center justify-center px-3 py-8 sm:px-8 lg:px-6 xl:px-10 sm:py-10 short:py-1 short:px-3 min-h-0 min-w-0">
         <div className="relative w-full max-w-[980px] h-full max-h-[500px] sm:max-h-[520px] short:max-h-full">
+          <TableMotionLayer flights={flights} />
           <div className="absolute inset-4 sm:inset-6 short:inset-y-2 short:inset-x-6 rounded-[180px] sm:rounded-[260px] bg-gradient-to-b from-[#45181C] via-[#2B0D10] to-[#190708] p-3 sm:p-4 short:p-2 shadow-[0_26px_64px_rgba(0,0,0,0.88)] border border-[#D4AF37]/35">
             <div className="relative h-full w-full overflow-hidden rounded-[160px] sm:rounded-[240px] border-2 border-[#D4AF37]/45 bg-[#5E1119]">
               <img
@@ -807,27 +953,15 @@ const SeotdaSeatCard: React.FC<SeotdaSeatCardProps> = ({
   onAddBot,
   onRemoveBot,
 }) => {
-  const [peekHidden, setPeekHidden] = useState<Record<number, boolean>>({});
-  const [flipNonce, setFlipNonce] = useState<Record<number, number>>({});
+  const { fxLevel } = useFxLevel();
+  const [revealedMap, setRevealedMap] = useState<Record<number, boolean>>({});
 
   useEffect(() => {
-    setPeekHidden({});
-    setFlipNonce({});
+    setRevealedMap({});
   }, [handNumber]);
 
-  const toggleHeroPeek = (idx: number) => {
-    if (!isHero || !seat || seat.folded || phase === 'SHOWDOWN' || phase === 'PICK_2') return;
-    pokerSound.unlock();
-    setPeekHidden((prev) => {
-      const nextHidden = !prev[idx];
-      if (nextHidden) {
-        pokerSound.playHwatuToss(true);
-      } else {
-        pokerSound.playHwatuMatch(false);
-        setFlipNonce((n) => ({ ...n, [idx]: (n[idx] ?? 0) + 1 }));
-      }
-      return { ...prev, [idx]: nextHidden };
-    });
+  const setCardRevealed = (idx: number, nextRevealed: boolean) => {
+    setRevealedMap((prev) => ({ ...prev, [idx]: nextRevealed }));
   };
 
   if (!seat) {
@@ -882,19 +1016,41 @@ const SeotdaSeatCard: React.FC<SeotdaSeatCardProps> = ({
         <div className={`mb-1 flex items-center gap-1 ${seat.folded ? 'opacity-40' : ''} ${hideCardsOnShort ? 'short:hidden' : ''}`}>
           {seat.cards
             ? seat.cards.map((c, idx) => {
-                const isHiddenForPeek = isHero && phase !== 'SHOWDOWN' && phase !== 'PICK_2' && !seat.folded && Boolean(peekHidden[idx]);
-                const canPeek = isHero && !seat.folded && phase !== 'SHOWDOWN' && phase !== 'PICK_2';
+                const isLastCard = idx === (seat.cards?.length ?? 1) - 1;
+                const canSqueeze = isHero && !seat.folded && phase !== 'SHOWDOWN' && phase !== 'PICK_2';
+                const defaultVisible = !isLastCard || fxLevel === 'off';
+                const isCardRevealed =
+                  fxLevel === 'off' ||
+                  phase === 'SHOWDOWN' ||
+                  phase === 'PICK_2' ||
+                  seat.folded ||
+                  (revealedMap[idx] ?? defaultVisible);
+
+                if (canSqueeze) {
+                  return (
+                    <SqueezeHwatuCard
+                      key={c.id}
+                      card={c}
+                      size="sm"
+                      highlighted={seat.chosenIndices ? seat.chosenIndices.includes(idx) : false}
+                      revealed={isCardRevealed}
+                      onRevealChange={(val) => setCardRevealed(idx, val)}
+                      showHint={isLastCard && !isCardRevealed}
+                      hintText="↑ 쪼기 · 탭"
+                      resetKey={`st-${handNumber}-${phase}-${c.id}`}
+                    />
+                  );
+                }
+
                 return (
                   <FlipHwatu3D
                     key={c.id}
                     card={c}
-                    faceDown={isHiddenForPeek}
+                    faceDown={false}
                     size={isHero ? 'sm' : 'xs'}
                     highlighted={seat.chosenIndices ? seat.chosenIndices.includes(idx) : false}
-                    flipKey={`${isHero ? 'hero' : 'opp'}-${handNumber}-${c.id}-${flipNonce[idx] ?? 0}`}
-                    delayMs={isHero ? ((flipNonce[idx] ?? 0) > 0 ? 0 : idx * 90) : idx * 110}
-                    clickable={canPeek}
-                    onClick={canPeek ? () => toggleHeroPeek(idx) : undefined}
+                    flipKey={`${isHero ? 'hero' : 'opp'}-${handNumber}-${c.id}`}
+                    delayMs={isHero ? idx * 90 : idx * 110}
                   />
                 );
               })
