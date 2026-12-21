@@ -1097,5 +1097,113 @@ test('Indian Poker RealtimeEngine: hides only own card during BETTING, spectator
   }
 });
 
+test('join_room for a missing room returns ROOM_NOT_FOUND without crashing', () => {
+  const engine = new RealtimeEngine({ pingIntervalMs: 0 });
+  try {
+    const client = connectClient(engine);
+    sendMsg(client.handle, {
+      type: 'join_room',
+      roomId: 'ZZZZZZ',
+      playerName: '재접속',
+      clientSeq: 1,
+    });
+    const err = client.ws.latestOf<{ message: string; code?: string }>('error');
+    assert.ok(err);
+    assert.equal(err.code, 'ROOM_NOT_FOUND');
+    assert.match(err.message, /찾을 수 없습니다/);
+  } finally {
+    engine.dispose();
+  }
+});
+
+test('throw_prop broadcasts allowlisted props and rejects invalid payloads, spectators, and rapid repeats', () => {
+  const engine = new RealtimeEngine({ pingIntervalMs: 0 });
+  try {
+    const host = connectClient(engine);
+    sendMsg(host.handle, {
+      type: 'create_room',
+      gameType: 'holdem',
+      playerName: '방장',
+      settings: { startingChips: 10000, smallBlind: 50, bigBlind: 100, turnTimeoutSec: 0 },
+    });
+    const hostSession = host.ws.latestOf<{ roomId: string; playerId: string }>('session')!;
+
+    const guest = connectClient(engine);
+    sendMsg(guest.handle, {
+      type: 'join_room',
+      roomId: hostSession.roomId,
+      playerName: '게스트',
+    });
+    const guestSession = guest.ws.latestOf<{ playerId: string }>('session')!;
+    const guestSnap = guest.ws.latestOf<{
+      snapshot: { seats: ({ playerId: string } | null)[]; youSeatIndex: number };
+    }>('state')!;
+    const hostSeat = guestSnap.snapshot.seats.findIndex((s) => s?.playerId === hostSession.playerId);
+    const guestSeat = guestSnap.snapshot.youSeatIndex;
+    assert.ok(hostSeat >= 0);
+    assert.ok(guestSeat >= 0);
+
+    sendMsg(host.handle, {
+      type: 'throw_prop',
+      propId: 'tomato',
+      targetSeatIndex: guestSeat,
+      clientSeq: 1,
+    });
+    const thrown = guest.ws.latestOf<{
+      throwEvent: { propId: string; fromSeatIndex: number; targetSeatIndex: number; playerId: string };
+    }>('throw_prop');
+    assert.ok(thrown);
+    assert.equal(thrown.throwEvent.propId, 'tomato');
+    assert.equal(thrown.throwEvent.targetSeatIndex, guestSeat);
+    assert.equal(thrown.throwEvent.playerId, hostSession.playerId);
+
+    sendMsg(host.handle, {
+      type: 'throw_prop',
+      propId: 'nuke',
+      targetSeatIndex: guestSeat,
+      clientSeq: 2,
+    });
+    assert.equal(guest.ws.allOf('throw_prop').length, 1);
+
+    sendMsg(host.handle, {
+      type: 'throw_prop',
+      propId: 'cash',
+      targetSeatIndex: guestSeat,
+      extra: 'x'.repeat(200),
+      clientSeq: 3,
+    });
+    assert.equal(guest.ws.allOf('throw_prop').length, 1);
+
+    sendMsg(host.handle, {
+      type: 'throw_prop',
+      propId: 'ice',
+      targetSeatIndex: guestSeat,
+      clientSeq: 4,
+    });
+    assert.equal(guest.ws.allOf('throw_prop').length, 1);
+
+    const spectator = connectClient(engine);
+    sendMsg(spectator.handle, {
+      type: 'join_room',
+      roomId: hostSession.roomId,
+      playerName: '관전',
+    });
+    // Table is 6-max with 2 seated; spectator may sit if a seat is free. Stand up first if seated.
+    const specSnap = spectator.ws.latestOf<{ snapshot: { youSeatIndex: number } }>('state');
+    if ((specSnap?.snapshot.youSeatIndex ?? -1) >= 0) {
+      sendMsg(spectator.handle, { type: 'stand_up', clientSeq: 1 });
+    }
+    sendMsg(spectator.handle, {
+      type: 'throw_prop',
+      propId: 'bomb',
+      targetSeatIndex: guestSeat,
+      clientSeq: 2,
+    });
+    assert.equal(guest.ws.allOf('throw_prop').length, 1);
+  } finally {
+    engine.dispose();
+  }
+});
+
 
 

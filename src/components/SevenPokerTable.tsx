@@ -61,7 +61,28 @@ import { PlayingCard } from './PlayingCard';
 import { SideRankingsPanel } from './SideRankingsPanel';
 import { TableMotionLayer, getOvalSeatAnchor } from './TableMotionLayer';
 import type { FlightItem } from './TableMotionLayer';
+import { BetAmountInput } from './BetAmountInput';
 import { FlipCard3D, ImpactBurst, SqueezePlayingCard } from './TactileEffects';
+import { TableHeaderExit } from './TableHeaderExit';
+import {
+  DealerTipButton,
+  FoldMuckLayer,
+  MoneyRainCanvas,
+  OnFireAura,
+  RiffleShuffleOverlay,
+  ThrowFlightLayer,
+  ThrowTargetButton,
+} from './TablePlayFx';
+import {
+  useBigHandFinisher,
+  useDealerTipOffer,
+  useFoldMuck,
+  useIncomingThrows,
+  usePrefersReducedMotion,
+  useRiffleShuffle,
+  useWinStreaks,
+} from '../hooks/useTableCosmetics';
+import { isHandActivelyInProgress } from '../utils/tableUxLogic';
 
 interface SevenPokerTableProps {
   snapshot: SevenPokerSnapshot;
@@ -81,6 +102,16 @@ interface SevenPokerTableProps {
   onRebuy: () => void;
   onSendChat: (text: string) => void;
   onSendReaction: (text: string) => void;
+  onLeaveRoom: () => void;
+  lastThrow?: {
+    id: string;
+    playerId: string;
+    fromSeatIndex: number;
+    targetSeatIndex: number;
+    propId: import('../utils/tableUxLogic').ThrowPropId;
+    timestamp: number;
+  } | null;
+  onThrowProp?: (targetSeatIndex: number, propId: import('../utils/tableUxLogic').ThrowPropId) => void;
 }
 
 const FIVE_SEAT_PLACEMENTS = [
@@ -122,6 +153,9 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
   onRebuy,
   onSendChat,
   onSendReaction,
+  onLeaveRoom,
+  lastThrow = null,
+  onThrowProp,
 }) => {
   const [discardIdx, setDiscardIdx] = useState<number | null>(null);
   const [openIdx, setOpenIdx] = useState<number | null>(null);
@@ -254,8 +288,8 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
   }, []);
 
   useEffect(() => {
-    setSeventhRevealed(fxLevel === 'off');
-  }, [snapshot.handNumber, fxLevel]);
+    setSeventhRevealed(false);
+  }, [snapshot.handNumber]);
 
   useEffect(() => {
     setTurnStartedAtMs(Date.now());
@@ -274,6 +308,25 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
   const hasEmptySeat = snapshot.seats.some((s) => s === null);
   const playableCount = snapshot.seats.filter((s) => s && s.chips > 0).length;
   const valid = snapshot.validActions;
+  const reducedMotion = usePrefersReducedMotion();
+  const fxEnabled = fxLevel !== 'off' && !reducedMotion;
+  const shuffleActive = useRiffleShuffle(snapshot.handNumber, fxEnabled);
+  const seatAnchor = useCallback(
+    (seatIndex: number) => getOvalSeatAnchor((seatIndex - anchorSeatIndex + maxSeats) % maxSeats, maxSeats),
+    [anchorSeatIndex, maxSeats]
+  );
+  const muckFlights = useFoldMuck(snapshot.seats, seatAnchor, 'card', fxEnabled);
+  const winnerIds = snapshot.winners.flatMap((w) => w.winnerIds);
+  const participantIds = snapshot.seats.filter((s): s is NonNullable<typeof s> => Boolean(s)).map((s) => s.playerId);
+  const streaks = useWinStreaks(snapshot.handNumber, snapshot.phase === 'SHOWDOWN', winnerIds, participantIds);
+  const heroWon = snapshot.phase === 'SHOWDOWN' && winnerIds.includes(snapshot.youPlayerId);
+  const tipVisible = useDealerTipOffer(heroWon, snapshot.handNumber);
+  const moneyRainKey = useBigHandFinisher(
+    snapshot.phase === 'SHOWDOWN' ? snapshot.handNumber : null,
+    snapshot.winners[0]?.handNameKo,
+    { allInComeback: snapshot.phase === 'SHOWDOWN' && snapshot.seats.some((s) => s && s.allIn) && heroWon }
+  );
+  const { throws, shakenSeat } = useIncomingThrows(lastThrow);
 
   useEffect(() => {
     setDiscardIdx(null);
@@ -602,6 +655,12 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
           >
             <Settings className="h-4 w-4" />
           </button>
+          <TableHeaderExit
+            onLeave={onLeaveRoom}
+            seated={snapshot.youSeatIndex >= 0}
+            handInProgress={isHandActivelyInProgress('seven_poker', snapshot.phase)}
+            tone="emerald"
+          />
         </div>
       </header>
 
@@ -610,7 +669,12 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
         <main className="relative flex flex-1 items-center justify-center px-3 py-8 sm:px-8 lg:px-6 xl:px-10 sm:py-10 short:py-1 short:px-3 min-h-0 min-w-0">
         <div className="relative w-full max-w-[980px] h-full max-h-[500px] sm:max-h-[520px] short:max-h-full">
           <TableMotionLayer flights={flights} />
+          <RiffleShuffleOverlay active={shuffleActive} />
+          <FoldMuckLayer flights={muckFlights} />
+          <ThrowFlightLayer throws={throws} getAnchor={seatAnchor} />
+          <MoneyRainCanvas burstKey={moneyRainKey} />
           <DealerShoe variant="playing" className="left-1/2 top-0 -translate-x-1/2 sm:top-1" />
+          <DealerTipButton visible={tipVisible} />
           <GestureTipBadge text="팁: 빈 테이블 두 번 탭 = 체크" />
           <div className="casino-leather-rail absolute inset-4 sm:inset-6 short:inset-y-2 short:inset-x-6 rounded-[180px] sm:rounded-[260px] p-3 sm:p-4 short:p-2 border border-[#5A3828]/60">
             <TableHeatRailGlow
@@ -784,6 +848,13 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
                 key={actualIdx}
                 className={`absolute z-20 ${placement.posClass} ${portraitScaleClass} ${shortScaleClass}`}
               >
+                <OnFireAura streak={seat ? (streaks[seat.playerId] ?? 0) : 0}>
+                <ThrowTargetButton
+                  enabled={Boolean(seat && !isHero && snapshot.youSeatIndex >= 0 && onThrowProp)}
+                  seatIndex={actualIdx}
+                  shaken={shakenSeat === actualIdx}
+                  onThrow={(seatIndex, propId) => onThrowProp?.(seatIndex, propId)}
+                >
                 <SevenSeatCard
                   seatIndex={actualIdx}
                   seat={seat}
@@ -816,6 +887,8 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
                     ) : undefined
                   }
                 />
+                </ThrowTargetButton>
+                </OnFireAura>
               </div>
             );
           })}
@@ -985,6 +1058,14 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
                     </button>
+                    <BetAmountInput
+                      value={raiseAmount}
+                      min={valid.minRaiseTo}
+                      max={valid.maxRaiseTo}
+                      onCommit={setRaiseAmount}
+                      ariaLabel="직접 베팅 금액"
+                      className="w-[4.8rem] rounded border border-white/15 bg-[#0D1A14] px-1.5 py-1 text-[11px] font-mono-num font-bold text-[#F5E0A3] focus:border-[#D4AF37] focus:outline-none"
+                    />
                   </div>
                 )}
 
@@ -1162,7 +1243,6 @@ const SevenSeatCard: React.FC<SevenSeatCardProps> = ({
   tellNode,
   chipTrickNode,
 }) => {
-  const { fxLevel } = useFxLevel();
   const [revealedMap, setRevealedMap] = useState<Record<number, boolean>>({});
 
   useEffect(() => {
@@ -1173,7 +1253,6 @@ const SevenSeatCard: React.FC<SevenSeatCardProps> = ({
   const isSeventhRevealed =
     !isHero ||
     phase !== 'BET_7' ||
-    fxLevel === 'off' ||
     lastIdx < 0 ||
     Boolean(seat?.cards[lastIdx]?.faceUp) ||
     Boolean(revealedMap[lastIdx]);
@@ -1244,9 +1323,8 @@ const SevenSeatCard: React.FC<SevenSeatCardProps> = ({
             const isHiddenCard = !entry.faceUp;
             const isSeventhHidden = isHiddenCard && idx === seat.cards.length - 1 && phase === 'BET_7';
             const canSqueeze = isHero && isHiddenCard && !seat.folded && phase !== 'SHOWDOWN' && phase !== 'CHOICE';
-            const defaultVisible = !isSeventhHidden || fxLevel === 'off';
+            const defaultVisible = !isSeventhHidden;
             const isCardRevealed =
-              fxLevel === 'off' ||
               phase === 'SHOWDOWN' ||
               phase === 'CHOICE' ||
               seat.folded ||

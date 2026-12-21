@@ -1,6 +1,11 @@
 import crypto from 'node:crypto';
 import type { WebSocketServer } from 'ws';
 import {
+  THROW_RATE_LIMIT_MS,
+  isStrictThrowPayload,
+  type ThrowPropId,
+} from '../utils/tableUxLogic.ts';
+import {
   applyBlackjackAction,
   chooseBlackjackBotAction,
   confirmBlackjackBet,
@@ -244,6 +249,7 @@ interface ClientConn {
   isAlive: boolean;
   rateTimestamps: number[];
   lastRateErrorAt: number;
+  lastThrowAt: number;
   preRoomSeqByScope: Map<string, number>;
 }
 
@@ -612,6 +618,7 @@ export class RealtimeEngine {
       isAlive: true,
       rateTimestamps: [],
       lastRateErrorAt: 0,
+      lastThrowAt: 0,
       preRoomSeqByScope: new Map(),
     };
     this.connections.add(conn);
@@ -1372,6 +1379,22 @@ export class RealtimeEngine {
   private broadcastReaction(room: RoomInstance, reaction: SeatReaction): void {
     for (const client of room.clients.values()) {
       this.sendJson(client.ws, { type: 'reaction', reaction });
+    }
+  }
+
+  private broadcastThrow(
+    room: RoomInstance,
+    throwEvent: {
+      id: string;
+      playerId: string;
+      fromSeatIndex: number;
+      targetSeatIndex: number;
+      propId: ThrowPropId;
+      timestamp: number;
+    }
+  ): void {
+    for (const client of room.clients.values()) {
+      this.sendJson(client.ws, { type: 'throw_prop', throwEvent });
     }
   }
 
@@ -2878,7 +2901,11 @@ export class RealtimeEngine {
       const playerName = String(msg.playerName || '플레이어').trim().slice(0, 18) || '플레이어';
       const room = this.rooms.get(roomId);
       if (!room) {
-        this.sendJson(ws, { type: 'error', message: `방 코드 '${roomId}'를 찾을 수 없습니다.` });
+        this.sendJson(ws, {
+          type: 'error',
+          code: 'ROOM_NOT_FOUND',
+          message: `방 코드 '${roomId}'를 찾을 수 없습니다.`,
+        });
         return;
       }
 
@@ -3764,6 +3791,28 @@ export class RealtimeEngine {
         text,
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         timestamp: Date.now(),
+      });
+      return;
+    }
+
+    if (type === 'throw_prop') {
+      if (!isStrictThrowPayload(msg)) return;
+      const now = Date.now();
+      if (now - conn.lastThrowAt < THROW_RATE_LIMIT_MS) return;
+      const fromSeatIndex = g.state.seats.findIndex((s) => s?.playerId === conn.playerId);
+      if (fromSeatIndex === -1) return;
+      const targetSeatIndex = Number(msg.targetSeatIndex);
+      if (targetSeatIndex === fromSeatIndex) return;
+      const targetSeat = g.state.seats[targetSeatIndex];
+      if (!targetSeat) return;
+      conn.lastThrowAt = now;
+      this.broadcastThrow(room, {
+        id: `${now}-${Math.random().toString(36).slice(2, 6)}`,
+        playerId: conn.playerId,
+        fromSeatIndex,
+        targetSeatIndex,
+        propId: msg.propId as ThrowPropId,
+        timestamp: now,
       });
     }
   }

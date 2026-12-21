@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Bot,
@@ -52,7 +52,26 @@ import {
 import { SideRankingsPanel } from './SideRankingsPanel';
 import { TableMotionLayer } from './TableMotionLayer';
 import type { FlightItem } from './TableMotionLayer';
-import { FlipCard3D, ImpactBurst } from './TactileEffects';
+import { BetAmountInput } from './BetAmountInput';
+import { FlipCard3D, ImpactBurst, SqueezePlayingCard } from './TactileEffects';
+import { TableHeaderExit } from './TableHeaderExit';
+import {
+  DealerTipButton,
+  MoneyRainCanvas,
+  OnFireAura,
+  RiffleShuffleOverlay,
+  ThrowFlightLayer,
+  ThrowTargetButton,
+} from './TablePlayFx';
+import {
+  useBigHandFinisher,
+  useDealerTipOffer,
+  useIncomingThrows,
+  usePrefersReducedMotion,
+  useRiffleShuffle,
+  useWinStreaks,
+} from '../hooks/useTableCosmetics';
+import { isHandActivelyInProgress } from '../utils/tableUxLogic';
 
 interface BlackjackTableProps {
   snapshot: BlackjackSnapshot;
@@ -72,6 +91,16 @@ interface BlackjackTableProps {
   onRebuy: () => void;
   onSendChat: (text: string) => void;
   onSendReaction: (text: string) => void;
+  onLeaveRoom: () => void;
+  lastThrow?: {
+    id: string;
+    playerId: string;
+    fromSeatIndex: number;
+    targetSeatIndex: number;
+    propId: import('../utils/tableUxLogic').ThrowPropId;
+    timestamp: number;
+  } | null;
+  onThrowProp?: (targetSeatIndex: number, propId: import('../utils/tableUxLogic').ThrowPropId) => void;
 }
 
 const QUICK_REACTIONS = ['🂡 블랙잭!', '🔥 더블 다운!', '😬 16인데 받나?', '👏 딜러 버스트!'];
@@ -111,6 +140,9 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
   onRebuy,
   onSendChat,
   onSendReaction,
+  onLeaveRoom,
+  lastThrow = null,
+  onThrowProp,
 }) => {
   const minBet = Math.max(10, snapshot.ante);
   const mySeat = snapshot.youSeatIndex >= 0 ? snapshot.seats[snapshot.youSeatIndex] : null;
@@ -374,6 +406,41 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
     () => snapshot.seats.filter((s) => Boolean(s)).length,
     [snapshot.seats]
   );
+  const [heroCardsRevealed, setHeroCardsRevealed] = useState<Record<number, boolean>>({});
+  const reducedMotion = usePrefersReducedMotion();
+  const fxEnabled = fxLevel !== 'off' && !reducedMotion;
+  const shuffleActive = useRiffleShuffle(snapshot.handNumber, fxEnabled);
+  const seatAnchor = useCallback((seatIndex: number) => {
+    const cols = Math.min(3, Math.max(1, snapshot.seats.length));
+    const col = seatIndex % cols;
+    const row = Math.floor(seatIndex / cols);
+    return { x: 18 + col * (64 / Math.max(1, cols - 1 || 1)), y: 62 + row * 16 };
+  }, [snapshot.seats.length]);
+  const winnerIds = snapshot.seats
+    .filter((s) => s?.hands.some((h) => h.outcome === 'WIN' || h.outcome === 'BLACKJACK'))
+    .map((s) => s!.playerId);
+  const participantIds = snapshot.seats.filter((s): s is NonNullable<typeof s> => Boolean(s)).map((s) => s.playerId);
+  const streaks = useWinStreaks(snapshot.handNumber, snapshot.phase === 'ROUND_END', winnerIds, participantIds);
+  const heroWon =
+    snapshot.phase === 'ROUND_END' &&
+    Boolean(mySeat?.hands.some((h) => h.outcome === 'WIN' || h.outcome === 'BLACKJACK'));
+  const tipVisible = useDealerTipOffer(heroWon, snapshot.handNumber);
+  const heroBlackjack = Boolean(mySeat?.hands.some((h) => h.outcome === 'BLACKJACK' || h.isBlackjack));
+  const moneyRainKey = useBigHandFinisher(
+    snapshot.phase === 'ROUND_END' ? snapshot.handNumber : null,
+    heroBlackjack ? '블랙잭' : mySeat?.hands[0]?.outcome ?? null,
+    { blackjack: heroBlackjack }
+  );
+  const { throws, shakenSeat } = useIncomingThrows(lastThrow);
+  const heroInitialRevealed =
+    snapshot.phase === 'WAITING' ||
+    snapshot.phase === 'BETTING' ||
+    snapshot.phase === 'ROUND_END' ||
+    Boolean(heroCardsRevealed[0] && heroCardsRevealed[1]);
+
+  useEffect(() => {
+    setHeroCardsRevealed({});
+  }, [snapshot.handNumber]);
 
   const isMyBettingTurn =
     snapshot.phase === 'BETTING' &&
@@ -387,8 +454,9 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
     if (!mySeat || mySeat.hands.length === 0) return null;
     const h = mySeat.hands[mySeat.activeHandIndex] ?? mySeat.hands[0];
     if (!h) return null;
+    if (!heroInitialRevealed) return '카드 확인 중...';
     return evaluateBlackjackHand(h.cards, mySeat.hands.length === 1).labelKo;
-  }, [mySeat]);
+  }, [mySeat, heroInitialRevealed]);
 
   const betPresets = useMemo(() => {
     const raw = [minBet, minBet * 2, minBet * 5, minBet * 10];
@@ -430,6 +498,10 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
       {/* Main Table Stage */}
       <div className="relative flex flex-1 min-w-0 flex-col justify-between overflow-hidden">
         <TableMotionLayer flights={flights} />
+        <RiffleShuffleOverlay active={shuffleActive} />
+        <ThrowFlightLayer throws={throws} getAnchor={seatAnchor} />
+        <MoneyRainCanvas burstKey={moneyRainKey} />
+        <DealerTipButton visible={tipVisible} />
         <TurnSpotlight
           xPct={50}
           yPct={snapshot.phase === 'DEALER_TURN' ? 24 : 70}
@@ -503,6 +575,12 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
             >
               <Settings className="h-4 w-4" />
             </button>
+            <TableHeaderExit
+              onLeave={onLeaveRoom}
+              seated={snapshot.youSeatIndex >= 0}
+              handInProgress={isHandActivelyInProgress('blackjack', snapshot.phase)}
+              tone="emerald"
+            />
           </div>
         </header>
 
@@ -638,8 +716,14 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
               const seatReaction = reactions[seatIdx];
 
               return (
+                <OnFireAura key={seat.playerId} streak={streaks[seat.playerId] ?? 0}>
+                <ThrowTargetButton
+                  enabled={Boolean(!isMe && snapshot.youSeatIndex >= 0 && onThrowProp)}
+                  seatIndex={seatIdx}
+                  shaken={shakenSeat === seatIdx}
+                  onThrow={(target, propId) => onThrowProp?.(target, propId)}
+                >
                 <div
-                  key={seat.playerId}
                   className={`relative flex flex-col justify-between rounded-2xl border p-3 transition-all ${
                     seat.isTurn
                       ? 'border-[#F5E0A3] bg-gradient-to-b from-[#133325]/95 to-[#091B13]/95 ring-2 ring-[#D4AF37]/70 shadow-[0_0_24px_rgba(212,175,55,0.28)]'
@@ -728,7 +812,7 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
                                         : 'bg-emerald-500/20 text-emerald-200'
                                   }`}
                                 >
-                                  {ev.labelKo}
+                                  {isMe && hIdx === 0 && !heroInitialRevealed ? '확인 중' : ev.labelKo}
                                 </span>
                               </div>
                               <div
@@ -770,18 +854,44 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
                                   isMe && activeHand && snapshot.canStand ? 'touch-pan-y cursor-grab' : ''
                                 }`}
                               >
-                                {hand.cards.map((card, cIdx) => (
-                                  <FlipCard3D
-                                    key={`s-${seatIdx}-h-${hIdx}-c-${cIdx}-${card.rank}-${card.suit}`}
-                                    card={card}
-                                    size="sm"
-                                    fourColor={fourColor}
-                                    flipKey={`${snapshot.handNumber}-${seatIdx}-${hIdx}-${cIdx}-${card.rank}-${card.suit}`}
-                                    delayMs={cIdx * 65}
-                                  />
-                                ))}
+                                {hand.cards.map((card, cIdx) => {
+                                  const squeezeHero =
+                                    isMe &&
+                                    hIdx === 0 &&
+                                    cIdx < 2 &&
+                                    snapshot.phase !== 'WAITING' &&
+                                    snapshot.phase !== 'BETTING' &&
+                                    snapshot.phase !== 'ROUND_END';
+                                  if (squeezeHero) {
+                                    return (
+                                      <SqueezePlayingCard
+                                        key={`s-${seatIdx}-h-${hIdx}-c-${cIdx}-${card.rank}-${card.suit}`}
+                                        card={card}
+                                        size="sm"
+                                        fourColor={fourColor}
+                                        revealed={Boolean(heroCardsRevealed[cIdx])}
+                                        onRevealChange={(val) =>
+                                          setHeroCardsRevealed((prev) => ({ ...prev, [cIdx]: val }))
+                                        }
+                                        showHint={cIdx === 1 && !heroCardsRevealed[cIdx]}
+                                        hintText="↑ 쪼기 · 탭"
+                                        resetKey={`bj-${snapshot.handNumber}-${cIdx}`}
+                                      />
+                                    );
+                                  }
+                                  return (
+                                    <FlipCard3D
+                                      key={`s-${seatIdx}-h-${hIdx}-c-${cIdx}-${card.rank}-${card.suit}`}
+                                      card={card}
+                                      size="sm"
+                                      fourColor={fourColor}
+                                      flipKey={`${snapshot.handNumber}-${seatIdx}-${hIdx}-${cIdx}-${card.rank}-${card.suit}`}
+                                      delayMs={cIdx * 65}
+                                    />
+                                  );
+                                })}
                               </div>
-                              {badge && (
+                              {badge && !(isMe && hIdx === 0 && !heroInitialRevealed) && (
                                 <div className={`mt-1.5 rounded border px-2 py-0.5 text-center text-[10px] font-extrabold ${badge.cls}`}>
                                   {badge.text}
                                 </div>
@@ -811,6 +921,8 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
                     )}
                   </div>
                 </div>
+                </ThrowTargetButton>
+                </OnFireAura>
               );
             })}
           </section>
@@ -845,21 +957,26 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
                     {preset.toLocaleString()}
                   </button>
                 ))}
-                <input
-                  type="number"
-                  aria-label="직접 베팅 금액"
+                <BetAmountInput
+                  value={betAmount}
                   min={minBet}
                   max={maxMyBet}
-                  step={Math.max(10, Math.floor(minBet / 2))}
-                  value={betAmount}
-                  onChange={(e) => setBetAmount(Math.max(minBet, Math.min(maxMyBet, Number(e.target.value) || minBet)))}
+                  onCommit={setBetAmount}
+                  ariaLabel="직접 베팅 금액"
                   className="w-24 rounded-lg border border-white/15 bg-[#050E0A] px-2.5 py-1.5 text-xs font-mono-num font-bold text-[#F5E0A3] focus:border-[#D4AF37] focus:outline-none"
                 />
               </div>
               <button
                 type="button"
                 data-bj-confirm-bet="true"
-                onClick={() => onConfirmBet(betAmount)}
+                onClick={() => {
+                  const input = document.querySelector('[data-bet-amount-input="true"]') as HTMLInputElement | null;
+                  const amount = input
+                    ? Math.max(minBet, Math.min(maxMyBet, Number(input.value) || minBet))
+                    : betAmount;
+                  setBetAmount(amount);
+                  onConfirmBet(amount);
+                }}
                 className="min-h-[44px] rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#F0CD63] px-5 py-2.5 text-sm font-extrabold text-[#09120E] shadow-lg hover:brightness-110 active:scale-95 transition-all whitespace-nowrap"
               >
                 베팅 확정 ({betAmount.toLocaleString()})

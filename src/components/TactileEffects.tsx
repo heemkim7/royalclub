@@ -9,6 +9,10 @@ import {
 } from '../utils/casinoStageLogic';
 import { useFxLevel } from '../utils/fxSettings';
 import { pokerSound } from '../utils/sound';
+import {
+  computeSlidePeel,
+  shouldSnapSqueezeOpen,
+} from '../utils/tableUxLogic';
 import { HwatuCardView } from './HwatuCardView';
 import { PlayingCard } from './PlayingCard';
 
@@ -358,9 +362,9 @@ interface SqueezeWrapperProps {
 
 /**
  * Interactive tactile "패 쪼기 (Squeeze)" wrapper.
- * - Hold (>150ms) or drag upward to slowly curl the card back and peek underneath.
- * - Quick single tap reveals immediately with a crisp 3D flip + slap sound.
- * - Pure GPU transform/opacity curl shadow + touch-action: none for smooth mobile use.
+ * Face-down cover sits on the real face-up card and slides off as the player drags.
+ * Release before ~55% springs the cover back; past the threshold it flicks away.
+ * Quick tap / double-click still reveals instantly. Rank spoilers stay masked until open.
  */
 const SqueezeCardSurface: React.FC<SqueezeWrapperProps> = ({
   front,
@@ -393,6 +397,7 @@ const SqueezeCardSurface: React.FC<SqueezeWrapperProps> = ({
   const lastSoundBucketRef = useRef<number>(-1);
   const lastTeaseStageRef = useRef<number>(0);
   const pointerActiveRef = useRef(false);
+  const revealedAtRef = useRef(0);
 
   const stopTimers = useCallback(() => {
     if (holdTimerRef.current !== null) {
@@ -424,7 +429,8 @@ const SqueezeCardSurface: React.FC<SqueezeWrapperProps> = ({
     setDragging(false);
     pointerActiveRef.current = false;
     pokerSound.unlock();
-    pokerSound.playCardSlap(isHwatu);
+    pokerSound.playCardFlickReveal(isHwatu);
+    revealedAtRef.current = Date.now();
     setFlipNonce((n) => n + 1);
     onRevealChange(true);
   }, [isHwatu, onRevealChange, stopTimers]);
@@ -453,10 +459,6 @@ const SqueezeCardSurface: React.FC<SqueezeWrapperProps> = ({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (revealed) return;
-    if (fxLevel === 'off') {
-      revealWithSnap();
-      return;
-    }
     e.currentTarget.setPointerCapture?.(e.pointerId);
     pokerSound.unlock();
     pointerActiveRef.current = true;
@@ -467,34 +469,17 @@ const SqueezeCardSurface: React.FC<SqueezeWrapperProps> = ({
     lastSoundBucketRef.current = -1;
     setDragging(true);
 
-    // Hold-to-squeeze: after 155ms without releasing, slowly curl the card upward for suspense!
     stopTimers();
-    holdTimerRef.current = window.setTimeout(() => {
-      if (!pointerActiveRef.current || maxDragRef.current > 10) return;
-      const startTime = performance.now();
-      const basePeel = peelRef.current;
-      const step = (now: number) => {
-        if (!pointerActiveRef.current) return;
-        const elapsed = (now - startTime) / 1000;
-        // Ease up to 0.88 so player feels real edge tension before snapping open on release
-        const target = Math.min(0.88, basePeel + elapsed * 0.72);
-        updatePeel(target);
-        if (target < 0.88) {
-          rafRef.current = window.requestAnimationFrame(step);
-        }
-      };
-      rafRef.current = window.requestAnimationFrame(step);
-    }, 155);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!pointerActiveRef.current || revealed) return;
+    const dx = e.clientX - startXRef.current;
     const dyUp = startYRef.current - e.clientY;
-    maxDragRef.current = Math.max(maxDragRef.current, Math.abs(dyUp));
-    if (maxDragRef.current > 8) {
-      stopTimers(); // User is actively dragging; drive peel directly by finger/mouse
-      const progress = Math.max(0, Math.min(1, dyUp / 78));
-      updatePeel(progress);
+    maxDragRef.current = Math.max(maxDragRef.current, Math.hypot(dx, dyUp));
+    if (maxDragRef.current > 6) {
+      stopTimers();
+      updatePeel(computeSlidePeel(dx, dyUp, 82));
     }
   };
 
@@ -521,12 +506,13 @@ const SqueezeCardSurface: React.FC<SqueezeWrapperProps> = ({
         // ignore unsupported vibrate
       }
       onStrongSlam();
+      revealedAtRef.current = Date.now();
       onRevealChange(true);
       return;
     }
 
     const wasQuickTap = elapsedMs < 240 && maxDragRef.current < 12;
-    if (wasQuickTap || peelRef.current >= 0.45) {
+    if (wasQuickTap || shouldSnapSqueezeOpen(peelRef.current)) {
       setSlammed(false);
       revealWithSnap();
     } else {
@@ -554,6 +540,8 @@ const SqueezeCardSurface: React.FC<SqueezeWrapperProps> = ({
         aria-label={allowToggleBack ? '카드 다시 덮기' : '공개된 카드'}
         onClick={() => {
           if (!allowToggleBack) return;
+          // Ignore the synthetic click that follows a tap-to-reveal on touch devices.
+          if (Date.now() - revealedAtRef.current < 450) return;
           pokerSound.unlock();
           pokerSound.playHwatuToss(true);
           onRevealChange(false);
@@ -602,10 +590,11 @@ const SqueezeCardSurface: React.FC<SqueezeWrapperProps> = ({
     );
   }
 
-  // Hidden / active squeezing state
-  const liftPct = peel * 86;
-  const curlDeg = peel * 58;
-  const shadowOpacity = Math.min(0.68, peel * 0.85);
+  // Hidden / active squeezing state: cover slides off the real face card.
+  const slidePct = peel * 108;
+  const slideX = peel * 10;
+  const curlDeg = fxLevel === 'off' ? 0 : peel * 11;
+  const shadowOpacity = Math.min(0.62, peel * 0.9);
 
   return (
     <div
@@ -618,47 +607,55 @@ const SqueezeCardSurface: React.FC<SqueezeWrapperProps> = ({
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerFinish}
       onPointerCancel={handlePointerFinish}
+      onDoubleClick={(e) => {
+        e.preventDefault();
+        revealWithSnap();
+      }}
       onKeyDown={handleKeyDown}
-      style={{ touchAction: 'none', perspective: '460px' }}
+      style={{ touchAction: 'none' }}
       className={`relative inline-block cursor-grab active:cursor-grabbing select-none rounded-[8px] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5E0A3] ${className}`}
     >
-      {/* Revealed face underneath (gradually uncovered from the bottom upward) */}
+      {/* Real face-up card stays put underneath the sliding cover */}
       <div className="relative overflow-hidden rounded-[inherit]">
         {front}
-        {/* Dynamic cast shadow from the curling card back */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/80 via-black/35 to-transparent"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/55 via-black/20 to-transparent"
           style={{
             opacity: shadowOpacity,
-            transform: `translateY(${Math.max(-20, -peel * 70)}%)`,
+            transform: `translateY(${Math.max(-8, -peel * 42)}%)`,
             transition: dragging ? 'none' : 'opacity 180ms ease, transform 220ms cubic-bezier(0.22,1,0.36,1)',
           }}
         />
       </div>
 
-      {/* Sliding & curling card back layer on top */}
+      {/* Face-down cover slides vertically / slightly diagonally off the face card */}
       <div
-        className="pointer-events-none absolute inset-0 origin-top overflow-hidden rounded-[inherit]"
+        className="pointer-events-none absolute inset-0 overflow-visible rounded-[inherit]"
         style={{
-          transform: `translate3d(0, -${liftPct}%, ${peel * 14}px) rotateX(${curlDeg}deg)`,
-          transition: dragging ? 'none' : 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)',
-          boxShadow: peel > 0.05 ? `0 ${Math.round(peel * 18)}px ${Math.round(peel * 26)}px rgba(0,0,0,0.68)` : undefined,
+          transform: `translate3d(${slideX}%, -${slidePct}%, 0) rotate(${curlDeg}deg)`,
+          transition: dragging ? 'none' : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
+          boxShadow: peel > 0.04 ? `0 ${Math.round(8 + peel * 16)}px ${Math.round(12 + peel * 22)}px rgba(0,0,0,0.62)` : undefined,
         }}
       >
         {back}
-        {/* Curled paper edge highlight + movie-style premium glow leak while squeezing */}
         <div
           aria-hidden="true"
           className={`absolute inset-x-0 bottom-0 h-3 ${
-            teaseLevel === 'gold' && peel >= 0.35
+            teaseLevel === 'gold' && peel >= 0.28
               ? 'animate-squeeze-glow bg-gradient-to-t from-[#FDE047]/95 via-[#F59E0B]/65 to-transparent shadow-[0_6px_18px_rgba(250,204,21,0.85)]'
-              : teaseLevel === 'crimson' && peel >= 0.35
+              : teaseLevel === 'crimson' && peel >= 0.28
                 ? 'animate-squeeze-glow bg-gradient-to-t from-[#FB7185]/90 via-[#E11D48]/55 to-transparent shadow-[0_6px_16px_rgba(244,63,94,0.72)]'
-                : 'bg-gradient-to-t from-white/55 via-[#FDE68A]/35 to-transparent'
+                : 'bg-gradient-to-t from-white/60 via-[#FDE68A]/40 to-transparent'
           }`}
-          style={{ opacity: peel > 0.04 ? Math.min(1, peel * 1.45) : 0 }}
+          style={{ opacity: peel > 0.03 ? Math.min(1, peel * 1.55) : 0 }}
         />
+        {fxLevel !== 'off' && peel > 0.04 && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-1 -bottom-1 h-2 rounded-full bg-black/45 blur-[2px]"
+          />
+        )}
       </div>
       {/* Ambient aura under curling lip when peeking a premium card */}
       {fxLevel === 'high' && peel >= 0.38 && (teaseLevel === 'gold' || teaseLevel === 'crimson') && (
