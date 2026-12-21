@@ -1,4 +1,13 @@
 import type { ActionKind } from '../poker/types';
+import {
+  applyVoicePanFromSfxPan,
+  clampVolume01,
+  computeBufferRms,
+  loadAudioVolumes,
+  loudnessCompensationGain,
+  saveAudioVolumes,
+  type AudioVolumes,
+} from './audioMix';
 
 /** Typecast dealer-voice clips served from /audio/voice/<key>.mp3 (mono 44.1kHz MP3, trimmed + loudness matched). */
 export type VoiceKey =
@@ -23,8 +32,12 @@ const PHRASE_TO_VOICE: Record<string, VoiceKey> = {
 class PokerSoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private sfxGain: GainNode | null = null;
+  private voiceGain: GainNode | null = null;
   private reverbBus: GainNode | null = null;
   private dryWetBus: GainNode | null = null;
+  private volumes: AudioVolumes = loadAudioVolumes();
+  private voiceClipGain = new Map<VoiceKey, number>();
   private cachedEnglishVoice: SpeechSynthesisVoice | null = null;
   private lastSpokenText = '';
   private lastSpokenAt = 0;
@@ -55,6 +68,7 @@ class PokerSoundEngine {
   public set muted(val: boolean) {
     this._muted = val;
     if (val) this.stopVoice();
+    this.applyMasterGain();
     this.syncLoungeAmbienceState();
   }
 
@@ -148,17 +162,24 @@ class PokerSoundEngine {
         if (!AudioCtx) return null;
         this.ctx = new AudioCtx();
         const comp = this.ctx.createDynamicsCompressor();
+        // Compressor stays on the SFX bus only so chip/card hits cannot pump dealer voice.
         comp.threshold.value = -14;
         comp.ratio.value = 4;
         this.masterGain = this.ctx.createGain();
-        this.masterGain.gain.value = 0.92;
-        this.masterGain.connect(comp);
-        comp.connect(this.ctx.destination);
+        this.masterGain.connect(this.ctx.destination);
+
+        this.sfxGain = this.ctx.createGain();
+        this.sfxGain.connect(comp);
+        comp.connect(this.masterGain);
+
+        this.voiceGain = this.ctx.createGain();
+        this.voiceGain.connect(this.masterGain);
+        this.applyChannelGains();
 
         // Shared dry+wet velvet casino room reverb bus (0 external assets)
         this.dryWetBus = this.ctx.createGain();
         this.dryWetBus.gain.value = 1.0;
-        this.dryWetBus.connect(this.masterGain);
+        this.dryWetBus.connect(this.sfxGain);
 
         try {
           const convolver = this.ctx.createConvolver();
@@ -188,7 +209,7 @@ class PokerSoundEngine {
           this.dryWetBus.connect(convolver);
           convolver.connect(reverbLpf);
           reverbLpf.connect(this.reverbBus);
-          this.reverbBus.connect(this.masterGain);
+          this.reverbBus.connect(this.sfxGain);
         } catch {
           this.reverbBus = null;
         }
@@ -257,13 +278,13 @@ class PokerSoundEngine {
   private getOutput(): AudioNode | null {
     const ctx = this.ensureContext();
     if (!ctx) return null;
-    return this.dryWetBus ?? this.masterGain ?? ctx.destination;
+    return this.dryWetBus ?? this.sfxGain ?? this.masterGain ?? ctx.destination;
   }
 
   private getPannedOutput(pan = 0): AudioNode | null {
     const ctx = this.ensureContext();
     if (!ctx) return null;
-    const base = this.dryWetBus ?? this.masterGain ?? ctx.destination;
+    const base = this.dryWetBus ?? this.sfxGain ?? this.masterGain ?? ctx.destination;
     const clampedPan = Math.max(-0.75, Math.min(0.75, pan));
     if (Math.abs(clampedPan) < 0.02 || typeof ctx.createStereoPanner !== 'function') {
       return base;
@@ -309,6 +330,7 @@ class PokerSoundEngine {
       )
       .then((buf) => {
         this.voiceBuffers.set(key, buf);
+        this.voiceClipGain.set(key, loudnessCompensationGain(computeBufferRms(buf)));
         this.voiceFailed.delete(key);
         return buf;
       })
@@ -398,13 +420,14 @@ class PokerSoundEngine {
       const source = ctx.createBufferSource();
       source.buffer = buf;
       const gain = ctx.createGain();
-      gain.gain.value = 1.12;
+      const clipGain = this.voiceClipGain.get(key) ?? 1;
+      gain.gain.value = 1.04 * clipGain;
       source.connect(gain);
-      const clampedPan = Math.max(-0.75, Math.min(0.75, pan));
-      const dest: AudioNode = this.masterGain ?? ctx.destination;
-      if (Math.abs(clampedPan) >= 0.02 && typeof ctx.createStereoPanner === 'function') {
+      const voicePan = applyVoicePanFromSfxPan(pan);
+      const dest: AudioNode = this.voiceGain ?? this.masterGain ?? ctx.destination;
+      if (Math.abs(voicePan) >= 0.02 && typeof ctx.createStereoPanner === 'function') {
         const panner = ctx.createStereoPanner();
-        panner.pan.value = clampedPan;
+        panner.pan.value = voicePan;
         gain.connect(panner);
         panner.connect(dest);
       } else {
@@ -2043,7 +2066,7 @@ class PokerSoundEngine {
       lg.gain.cancelScheduledValues(now);
       lg.gain.setValueAtTime(lg.gain.value, now);
       lg.gain.linearRampToValueAtTime(0.004, now + 0.08);
-      lg.gain.linearRampToValueAtTime(0.055, now + Math.max(0.25, durationSec));
+      lg.gain.linearRampToValueAtTime(0.055 * this.volumes.lounge, now + Math.max(0.25, durationSec));
     } catch {
       // ignore scheduling errors
     }
@@ -2338,6 +2361,46 @@ class PokerSoundEngine {
     }
   }
 
+  public getVolumes(): AudioVolumes {
+    return { ...this.volumes };
+  }
+
+  public setChannelVolume(channel: keyof AudioVolumes, value: number): void {
+    this.volumes = { ...this.volumes, [channel]: clampVolume01(value) };
+    saveAudioVolumes(this.volumes);
+    this.applyChannelGains();
+  }
+
+  public setVolumes(next: Partial<AudioVolumes>): void {
+    this.volumes = {
+      master: clampVolume01(next.master ?? this.volumes.master),
+      voice: clampVolume01(next.voice ?? this.volumes.voice),
+      sfx: clampVolume01(next.sfx ?? this.volumes.sfx),
+      lounge: clampVolume01(next.lounge ?? this.volumes.lounge),
+    };
+    saveAudioVolumes(this.volumes);
+    this.applyChannelGains();
+  }
+
+  private applyMasterGain(): void {
+    if (!this.masterGain || !this.ctx) return;
+    const target = this._muted ? 0 : this.volumes.master;
+    try {
+      this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.03);
+    } catch {
+      this.masterGain.gain.value = target;
+    }
+  }
+
+  private applyChannelGains(): void {
+    this.applyMasterGain();
+    if (this.sfxGain) this.sfxGain.gain.value = this.volumes.sfx;
+    if (this.voiceGain) this.voiceGain.gain.value = this.volumes.voice;
+    if (this.loungeGain && this.loungeEnabled && !this._muted) {
+      this.loungeGain.gain.value = 0.055 * this.volumes.lounge;
+    }
+  }
+
   public getLoungeAmbience(): boolean {
     return this.loungeEnabled;
   }
@@ -2390,7 +2453,7 @@ class PokerSoundEngine {
 
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(0.001, ctx.currentTime);
-      gain.gain.linearRampToValueAtTime(0.055, ctx.currentTime + 0.65);
+      gain.gain.linearRampToValueAtTime(0.055 * this.volumes.lounge, ctx.currentTime + 0.65);
 
       source.connect(lpf);
       lpf.connect(gain);

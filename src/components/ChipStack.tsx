@@ -31,11 +31,14 @@ function ChipDisc({ tier, size }: { tier: ChipColorTier; size: number }) {
       className="drop-shadow-[0_2px_2px_rgba(0,0,0,0.65)]"
       aria-hidden="true"
     >
-      {/* 3D thickness skirt */}
-      <ellipse cx="14" cy="12" rx="12" ry="6.5" fill={tier.rim} />
+      {/* 3D thickness skirt + edge stripes */}
+      <ellipse cx="14" cy="13.2" rx="12" ry="6.2" fill={tier.rim} />
+      <ellipse cx="14" cy="11.4" rx="12" ry="6.3" fill={tier.body} />
+      <ellipse cx="14" cy="11.4" rx="12" ry="6.3" fill="none" stroke={tier.edge} strokeWidth="1.6" strokeDasharray="3.2 2.6" opacity="0.9" />
       {/* Top chip face */}
-      <ellipse cx="14" cy="9" rx="12" ry="6.5" fill={tier.body} stroke={tier.edge} strokeWidth="2.2" strokeDasharray="4.5 3.2" />
-      <ellipse cx="14" cy="9" rx="7" ry="3.7" fill="none" stroke={tier.edge} strokeWidth="1" opacity="0.85" />
+      <ellipse cx="14" cy="8.6" rx="12" ry="6.5" fill={tier.body} stroke={tier.edge} strokeWidth="2.2" strokeDasharray="4.5 3.2" />
+      <ellipse cx="14" cy="8.6" rx="7" ry="3.7" fill="none" stroke={tier.edge} strokeWidth="1" opacity="0.85" />
+      <ellipse cx="11.2" cy="7.2" rx="3.2" ry="1.5" fill="#FFFFFF" opacity="0.18" />
     </svg>
   );
 }

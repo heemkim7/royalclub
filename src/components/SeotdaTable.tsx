@@ -11,13 +11,12 @@ import {
   Settings,
   Sparkles,
   UserPlus,
-  Volume2,
-  VolumeX,
   X,
 } from 'lucide-react';
 import type { SeotdaPublicSeat, SeotdaSnapshot } from '../games/snapshotTypes';
 import type { ActionKind, SeatReaction } from '../poker/types';
 import {
+  getDealerShoeOrigin,
   getPotClinkIntensity,
   getTableHeatLevel,
   resolveOpponentTellKind,
@@ -40,8 +39,16 @@ import {
   ShowdownSpotlightOverlay,
   TableHeatRailGlow,
 } from './CasinoAtmosphere';
+import { AudioControlButton } from './AudioControls';
 import { ChipStack, PotChipPile } from './ChipStack';
 import { DramaticOverlay } from './DramaticOverlay';
+import {
+  DealerShoe,
+  HwatuSlapDust,
+  PhysicalFeltLayers,
+  SeatChipTower,
+  TurnSpotlight,
+} from './PhysicalTable';
 import { HwatuCardView } from './HwatuCardView';
 import { SideRankingsPanel } from './SideRankingsPanel';
 import { TableMotionLayer, getOvalSeatAnchor } from './TableMotionLayer';
@@ -103,6 +110,7 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
   const [chatText, setChatText] = useState('');
   const [nowMs, setNowMs] = useState(Date.now());
   const [tableThud, setTableThud] = useState(false);
+  const [slapDustKey, setSlapDustKey] = useState(0);
   const [centerBurst, setCenterBurst] = useState<{
     key: number;
     label?: string;
@@ -146,6 +154,7 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
   }, [fxLevel]);
 
   const handleHwatuSlam = useCallback(() => {
+    setSlapDustKey((k) => k + 1);
     setMicroShakeActive(false);
     if (microShakeTimerRef.current) clearTimeout(microShakeTimerRef.current);
     requestAnimationFrame(() => {
@@ -291,7 +300,8 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
         const s = snapshot.seats[aIdx];
         if (!s || s.folded) continue;
         const dst = getOvalSeatAnchor(v, maxSeats);
-        dealItems.push({ kind: 'hwatu', fromX: 50, fromY: 24, toX: dst.x, toY: dst.y, delayMs: delay, durationMs: 390 });
+        const shoe = getDealerShoeOrigin('hwatu');
+        dealItems.push({ kind: 'hwatu', fromX: shoe.x, fromY: shoe.y, toX: dst.x, toY: dst.y, delayMs: delay, durationMs: 390 });
         delay += 60;
       }
       enqueueFlights(dealItems, delay + 460);
@@ -305,7 +315,8 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
         const s = snapshot.seats[aIdx];
         if (!s || s.folded) continue;
         const dst = getOvalSeatAnchor(v, maxSeats);
-        dealItems.push({ kind: 'hwatu', fromX: 50, fromY: 24, toX: dst.x, toY: dst.y, delayMs: delay, durationMs: 370 });
+        const shoe = getDealerShoeOrigin('hwatu');
+        dealItems.push({ kind: 'hwatu', fromX: shoe.x, fromY: shoe.y, toX: dst.x, toY: dst.y, delayMs: delay, durationMs: 370 });
         delay += 55;
       }
       enqueueFlights(dealItems, delay + 440);
@@ -560,14 +571,7 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
           </button>
           <FxToggleButton tone="crimson" />
           <LoungeAudioToggle muted={muted} tone="crimson" />
-          <button
-            type="button"
-            onClick={onToggleMuted}
-            aria-label={muted ? '효과음 켜기' : '효과음 끄기'}
-            className="rounded-lg border border-white/15 bg-[#200C10] p-1.5 short:p-1 text-[#E8D8DC] hover:bg-white/10"
-          >
-            {muted ? <VolumeX className="h-4 w-4 text-rose-400" /> : <Volume2 className="h-4 w-4 text-[#D4AF37]" />}
-          </button>
+          <AudioControlButton muted={muted} onToggleMuted={onToggleMuted} tone="crimson" />
           <button
             type="button"
             onClick={onOpenSettings}
@@ -584,7 +588,8 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
         <main className="relative flex flex-1 items-center justify-center px-3 py-8 sm:px-8 lg:px-6 xl:px-10 sm:py-10 short:py-1 short:px-3 min-h-0 min-w-0">
         <div className="relative w-full max-w-[980px] h-full max-h-[500px] sm:max-h-[520px] short:max-h-full">
           <TableMotionLayer flights={flights} zIndexClass="z-[18]" />
-          <div className="absolute inset-4 sm:inset-6 short:inset-y-2 short:inset-x-6 rounded-[180px] sm:rounded-[260px] bg-gradient-to-b from-[#45181C] via-[#2B0D10] to-[#190708] p-3 sm:p-4 short:p-2 shadow-[0_26px_64px_rgba(0,0,0,0.88)] border border-[#D4AF37]/35">
+          <DealerShoe variant="hwatu" className="left-[12%] -top-1 max-sm:left-[8%] sm:left-[24%] sm:top-0" />
+          <div className="casino-leather-rail-crimson absolute inset-4 sm:inset-6 short:inset-y-2 short:inset-x-6 rounded-[180px] sm:rounded-[260px] p-3 sm:p-4 short:p-2 border border-[#D4AF37]/35">
             <TableHeatRailGlow
               heatLevel={getTableHeatLevel(
                 snapshot.totalPot,
@@ -606,6 +611,14 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
                 className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-90"
               />
               <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_38%,rgba(24,4,7,0.62)_100%)]" />
+              <PhysicalFeltLayers variant="crimson" />
+              <HwatuSlapDust burstKey={slapDustKey} />
+              {(() => {
+                const turnIdx = snapshot.currentTurnIndex;
+                const turnVis = turnIdx >= 0 ? (turnIdx - anchorSeatIndex + maxSeats) % maxSeats : -1;
+                const turnPos = turnVis >= 0 ? getOvalSeatAnchor(turnVis, maxSeats) : { x: 50, y: 50 };
+                return <TurnSpotlight xPct={turnPos.x} yPct={turnPos.y} active={turnVis >= 0 && snapshot.phase !== 'WAITING'} />;
+              })()}
 
               <div className={`relative flex h-full w-full flex-col items-center justify-center px-4 ${tableThud ? 'animate-table-thud' : ''}`}>
                 {centerBurst && (
@@ -1244,10 +1257,19 @@ const SeotdaSeatCard: React.FC<SeotdaSeatCardProps> = ({
         <div className="mt-0.5 flex items-center justify-between gap-1.5">
           <div className="flex items-center gap-1 min-w-0">
             {chipTrickNode}
+            <SeatChipTower chips={seat.chips} baseUnit={100} compact />
             <span className="font-mono-num text-[13px] sm:text-sm font-extrabold text-[#F5E0A3]">{seat.chips.toLocaleString()}</span>
           </div>
           {seat.evalResult && !seat.folded ? (
-            <span className="text-xs text-amber-200 font-bold truncate max-w-[82px]">{seat.evalResult.nameKo}</span>
+            <span
+              className={`text-xs font-bold truncate max-w-[82px] ${
+                /광땡|장땡|땡|알리|독사|구삥|장삥|세륙/.test(seat.evalResult.nameKo)
+                  ? 'text-[#FDE68A] drop-shadow-[0_0_8px_rgba(245,224,163,0.55)]'
+                  : 'text-amber-200'
+              }`}
+            >
+              {seat.evalResult.nameKo}
+            </span>
           ) : seat.folded ? (
             <span className="text-xs text-rose-400 font-semibold">다이</span>
           ) : seat.lastAction ? (

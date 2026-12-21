@@ -46,7 +46,7 @@ export const TableMotionLayer: React.FC<TableMotionLayerProps> = ({
         return (
           <div
             key={item.id}
-            className="animate-fx-flight absolute"
+            className={`${fxLevel === 'high' ? 'animate-fx-flight-arc' : 'animate-fx-flight'} absolute`}
             style={{
               left: `${item.fromX}%`,
               top: `${item.fromY}%`,

@@ -4,6 +4,7 @@ import { getGameMeta } from '../games/registry';
 import type { GameType } from '../games/registry';
 import type { CreateRoomPayload } from '../games/snapshotTypes';
 import type { Card } from '../poker/types';
+import { AudioVolumePanel } from './AudioControls';
 import { PlayingCard } from './PlayingCard';
 
 interface CreateRoomModalProps {
@@ -1165,6 +1166,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {voiceEnabled && !muted ? '켜짐' : '꺼짐'}
             </span>
           </button>
+
+          <AudioVolumePanel muted={muted} onToggleMuted={onToggleMuted} />
 
           {onToggleAutoPlay && (
             <button

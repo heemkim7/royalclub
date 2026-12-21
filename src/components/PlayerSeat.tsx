@@ -3,6 +3,7 @@ import { Bot, Plus, UserMinus } from 'lucide-react';
 import type { Card, PublicSeatView, SeatReaction } from '../poker/types';
 import { useFxLevel } from '../utils/fxSettings';
 import { ChipStack } from './ChipStack';
+import { SeatChipTower } from './PhysicalTable';
 import { PlayingCard } from './PlayingCard';
 import { FlipCard3D, SqueezePlayingCard } from './TactileEffects';
 
@@ -289,6 +290,7 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
         <div className="mt-0.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1 min-w-0">
             {chipTrickNode}
+            <SeatChipTower chips={seat.chips} baseUnit={100} compact />
             <span className="font-mono-num text-[13px] sm:text-sm font-extrabold text-[#F5F2EB]">
               {seat.chips.toLocaleString()}
             </span>
