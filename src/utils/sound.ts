@@ -1,5 +1,25 @@
 import type { ActionKind } from '../poker/types';
 
+/** Typecast dealer-voice clips served from /audio/voice/<key>.mp3 (mono 44.1kHz MP3, trimmed + loudness matched). */
+export type VoiceKey =
+  | 'check' | 'call' | 'bet' | 'raise' | 'allin' | 'fold' | 'die'
+  | 'go' | 'stop' | 'hit' | 'stand' | 'blackjack' | 'bust'
+  | 'gwangttaeng' | 'jangttaeng' | 'ttaeng';
+
+export const VOICE_KEYS: readonly VoiceKey[] = [
+  'check', 'call', 'bet', 'raise', 'allin', 'fold', 'die',
+  'go', 'stop', 'hit', 'stand', 'blackjack', 'bust',
+  'gwangttaeng', 'jangttaeng', 'ttaeng',
+];
+
+const VOICE_PATH = '/audio/voice/';
+
+/** Legacy English phrases that now map onto recorded clips (never sent to speechSynthesis). */
+const PHRASE_TO_VOICE: Record<string, VoiceKey> = {
+  'Check.': 'check', 'Call.': 'call', 'Bet.': 'bet', 'Raise.': 'raise',
+  'All in!': 'allin', 'Fold.': 'fold', 'Go!': 'go', 'Stop!': 'stop',
+};
+
 class PokerSoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -13,6 +33,11 @@ class PokerSoundEngine {
   private activeUtterances = new Set<SpeechSynthesisUtterance>();
   private speechPrimed = false;
   private audioUnlocked = false;
+  private voiceBuffers = new Map<VoiceKey, AudioBuffer>();
+  private voiceLoading = new Map<VoiceKey, Promise<AudioBuffer | null>>();
+  private voiceFailed = new Set<VoiceKey>();
+  private voicePreloadStarted = false;
+  private currentVoice: { source: AudioBufferSourceNode; gain: GainNode; endsAt: number } | null = null;
 
   private _muted = false;
   public voiceEnabled = true;
@@ -29,6 +54,7 @@ class PokerSoundEngine {
 
   public set muted(val: boolean) {
     this._muted = val;
+    if (val) this.stopVoice();
     this.syncLoungeAmbienceState();
   }
 
@@ -197,6 +223,7 @@ class PokerSoundEngine {
       }
     }
 
+    this.preloadVoices();
     this.refreshVoices();
 
     // Mobile Safari / Chrome require priming speechSynthesis inside a direct user tap before async AI turns can speak
@@ -251,7 +278,157 @@ class PokerSoundEngine {
     }
   }
 
+  /** Fetch + decode every dealer clip once (called on first user audio unlock). */
+  public preloadVoices(): void {
+    if (this.voicePreloadStarted) return;
+    if (!this.ensureContext()) return;
+    this.voicePreloadStarted = true;
+    VOICE_KEYS.forEach((key) => {
+      void this.loadVoice(key);
+    });
+  }
+
+  private loadVoice(key: VoiceKey): Promise<AudioBuffer | null> {
+    const cached = this.voiceBuffers.get(key);
+    if (cached) return Promise.resolve(cached);
+    const pending = this.voiceLoading.get(key);
+    if (pending) return pending;
+    const ctx = this.ensureContext();
+    if (!ctx || typeof fetch !== 'function') return Promise.resolve(null);
+    const job = fetch(VOICE_PATH + key + '.mp3')
+      .then((res) => {
+        if (!res.ok) throw new Error('voice ' + key + ' HTTP ' + res.status);
+        return res.arrayBuffer();
+      })
+      .then(
+        (data) =>
+          new Promise<AudioBuffer>((resolve, reject) => {
+            // callback form keeps old Safari working
+            ctx.decodeAudioData(data, resolve, reject);
+          })
+      )
+      .then((buf) => {
+        this.voiceBuffers.set(key, buf);
+        this.voiceFailed.delete(key);
+        return buf;
+      })
+      .catch(() => {
+        this.voiceFailed.add(key);
+        return null;
+      })
+      .finally(() => {
+        this.voiceLoading.delete(key);
+      });
+    this.voiceLoading.set(key, job);
+    return job;
+  }
+
+  /** Quickly fades out and stops whatever dealer clip is playing. */
+  public stopVoice(): void {
+    const cur = this.currentVoice;
+    this.currentVoice = null;
+    if (this.delayedVoiceTimer) {
+      clearTimeout(this.delayedVoiceTimer);
+      this.delayedVoiceTimer = null;
+    }
+    if (!cur || !this.ctx) return;
+    try {
+      const t = this.ctx.currentTime;
+      cur.gain.gain.cancelScheduledValues(t);
+      cur.gain.gain.setValueAtTime(cur.gain.gain.value, t);
+      cur.gain.gain.linearRampToValueAtTime(0.0001, t + 0.03);
+      cur.source.stop(t + 0.04);
+    } catch {
+      // already stopped
+    }
+  }
+
+  /**
+   * Plays a recorded dealer voice clip (no robotic speechSynthesis).
+   * priority = the local player's own action: interrupts any dealer clip immediately.
+   * Non-priority clips never talk over an active clip and wait briefly after a hero clip.
+   */
+  public speakVoice(key: VoiceKey, priority = false, pan = 0): void {
+    if (this.muted || !this.voiceEnabled || typeof window === 'undefined') return;
+    const now = Date.now();
+    if (key === this.lastSpokenText && now - this.lastSpokenAt < 380) return;
+
+    if (priority) {
+      this.lastHeroSpeechAt = now;
+    } else if (now - this.lastHeroSpeechAt < 700) {
+      if (this.delayedVoiceTimer) clearTimeout(this.delayedVoiceTimer);
+      this.delayedVoiceTimer = setTimeout(() => {
+        this.delayedVoiceTimer = null;
+        this.speakVoice(key, false, pan);
+      }, 700 - (now - this.lastHeroSpeechAt));
+      return;
+    }
+    if (this.delayedVoiceTimer) {
+      clearTimeout(this.delayedVoiceTimer);
+      this.delayedVoiceTimer = null;
+    }
+
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') void ctx.resume();
+
+    const buf = this.voiceBuffers.get(key);
+    if (buf) {
+      this.playVoiceBuffer(key, buf, priority, pan);
+      return;
+    }
+    // not decoded yet: fetch now and play if it still arrives while relevant; stay silent on failure
+    const requestedAt = Date.now();
+    void this.loadVoice(key).then((loaded) => {
+      if (loaded && Date.now() - requestedAt < 1500 && !this.muted && this.voiceEnabled) {
+        this.playVoiceBuffer(key, loaded, priority, pan);
+      }
+    });
+  }
+
+  private playVoiceBuffer(key: VoiceKey, buf: AudioBuffer, priority: boolean, pan: number): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const cur = this.currentVoice;
+    if (cur && ctx.currentTime < cur.endsAt) {
+      if (!priority) return; // let the active clip finish
+      this.stopVoice();
+    }
+    try {
+      const source = ctx.createBufferSource();
+      source.buffer = buf;
+      const gain = ctx.createGain();
+      gain.gain.value = 1.12;
+      source.connect(gain);
+      const clampedPan = Math.max(-0.75, Math.min(0.75, pan));
+      const dest: AudioNode = this.masterGain ?? ctx.destination;
+      if (Math.abs(clampedPan) >= 0.02 && typeof ctx.createStereoPanner === 'function') {
+        const panner = ctx.createStereoPanner();
+        panner.pan.value = clampedPan;
+        gain.connect(panner);
+        panner.connect(dest);
+      } else {
+        gain.connect(dest);
+      }
+      const entry = { source, gain, endsAt: ctx.currentTime + buf.duration };
+      this.currentVoice = entry;
+      source.onended = () => {
+        if (this.currentVoice === entry) this.currentVoice = null;
+      };
+      this.lastSpokenText = key;
+      this.lastSpokenAt = Date.now();
+      source.start(0);
+    } catch {
+      // ignore playback errors
+    }
+  }
+
   public speakCallout(phrase: string, priority = false): void {
+    const mapped = PHRASE_TO_VOICE[phrase];
+    if (mapped) {
+      this.speakVoice(mapped, priority);
+      return;
+    }
     if (this.muted || !this.voiceEnabled || typeof window === 'undefined') return;
     if (!('speechSynthesis' in window)) return;
 
@@ -328,22 +505,22 @@ class PokerSoundEngine {
     }
   }
 
-  public speakAction(action: ActionKind, priority = false): void {
-    const phraseMap: Record<ActionKind, string> = {
-      CHECK: 'Check.',
-      CALL: 'Call.',
-      BET: 'Bet.',
-      RAISE: 'Raise.',
-      ALL_IN: 'All in!',
-      FOLD: 'Fold.',
+  public speakAction(action: ActionKind, priority = false, pan = 0, dieForFold = false): void {
+    const voiceMap: Record<ActionKind, VoiceKey> = {
+      CHECK: 'check',
+      CALL: 'call',
+      BET: 'bet',
+      RAISE: 'raise',
+      ALL_IN: 'allin',
+      FOLD: dieForFold ? 'die' : 'fold',
     };
-    const phrase = phraseMap[action];
-    if (phrase) {
-      this.speakCallout(phrase, priority);
+    const key = voiceMap[action];
+    if (key) {
+      this.speakVoice(key, priority, pan);
     }
   }
 
-  public playBettingAction(action: ActionKind, heavy = false, priority = false, pan = 0): void {
+  public playBettingAction(action: ActionKind, heavy = false, priority = false, pan = 0, dieForFold = false): void {
     const triggerSfx = () => {
       if (action === 'FOLD') {
         this.playFold(pan);
@@ -369,7 +546,7 @@ class PokerSoundEngine {
       triggerSfx();
     }
 
-    this.speakAction(action, priority);
+    this.speakAction(action, priority, pan, dieForFold);
   }
 
   public playCardDeal(staggerIndex = 0, pan = 0): void {

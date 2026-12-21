@@ -229,8 +229,11 @@ export default function App() {
     setMuted((prev) => {
       const next = !prev;
       pokerSound.muted = next;
-      if (next && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
+      if (next) {
+        pokerSound.stopVoice();
+        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+        }
       }
       return next;
     });
@@ -240,8 +243,11 @@ export default function App() {
     setVoiceEnabled((prev) => {
       const next = !prev;
       pokerSound.voiceEnabled = next;
-      if (!next && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
+      if (!next) {
+        pokerSound.stopVoice();
+        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+        }
       }
       return next;
     });

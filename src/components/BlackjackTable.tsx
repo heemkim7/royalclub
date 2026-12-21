@@ -286,6 +286,7 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
     } else if (ev.kind === 'blackjack') {
       pokerSound.playScoreChime(true);
       pokerSound.playWinFanfare();
+      pokerSound.speakVoice('blackjack', false);
       setBurstCue({ key: ev.seq, label: 'BLACKJACK 21!', tone: 'gold', heavy: true });
       const bjSeat = snapshot.seats.find((s) =>
         s?.hands.some((h) => h.outcome === 'BLACKJACK' || evaluateBlackjackHand(h.cards, s.hands.length === 1).isBlackjack)
@@ -293,6 +294,7 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
       fireCutin(resolveBlackjackCutin({ id: `bj-nat-${ev.seq}`, kind: 'blackjack', actorName: bjSeat?.name }));
     } else if (ev.kind === 'bust') {
       pokerSound.playBlackjackBust();
+      pokerSound.speakVoice('bust', false);
       // Identify which seat (or dealer) newly busted so the label never misleads or covers dealer stand area
       let bustedName = '';
       if (snapshot.dealerEval?.isBust && !prev?.dealerEval?.isBust) {
@@ -404,6 +406,7 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
         pokerSound.unlock();
         pokerSound.playTableKnock(0);
         spawnRippleAndToast(e.clientX, e.clientY, rect, '톡톡 · 히트!');
+        pokerSound.speakVoice('hit', true);
         onAction('HIT');
       }
       return;
@@ -741,6 +744,7 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
                                           pokerSound.unlock();
                                           pokerSound.playCheck(0);
                                           spawnRippleAndToast(e.clientX, e.clientY, rect, '스윽 · 스탠드!');
+                                          pokerSound.speakVoice('stand', true);
                                           onAction('STAND');
                                         }
                                       }
@@ -851,7 +855,11 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
                 type="button"
                 data-bj-action="HIT"
                 disabled={!snapshot.canHit}
-                onClick={() => onAction('HIT')}
+                onClick={() => {
+                  pokerSound.unlock();
+                  pokerSound.speakVoice('hit', true);
+                  onAction('HIT');
+                }}
                 className="min-h-[44px] flex-1 min-w-[92px] rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-extrabold text-[#042114] shadow-lg hover:bg-emerald-400 active:scale-95 disabled:opacity-40"
               >
                 히트 (1장 더)
@@ -860,7 +868,11 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
                 type="button"
                 data-bj-action="STAND"
                 disabled={!snapshot.canStand}
-                onClick={() => onAction('STAND')}
+                onClick={() => {
+                  pokerSound.unlock();
+                  pokerSound.speakVoice('stand', true);
+                  onAction('STAND');
+                }}
                 className="min-h-[44px] flex-1 min-w-[92px] rounded-xl border border-amber-300/60 bg-[#2A1D08] px-4 py-2.5 text-sm font-extrabold text-[#FFF4D2] shadow-lg hover:bg-[#3A280A] active:scale-95 disabled:opacity-40"
               >
                 스탠드 (멈춤)

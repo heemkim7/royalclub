@@ -365,7 +365,7 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
         lastClickRef.current.hand === snapshot.handNumber &&
         Date.now() - lastClickRef.current.time < 900;
       if (!recentHeroClick) {
-        pokerSound.playBettingAction(ev.action, ev.amount >= snapshot.ante * 4, false, pan);
+        pokerSound.playBettingAction(ev.action, ev.amount >= snapshot.ante * 4, false, pan, true);
       }
     }
 
@@ -389,6 +389,9 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
       if (!snapshot.wonByFold) {
         triggerSpotlight(1650, true);
         const isBigHand = /광땡|장땡|땡|어사/.test(topHand);
+        if (/광땡/.test(topHand)) pokerSound.speakVoice('gwangttaeng', false);
+        else if (/장땡/.test(topHand)) pokerSound.speakVoice('jangttaeng', false);
+        else if (/땡/.test(topHand)) pokerSound.speakVoice('ttaeng', false);
         if (snapshot.isRematch || isBigHand) {
           pokerSound.playHwatuBomb();
         } else {
@@ -469,7 +472,7 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
         action === 'ALL_IN' || (amount && amount >= (snapshot.validActions?.maxRaiseTo ?? Infinity))
           ? 'ALL_IN'
           : action;
-      pokerSound.playBettingAction(effectiveAction, (amount ?? 0) >= snapshot.ante * 4, true);
+      pokerSound.playBettingAction(effectiveAction, (amount ?? 0) >= snapshot.ante * 4, true, 0, true);
       onAction(action, amount);
     },
     [onAction, snapshot.handNumber, snapshot.ante, snapshot.validActions?.maxRaiseTo]
