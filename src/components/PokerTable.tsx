@@ -25,6 +25,7 @@ import type {
 import {
   detectDoubleTap,
   getPotClinkIntensity,
+  getTableHeatLevel,
   maskHoldemHandHint,
   resolveOpponentTellKind,
   screenXToPan,
@@ -39,12 +40,15 @@ import type { DramaticCutinEvent } from '../utils/dramaticTriggers';
 import { FxToggleButton, useFxLevel } from '../utils/fxSettings';
 import { pokerSound } from '../utils/sound';
 import {
+  AnimatedChipCount,
   ChipTrickStack,
   GestureTipBadge,
   GestureToast,
+  ImpactFlashOverlay,
   LoungeAudioToggle,
   OpponentTellIndicator,
   ShowdownSpotlightOverlay,
+  TableHeatRailGlow,
   TableRippleLayer,
 } from './CasinoAtmosphere';
 import type { TableRippleItem } from './CasinoAtmosphere';
@@ -147,6 +151,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
   const [flights, setFlights] = useState<FlightItem[]>([]);
   const [heroCardsRevealed, setHeroCardsRevealed] = useState(false);
   const [spotlightActive, setSpotlightActive] = useState(false);
+  const [flashState, setFlashState] = useState<{ key: number; tone: 'gold' | 'crimson' | 'white' }>({ key: 0, tone: 'gold' });
   const [ripples, setRipples] = useState<TableRippleItem[]>([]);
   const [gestureToast, setGestureToast] = useState<{ key: number; text: string } | null>(null);
   const [turnStartedAtMs, setTurnStartedAtMs] = useState<number>(Date.now());
@@ -218,6 +223,11 @@ export const PokerTable: React.FC<PokerTableProps> = ({
       if (!ev || fxLevel === 'off') return;
       setCutinEvent(ev);
       if (ev.shake && fxLevel === 'high') {
+        pokerSound.playClimaxDrop(ev.theme);
+        setFlashState((prev) => ({
+          key: prev.key + 1,
+          tone: ev.theme === 'crimson' ? 'crimson' : 'gold',
+        }));
         setShakeActive(false);
         if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
         requestAnimationFrame(() => {
@@ -452,6 +462,15 @@ export const PokerTable: React.FC<PokerTableProps> = ({
             seat.lastAction === 'ALL_IN' || clink.heavy,
             pan
           );
+          if (seat.lastAction === 'RAISE' || seat.lastAction === 'ALL_IN') {
+            const heat = getTableHeatLevel(
+              snapshot.totalPot,
+              bb,
+              snapshot.street === 'TURN' || snapshot.street === 'RIVER',
+              snapshot.seats.filter((s) => s && s.lastAction === 'RAISE').length
+            );
+            pokerSound.playEscalatingRaise(seat.lastAction === 'ALL_IN' ? 3 : heat, pan);
+          }
         }
 
         // Avoid double-playing Hero's own just-clicked action sound
@@ -701,6 +720,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
     <div className={`relative flex h-[100dvh] w-full flex-col overflow-hidden bg-[#060E0B] text-[#F5F2EB] ${shakeActive ? 'animate-screen-shake' : ''}`}>
       <DramaticOverlay event={cutinEvent} onComplete={() => setCutinEvent(null)} />
       <ShowdownSpotlightOverlay active={spotlightActive} />
+      <ImpactFlashOverlay flashKey={flashState.key} tone={flashState.tone} />
       {/* Subtle room ambiance vignette */}
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(19,58,42,0.28)_0%,rgba(6,14,11,0.96)_78%)]" />
 
@@ -780,6 +800,14 @@ export const PokerTable: React.FC<PokerTableProps> = ({
           <GestureTipBadge text="팁: 빈 테이블 두 번 탭 = 체크" />
           {/* Outer Mahogany / Leather Rail */}
           <div className="absolute inset-4 sm:inset-6 short:inset-y-2 short:inset-x-6 rounded-[180px] sm:rounded-[260px] bg-gradient-to-b from-[#3A2218] via-[#26160F] to-[#1A0E09] p-3 sm:p-4 short:p-2 shadow-[0_26px_64px_rgba(0,0,0,0.85),inset_0_2px_6px_rgba(255,220,170,0.16)] border border-[#5A3828]/60">
+            <TableHeatRailGlow
+              heatLevel={getTableHeatLevel(
+                snapshot.totalPot,
+                bb,
+                snapshot.street === 'TURN' || snapshot.street === 'RIVER' || snapshot.street === 'SHOWDOWN',
+                snapshot.seats.filter((s) => s && s.lastAction === 'RAISE').length
+              )}
+            />
             {/* Inner Brass Trim + Emerald Felt */}
             <div
               onPointerUp={handleFeltPointerUp}
@@ -808,7 +836,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                         <div className="flex items-baseline gap-1.5">
                           <span className="text-[11px] short:text-[10px] font-semibold text-[#D4AF37] tracking-wider">TOTAL POT</span>
                           <span className="font-mono-num text-sm sm:text-base short:text-xs font-bold text-[#FFF6DC]">
-                            {snapshot.totalPot.toLocaleString()}
+                            <AnimatedChipCount value={snapshot.totalPot} />
                           </span>
                         </div>
                       </div>

@@ -34,6 +34,7 @@ import {
   ChipTrickStack,
   GestureTipBadge,
   GestureToast,
+  ImpactFlashOverlay,
   LoungeAudioToggle,
   ShowdownSpotlightOverlay,
   TableRippleLayer,
@@ -122,6 +123,7 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
   const [shakeActive, setShakeActive] = useState(false);
   const [flights, setFlights] = useState<FlightItem[]>([]);
   const [spotlightActive, setSpotlightActive] = useState(false);
+  const [flashState, setFlashState] = useState<{ key: number; tone: 'gold' | 'crimson' | 'white' }>({ key: 0, tone: 'gold' });
   const [bustBanner, setBustBanner] = useState<string | null>(null);
   const [ripples, setRipples] = useState<TableRippleItem[]>([]);
   const [gestureToast, setGestureToast] = useState<{ key: number; text: string } | null>(null);
@@ -177,6 +179,11 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
     if (!ev || fxLevel === 'off') return;
     setCutinEvent(ev);
     if (ev.shake && fxLevel === 'high') {
+      pokerSound.playClimaxDrop(ev.theme);
+      setFlashState((prev) => ({
+        key: prev.key + 1,
+        tone: ev.theme === 'crimson' ? 'crimson' : 'gold',
+      }));
       setShakeActive(false);
       if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
       requestAnimationFrame(() => {
@@ -408,6 +415,7 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
     <div className={`relative flex h-[100dvh] w-full overflow-hidden bg-[#040B08] text-[#F5F2EB] select-none ${shakeActive ? 'animate-screen-shake' : ''}`}>
       <DramaticOverlay event={cutinEvent} onComplete={() => setCutinEvent(null)} />
       <ShowdownSpotlightOverlay active={spotlightActive} />
+      <ImpactFlashOverlay flashKey={flashState.key} tone={flashState.tone} />
       {/* Main Table Stage */}
       <div className="relative flex flex-1 min-w-0 flex-col justify-between overflow-hidden">
         <TableMotionLayer flights={flights} />

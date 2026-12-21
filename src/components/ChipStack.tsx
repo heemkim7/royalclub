@@ -90,7 +90,7 @@ export const PotChipPile: React.FC<{
       key={`${spec.tier}-${totalPot}`}
       data-pot-tier={spec.tier}
       data-pot-chips={spec.totalVisualChips}
-      className={`animate-pot-pulse inline-flex items-end -space-x-2 ${className}`}
+      className={`animate-chip-jolt inline-flex items-end -space-x-2 ${className}`}
       aria-hidden="true"
     >
       {spec.columns.map((col, cIdx) => {

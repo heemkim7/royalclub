@@ -6,9 +6,13 @@ import {
   detectStrongDownSwipe,
   getPotChipTowerSpec,
   getPotClinkIntensity,
+  getTableHeatLevel,
   maskHoldemHandHint,
   maskSevenPokerHandHint,
+  resolveHwatuTease,
   resolveOpponentTellKind,
+  resolvePlayingCardTease,
+  resolveSeotdaStampLabel,
   screenXToPan,
   shouldShowOpponentTell,
 } from './casinoStageLogic.ts';
@@ -89,3 +93,34 @@ test('getPotClinkIntensity scales sound layer intensity with pot ratio', () => {
   assert.deepEqual(getPotClinkIntensity(1500, 100), { count: 5, heavy: true });
   assert.deepEqual(getPotClinkIntensity(5000, 100), { count: 7, heavy: true });
 });
+
+test('getTableHeatLevel escalates smoothly with pot ratio, street, and raise streak', () => {
+  assert.equal(getTableHeatLevel(200, 100, false, 0), 0);
+  assert.equal(getTableHeatLevel(900, 100, false, 0), 1);
+  assert.equal(getTableHeatLevel(2200, 100, false, 0), 2);
+  assert.equal(getTableHeatLevel(2200, 100, true, 2), 3);
+  assert.equal(getTableHeatLevel(6000, 100, true, 3), 3);
+});
+
+test('squeeze tease resolvers classify premium vs dull cards accurately', () => {
+  assert.equal(resolvePlayingCardTease('A'), 'gold');
+  assert.equal(resolvePlayingCardTease('K'), 'gold');
+  assert.equal(resolvePlayingCardTease('Q'), 'crimson');
+  assert.equal(resolvePlayingCardTease('4'), 'dull');
+  assert.equal(resolvePlayingCardTease('8'), 'none');
+
+  assert.equal(resolveHwatuTease({ month: 3, isGwang: true }), 'gold');
+  assert.equal(resolveHwatuTease({ month: 8, kind: 'pi' }), 'crimson');
+  assert.equal(resolveHwatuTease({ month: 4, kind: 'pi' }), 'dull');
+});
+
+test('resolveSeotdaStampLabel maps signature Seotda moments to compact calligraphy seals', () => {
+  assert.equal(resolveSeotdaStampLabel('38광땡!!'), '三八광땡');
+  assert.equal(resolveSeotdaStampLabel('18광땡!'), '광땡');
+  assert.equal(resolveSeotdaStampLabel('어사출두!'), '어사');
+  assert.equal(resolveSeotdaStampLabel('땡잡이!'), '잡이');
+  assert.equal(resolveSeotdaStampLabel('장땡!'), '장땡');
+  assert.equal(resolveSeotdaStampLabel('구사 재경기!'), '재경기');
+  assert.equal(resolveSeotdaStampLabel('7끗'), null);
+});
+

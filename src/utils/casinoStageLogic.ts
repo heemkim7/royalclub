@@ -208,3 +208,67 @@ export function maskSevenPokerHandHint(
   if (isShowdownOrFolded || !seventhHiddenUnrevealed) return rawHint;
   return '히든 확인 전';
 }
+
+export type SqueezeTeaseLevel = 'gold' | 'crimson' | 'dull' | 'none';
+export type TableHeatLevel = 0 | 1 | 2 | 3;
+
+/**
+ * Compute live table Fever / Heat level (0 = emerald cool, 1 = amber warm,
+ * 2 = orange hot, 3 = crimson climax) from pot ratio, street intensity, and raises.
+ */
+export function getTableHeatLevel(
+  totalPot: number,
+  baseUnit: number,
+  isLateStreet = false,
+  raiseStreak = 0
+): TableHeatLevel {
+  const safeBase = Math.max(10, baseUnit);
+  const ratio = Math.max(0, totalPot) / safeBase;
+  const score =
+    (ratio >= 45 ? 3 : ratio >= 18 ? 2 : ratio >= 7 ? 1 : 0) +
+    (isLateStreet ? 1 : 0) +
+    (raiseStreak >= 3 ? 2 : raiseStreak >= 2 ? 1 : 0);
+  if (score >= 4) return 3;
+  if (score >= 2) return 2;
+  if (score >= 1) return 1;
+  return 0;
+}
+
+/**
+ * Client-side visual tease glow for an already-dealt hero playing card during squeeze peel.
+ * Uses only the card face already sent to the hero client (never leaks opponent/server cards).
+ */
+export function resolvePlayingCardTease(rank?: string | number | null): SqueezeTeaseLevel {
+  if (rank === undefined || rank === null) return 'none';
+  const r = String(rank).toUpperCase();
+  if (r === 'A' || r === 'K' || r === '14' || r === '13') return 'gold';
+  if (r === 'Q' || r === 'J' || r === '12' || r === '11' || r === '10') return 'crimson';
+  const num = Number(r);
+  if (Number.isFinite(num) && num <= 6) return 'dull';
+  return 'none';
+}
+
+/**
+ * Client-side visual tease glow for an already-dealt hero hwatu card during squeeze peel.
+ */
+export function resolveHwatuTease(card?: { month?: number; kind?: string; isGwang?: boolean } | null): SqueezeTeaseLevel {
+  if (!card) return 'none';
+  if (card.isGwang || card.kind === 'GWANG' || card.kind === '광') return 'gold';
+  if (card.month === 3 || card.month === 8 || card.month === 10) return 'crimson';
+  return 'dull';
+}
+
+/**
+ * Resolve a bold traditional vermilion calligraphy seal stamp label from a Seotda cut-in title.
+ */
+export function resolveSeotdaStampLabel(title?: string | null): string | null {
+  if (!title) return null;
+  if (title.includes('38광땡')) return '三八광땡';
+  if (title.includes('광땡')) return '광땡';
+  if (title.includes('어사출두')) return '어사';
+  if (title.includes('땡잡이')) return '잡이';
+  if (title.includes('장땡')) return '장땡';
+  if (title.includes('구사') || title.includes('재경기')) return '재경기';
+  return null;
+}
+

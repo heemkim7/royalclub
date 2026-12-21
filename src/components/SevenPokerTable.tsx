@@ -20,6 +20,7 @@ import type { ActionKind, SeatReaction } from '../poker/types';
 import {
   detectDoubleTap,
   getPotClinkIntensity,
+  getTableHeatLevel,
   maskSevenPokerHandHint,
   resolveOpponentTellKind,
   screenXToPan,
@@ -34,12 +35,15 @@ import type { DramaticCutinEvent } from '../utils/dramaticTriggers';
 import { FxToggleButton, useFxLevel } from '../utils/fxSettings';
 import { pokerSound } from '../utils/sound';
 import {
+  AnimatedChipCount,
   ChipTrickStack,
   GestureTipBadge,
   GestureToast,
+  ImpactFlashOverlay,
   LoungeAudioToggle,
   OpponentTellIndicator,
   ShowdownSpotlightOverlay,
+  TableHeatRailGlow,
   TableRippleLayer,
 } from './CasinoAtmosphere';
 import type { TableRippleItem } from './CasinoAtmosphere';
@@ -132,6 +136,7 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
   const [flights, setFlights] = useState<FlightItem[]>([]);
   const [seventhRevealed, setSeventhRevealed] = useState(false);
   const [spotlightActive, setSpotlightActive] = useState(false);
+  const [flashState, setFlashState] = useState<{ key: number; tone: 'gold' | 'crimson' | 'white' }>({ key: 0, tone: 'gold' });
   const [ripples, setRipples] = useState<TableRippleItem[]>([]);
   const [gestureToast, setGestureToast] = useState<{ key: number; text: string } | null>(null);
   const [turnStartedAtMs, setTurnStartedAtMs] = useState<number>(Date.now());
@@ -199,6 +204,11 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
       if (!ev || fxLevel === 'off') return;
       setCutinEvent(ev);
       if (ev.shake && fxLevel === 'high') {
+        pokerSound.playClimaxDrop(ev.theme);
+        setFlashState((prev) => ({
+          key: prev.key + 1,
+          tone: ev.theme === 'crimson' ? 'crimson' : 'gold',
+        }));
         setShakeActive(false);
         if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
         requestAnimationFrame(() => {
@@ -360,6 +370,15 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
           ev.action === 'ALL_IN' || clink.heavy,
           pan
         );
+        if (ev.action === 'RAISE' || ev.action === 'BET' || ev.action === 'ALL_IN') {
+          const heat = getTableHeatLevel(
+            snapshot.totalPot,
+            snapshot.ante,
+            snapshot.phase === 'BET_6' || snapshot.phase === 'BET_7',
+            snapshot.seats.filter((s) => s && (s.lastAction === 'RAISE' || s.lastAction === 'BET' || s.lastAction === 'ALL_IN')).length
+          );
+          pokerSound.playEscalatingRaise(ev.action === 'ALL_IN' ? 3 : heat, pan);
+        }
       }
       const isHero = ev.playerId === snapshot.youPlayerId;
       const recentHeroClick =
@@ -527,6 +546,7 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
     <div className={`relative flex h-[100dvh] w-full flex-col overflow-hidden bg-[#060E0B] text-[#F5F2EB] ${shakeActive ? 'animate-screen-shake' : ''}`}>
       <DramaticOverlay event={cutinEvent} onComplete={() => setCutinEvent(null)} />
       <ShowdownSpotlightOverlay active={spotlightActive} />
+      <ImpactFlashOverlay flashKey={flashState.key} tone={flashState.tone} />
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(14,56,42,0.28)_0%,rgba(6,14,11,0.96)_78%)]" />
 
       {/* Top HUD */}
@@ -590,6 +610,14 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
           <TableMotionLayer flights={flights} />
           <GestureTipBadge text="팁: 빈 테이블 두 번 탭 = 체크" />
           <div className="absolute inset-4 sm:inset-6 short:inset-y-2 short:inset-x-6 rounded-[180px] sm:rounded-[260px] bg-gradient-to-b from-[#3A2218] via-[#26160F] to-[#1A0E09] p-3 sm:p-4 short:p-2 shadow-[0_26px_64px_rgba(0,0,0,0.85)] border border-[#5A3828]/60">
+            <TableHeatRailGlow
+              heatLevel={getTableHeatLevel(
+                snapshot.totalPot,
+                snapshot.ante,
+                snapshot.phase === 'BET_6' || snapshot.phase === 'BET_7' || snapshot.phase === 'SHOWDOWN',
+                snapshot.seats.filter((s) => s && (s.lastAction === 'RAISE' || s.lastAction === 'BET' || s.lastAction === 'ALL_IN')).length
+              )}
+            />
             <div
               onPointerUp={handleFeltPointerUp}
               className={`relative h-full w-full overflow-hidden rounded-[160px] sm:rounded-[240px] border-2 border-[#D4AF37]/40 bg-[#0D4A30] ${
@@ -624,7 +652,7 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
                       <div className="flex items-baseline gap-2">
                         <span className="text-[11px] font-semibold text-[#D4AF37]">TOTAL POT</span>
                         <span className="font-mono-num text-sm sm:text-base font-bold text-[#FFF6DC]">
-                          {snapshot.totalPot.toLocaleString()}
+                          <AnimatedChipCount value={snapshot.totalPot} />
                         </span>
                       </div>
                     </div>

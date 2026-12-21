@@ -20,10 +20,144 @@ export const ShowdownSpotlightOverlay: React.FC<{ active: boolean; className?: s
       data-spotlight-active="true"
       className={`animate-spotlight-in pointer-events-none fixed inset-0 z-[18] ${className}`}
       style={{
+        backdropFilter: 'saturate(0.38) brightness(0.68)',
+        WebkitBackdropFilter: 'saturate(0.38) brightness(0.68)',
+        maskImage:
+          'radial-gradient(ellipse 52% 46% at 50% 48%, transparent 0%, transparent 26%, black 66%)',
+        WebkitMaskImage:
+          'radial-gradient(ellipse 52% 46% at 50% 48%, transparent 0%, transparent 26%, black 66%)',
         background:
-          'radial-gradient(ellipse 56% 48% at 50% 48%, rgba(255,244,200,0.06) 0%, rgba(0,0,0,0.22) 48%, rgba(0,0,0,0.72) 100%)',
+          'radial-gradient(ellipse 56% 48% at 50% 48%, rgba(0,0,0,0.08) 0%, rgba(0,0,0,0.48) 54%, rgba(0,0,0,0.86) 100%)',
       }}
     />
+  );
+};
+
+/**
+ * Brief 240ms screen flash for climax drops, all-in slams, or monster reveals.
+ */
+export const ImpactFlashOverlay: React.FC<{
+  flashKey: number | string;
+  tone?: 'gold' | 'crimson' | 'white';
+}> = ({ flashKey, tone = 'gold' }) => {
+  const { fxLevel } = useFxLevel();
+  if (!flashKey || fxLevel !== 'high') return null;
+  const bg =
+    tone === 'crimson'
+      ? 'radial-gradient(circle at center, rgba(254,215,170,0.6), rgba(220,38,38,0.32) 60%, transparent 100%)'
+      : tone === 'white'
+        ? 'rgba(255,250,235,0.55)'
+        : 'radial-gradient(circle at center, rgba(255,248,200,0.68), rgba(212,175,55,0.28) 65%, transparent 100%)';
+  return (
+    <div
+      key={flashKey}
+      aria-hidden="true"
+      data-impact-flash="true"
+      className="animate-impact-flash pointer-events-none fixed inset-0 z-[36]"
+      style={{ background: bg }}
+    />
+  );
+};
+
+/**
+ * Balatro-inspired rolling pot counter that counts upward swiftly and pops in gold.
+ */
+export const AnimatedChipCount: React.FC<{
+  value: number;
+  className?: string;
+}> = ({ value, className = '' }) => {
+  const { fxLevel } = useFxLevel();
+  const [displayValue, setDisplayValue] = useState(value);
+  const [popKey, setPopKey] = useState(0);
+  const prevRef = React.useRef(value);
+
+  useEffect(() => {
+    const from = prevRef.current;
+    prevRef.current = value;
+    if (fxLevel === 'off' || value === from) {
+      setDisplayValue(value);
+      return;
+    }
+    if (value > from) {
+      setPopKey((k) => k + 1);
+    }
+    const start = performance.now();
+    const duration = value > from ? 360 : 200;
+    let raf = 0;
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setDisplayValue(Math.round(from + (value - from) * eased));
+      if (t < 1) {
+        raf = window.requestAnimationFrame(tick);
+      }
+    };
+    raf = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(raf);
+  }, [value, fxLevel]);
+
+  return (
+    <span
+      key={popKey}
+      data-pot-count={value}
+      className={`inline-block tabular-nums ${popKey > 0 && fxLevel !== 'off' ? 'animate-pot-count-pop' : ''} ${className}`}
+    >
+      {displayValue.toLocaleString()}
+    </span>
+  );
+};
+
+/**
+ * Live ambient Fever/Heat rim glow around the mahogany/felt table rail.
+ * Gradually heats up during escalating raises/late streets so normal turns stay exciting.
+ */
+export const TableHeatRailGlow: React.FC<{
+  heatLevel: 0 | 1 | 2 | 3;
+  className?: string;
+}> = ({ heatLevel, className = '' }) => {
+  const { fxLevel } = useFxLevel();
+  if (fxLevel === 'off' || heatLevel === 0) return null;
+
+  const styleMap: Record<1 | 2 | 3, string> = {
+    1: '0 0 28px rgba(245, 198, 66, 0.28), inset 0 0 24px rgba(245, 198, 66, 0.14)',
+    2: '0 0 42px rgba(249, 115, 22, 0.42), inset 0 0 34px rgba(249, 115, 22, 0.2)',
+    3: '0 0 58px rgba(239, 68, 68, 0.56), inset 0 0 44px rgba(251, 191, 36, 0.24)',
+  };
+
+  return (
+    <div
+      aria-hidden="true"
+      data-table-heat={heatLevel}
+      className={`pointer-events-none absolute inset-0 rounded-[inherit] ${
+        heatLevel >= 2 && fxLevel === 'high' ? 'animate-heat-rail' : ''
+      } ${className}`}
+      style={{ boxShadow: styleMap[heatLevel as 1 | 2 | 3] }}
+    />
+  );
+};
+
+/**
+ * Traditional vermilion calligraphy seal stamp ("광땡", "어사", "잡이", "재경기")
+ * slammed dramatically into the Seotda table corner.
+ */
+export const HwatuInkStamp: React.FC<{
+  label: string | null;
+  stampKey: number;
+}> = ({ label, stampKey }) => {
+  const { fxLevel } = useFxLevel();
+  if (!label || !stampKey || fxLevel === 'off') return null;
+
+  return (
+    <div
+      key={stampKey}
+      aria-hidden="true"
+      data-hwatu-stamp={label}
+      className="animate-ink-stamp-slam pointer-events-none fixed left-[74%] top-[28%] sm:left-[68%] sm:top-[26%] z-[42] flex h-20 w-20 sm:h-24 sm:w-24 items-center justify-center rounded-xl border-[5px] border-[#DC2626] bg-[#991B1B]/22 text-center shadow-[0_0_24px_rgba(220,38,38,0.55),inset_0_0_12px_rgba(220,38,38,0.45)]"
+    >
+      <span className="font-serif text-xl sm:text-2xl font-black leading-tight tracking-widest text-[#FEE2E2] drop-shadow-[0_2px_4px_rgba(127,29,29,0.95)]">
+        {label}
+      </span>
+    </div>
   );
 };
 

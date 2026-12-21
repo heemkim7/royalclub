@@ -1,7 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { HwatuCard } from '../games/hwatuDeck';
 import type { Card } from '../poker/types';
-import { detectStrongDownSwipe } from '../utils/casinoStageLogic';
+import {
+  detectStrongDownSwipe,
+  resolveHwatuTease,
+  resolvePlayingCardTease,
+  type SqueezeTeaseLevel,
+} from '../utils/casinoStageLogic';
 import { useFxLevel } from '../utils/fxSettings';
 import { pokerSound } from '../utils/sound';
 import { HwatuCardView } from './HwatuCardView';
@@ -348,6 +353,7 @@ interface SqueezeWrapperProps {
   resetKey?: string | number;
   allowToggleBack?: boolean;
   onStrongSlam?: () => void;
+  teaseLevel?: SqueezeTeaseLevel;
 }
 
 /**
@@ -369,6 +375,7 @@ const SqueezeCardSurface: React.FC<SqueezeWrapperProps> = ({
   resetKey,
   allowToggleBack = true,
   onStrongSlam,
+  teaseLevel = 'none',
 }) => {
   const { fxLevel } = useFxLevel();
   const [peel, setPeel] = useState(0); // 0 = fully hidden, 1 = fully peeled open
@@ -384,6 +391,7 @@ const SqueezeCardSurface: React.FC<SqueezeWrapperProps> = ({
   const rafRef = useRef<number | null>(null);
   const holdTimerRef = useRef<number | null>(null);
   const lastSoundBucketRef = useRef<number>(-1);
+  const lastTeaseStageRef = useRef<number>(0);
   const pointerActiveRef = useRef(false);
 
   const stopTimers = useCallback(() => {
@@ -421,16 +429,27 @@ const SqueezeCardSurface: React.FC<SqueezeWrapperProps> = ({
     onRevealChange(true);
   }, [isHwatu, onRevealChange, stopTimers]);
 
-  const updatePeel = useCallback((nextVal: number) => {
-    const clamped = Math.max(0, Math.min(1, nextVal));
-    peelRef.current = clamped;
-    setPeel(clamped);
-    const bucket = Math.floor(clamped * 5);
-    if (bucket !== lastSoundBucketRef.current && clamped > 0.08 && clamped < 0.96) {
-      lastSoundBucketRef.current = bucket;
-      pokerSound.playCardSlideSqueeze(clamped);
-    }
-  }, []);
+  const updatePeel = useCallback(
+    (nextVal: number) => {
+      const clamped = Math.max(0, Math.min(1, nextVal));
+      peelRef.current = clamped;
+      setPeel(clamped);
+      const bucket = Math.floor(clamped * 5);
+      if (bucket !== lastSoundBucketRef.current && clamped > 0.08 && clamped < 0.96) {
+        lastSoundBucketRef.current = bucket;
+        pokerSound.playCardSlideSqueeze(clamped);
+      }
+      // Movie-style escalating heartbeat/tease checkpoints at 35%, 65%, 85%
+      const stage = clamped >= 0.85 ? 3 : clamped >= 0.65 ? 2 : clamped >= 0.35 ? 1 : 0;
+      if (stage > lastTeaseStageRef.current) {
+        lastTeaseStageRef.current = stage;
+        pokerSound.playSqueezeTick(clamped, teaseLevel);
+      } else if (stage === 0) {
+        lastTeaseStageRef.current = 0;
+      }
+    },
+    [teaseLevel]
+  );
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (revealed) return;
@@ -558,6 +577,22 @@ const SqueezeCardSurface: React.FC<SqueezeWrapperProps> = ({
                     className="animate-card-sheen pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/55 to-transparent"
                   />
                 )}
+                {fxLevel === 'high' && (teaseLevel === 'gold' || teaseLevel === 'crimson') && (
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute inset-0 rounded-[inherit] border-2 ${
+                      teaseLevel === 'gold'
+                        ? 'border-[#FDE047]/80 shadow-[inset_0_0_16px_rgba(250,204,21,0.5)]'
+                        : 'border-[#FB7185]/70 shadow-[inset_0_0_14px_rgba(244,63,94,0.38)]'
+                    }`}
+                  />
+                )}
+                {fxLevel === 'high' && teaseLevel === 'dull' && (
+                  <span
+                    aria-hidden="true"
+                    className="animate-dull-puff pointer-events-none absolute inset-0 rounded-[inherit] bg-gradient-to-t from-slate-500/35 via-slate-300/20 to-transparent"
+                  />
+                )}
               </div>
               <div className="card-flip-back">{back}</div>
             </div>
@@ -612,13 +647,33 @@ const SqueezeCardSurface: React.FC<SqueezeWrapperProps> = ({
         }}
       >
         {back}
-        {/* Subtle curled paper edge highlight along bottom edge while squeezing */}
+        {/* Curled paper edge highlight + movie-style premium glow leak while squeezing */}
         <div
           aria-hidden="true"
-          className="absolute inset-x-0 bottom-0 h-2 bg-gradient-to-t from-white/55 via-[#FDE68A]/35 to-transparent"
-          style={{ opacity: peel > 0.04 ? Math.min(1, peel * 1.4) : 0 }}
+          className={`absolute inset-x-0 bottom-0 h-3 ${
+            teaseLevel === 'gold' && peel >= 0.35
+              ? 'animate-squeeze-glow bg-gradient-to-t from-[#FDE047]/95 via-[#F59E0B]/65 to-transparent shadow-[0_6px_18px_rgba(250,204,21,0.85)]'
+              : teaseLevel === 'crimson' && peel >= 0.35
+                ? 'animate-squeeze-glow bg-gradient-to-t from-[#FB7185]/90 via-[#E11D48]/55 to-transparent shadow-[0_6px_16px_rgba(244,63,94,0.72)]'
+                : 'bg-gradient-to-t from-white/55 via-[#FDE68A]/35 to-transparent'
+          }`}
+          style={{ opacity: peel > 0.04 ? Math.min(1, peel * 1.45) : 0 }}
         />
       </div>
+      {/* Ambient aura under curling lip when peeking a premium card */}
+      {fxLevel === 'high' && peel >= 0.38 && (teaseLevel === 'gold' || teaseLevel === 'crimson') && (
+        <div
+          aria-hidden="true"
+          data-squeeze-tease={teaseLevel}
+          className="animate-squeeze-glow pointer-events-none -inset-1 absolute rounded-[10px]"
+          style={{
+            boxShadow:
+              teaseLevel === 'gold'
+                ? `0 0 ${Math.round(14 + peel * 18)}px rgba(250, 204, 21, 0.72)`
+                : `0 0 ${Math.round(12 + peel * 15)}px rgba(244, 63, 94, 0.58)`,
+          }}
+        />
+      )}
 
       {/* Crisp non-blocking squeeze cue */}
       {showHint && peel < 0.12 && (
@@ -679,6 +734,7 @@ export const SqueezePlayingCard: React.FC<SqueezePlayingCardProps> = ({
       showHint={showHint}
       hintText={hintText}
       resetKey={resetKey}
+      teaseLevel={resolvePlayingCardTease(card.rank)}
       ariaLabel="내 히든 카드 쪼기 또는 탭해서 공개"
     />
   );
@@ -731,6 +787,7 @@ export const SqueezeHwatuCard: React.FC<SqueezeHwatuCardProps> = ({
       resetKey={resetKey}
       ariaLabel={`${card.month}월 화투패 쪼기 또는 탭해서 공개`}
       onStrongSlam={onStrongSlam}
+      teaseLevel={resolveHwatuTease(card)}
     />
   );
 };

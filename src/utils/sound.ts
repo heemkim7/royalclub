@@ -3,6 +3,8 @@ import type { ActionKind } from '../poker/types';
 class PokerSoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private reverbBus: GainNode | null = null;
+  private dryWetBus: GainNode | null = null;
   private cachedEnglishVoice: SpeechSynthesisVoice | null = null;
   private lastSpokenText = '';
   private lastSpokenAt = 0;
@@ -123,9 +125,47 @@ class PokerSoundEngine {
         comp.threshold.value = -14;
         comp.ratio.value = 4;
         this.masterGain = this.ctx.createGain();
-        this.masterGain.gain.value = 0.85;
+        this.masterGain.gain.value = 0.92;
         this.masterGain.connect(comp);
         comp.connect(this.ctx.destination);
+
+        // Shared dry+wet velvet casino room reverb bus (0 external assets)
+        this.dryWetBus = this.ctx.createGain();
+        this.dryWetBus.gain.value = 1.0;
+        this.dryWetBus.connect(this.masterGain);
+
+        try {
+          const convolver = this.ctx.createConvolver();
+          const irDuration = 0.42;
+          const irLength = Math.floor(this.ctx.sampleRate * irDuration);
+          const irBuffer = this.ctx.createBuffer(2, irLength, this.ctx.sampleRate);
+          for (let ch = 0; ch < 2; ch++) {
+            const channel = irBuffer.getChannelData(ch);
+            let prev = 0;
+            for (let i = 0; i < irLength; i++) {
+              const t = i / irLength;
+              const env = Math.pow(1 - t, 3.1);
+              // Slightly smoothed noise gives warm velvet table/booth acoustics rather than metallic hiss
+              const white = Math.random() * 2 - 1;
+              prev = prev * 0.42 + white * 0.58;
+              channel[i] = prev * env * (i < 160 ? i / 160 : 1);
+            }
+          }
+          convolver.buffer = irBuffer;
+
+          this.reverbBus = this.ctx.createGain();
+          this.reverbBus.gain.value = 0.28;
+          const reverbLpf = this.ctx.createBiquadFilter();
+          reverbLpf.type = 'lowpass';
+          reverbLpf.frequency.value = 2600;
+
+          this.dryWetBus.connect(convolver);
+          convolver.connect(reverbLpf);
+          reverbLpf.connect(this.reverbBus);
+          this.reverbBus.connect(this.masterGain);
+        } catch {
+          this.reverbBus = null;
+        }
       }
       if (this.ctx.state === 'suspended') {
         void this.ctx.resume();
@@ -190,13 +230,13 @@ class PokerSoundEngine {
   private getOutput(): AudioNode | null {
     const ctx = this.ensureContext();
     if (!ctx) return null;
-    return this.masterGain ?? ctx.destination;
+    return this.dryWetBus ?? this.masterGain ?? ctx.destination;
   }
 
   private getPannedOutput(pan = 0): AudioNode | null {
     const ctx = this.ensureContext();
     if (!ctx) return null;
-    const base = this.masterGain ?? ctx.destination;
+    const base = this.dryWetBus ?? this.masterGain ?? ctx.destination;
     const clampedPan = Math.max(-0.75, Math.min(0.75, pan));
     if (Math.abs(clampedPan) < 0.02 || typeof ctx.createStereoPanner !== 'function') {
       return base;
@@ -1739,40 +1779,301 @@ class PokerSoundEngine {
   }
 
   /**
-   * Low dramatic lub-dub heartbeat suspense pulse ("두근… 두근…") for climactic showdowns.
+   * Low + speaker-audible harmonic lub-dub heartbeat ("두근… 두근…") for climactic showdowns.
+   * Layered with 120–185Hz 2nd harmonic punch + chest thump noise so phone/laptop speakers feel it clearly.
    */
   public playHeartbeatSuspense(beats = 2): void {
     const ctx = this.ensureContext();
     const out = this.getOutput();
     if (!ctx || !out) return;
+    this.duckAmbience(beats * 0.46 + 0.35);
     const base = ctx.currentTime;
     const totalBeats = Math.max(1, Math.min(3, beats));
     for (let i = 0; i < totalBeats; i++) {
       const lubAt = base + i * 0.42;
       const dubAt = lubAt + 0.14;
+      const urgency = 1 + i * 0.1;
       [
-        { t: lubAt, f0: 66, f1: 38, g: 0.34, dur: 0.14 },
-        { t: dubAt, f0: 56, f1: 34, g: 0.24, dur: 0.12 },
-      ].forEach(({ t, f0, f1, g, dur }) => {
-        const osc = ctx.createOscillator();
-        const lpf = ctx.createBiquadFilter();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(f0, t);
-        osc.frequency.exponentialRampToValueAtTime(f1, t + dur);
-        lpf.type = 'lowpass';
-        lpf.frequency.setValueAtTime(140, t);
-        gain.gain.setValueAtTime(0.001, t);
-        gain.gain.linearRampToValueAtTime(g, t + 0.015);
-        gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
-        osc.connect(lpf);
-        lpf.connect(gain);
-        gain.connect(out);
-        osc.start(t);
-        osc.stop(t + dur + 0.02);
+        { t: lubAt, f0: 78, f1: 42, h0: 162, h1: 88, g: 0.46 * urgency, dur: 0.16 },
+        { t: dubAt, f0: 68, f1: 38, h0: 138, h1: 76, g: 0.34 * urgency, dur: 0.13 },
+      ].forEach(({ t, f0, f1, h0, h1, g, dur }) => {
+        // Sub body
+        const sub = ctx.createOscillator();
+        const subGain = ctx.createGain();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(f0, t);
+        sub.frequency.exponentialRampToValueAtTime(f1, t + dur);
+        subGain.gain.setValueAtTime(0.001, t);
+        subGain.gain.linearRampToValueAtTime(g, t + 0.014);
+        subGain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        sub.connect(subGain);
+        subGain.connect(out);
+        sub.start(t);
+        sub.stop(t + dur + 0.02);
+
+        // Audible 2nd-harmonic chest punch for small speakers
+        const harm = ctx.createOscillator();
+        const hLpf = ctx.createBiquadFilter();
+        const hGain = ctx.createGain();
+        harm.type = 'triangle';
+        harm.frequency.setValueAtTime(h0, t);
+        harm.frequency.exponentialRampToValueAtTime(h1, t + dur * 0.85);
+        hLpf.type = 'lowpass';
+        hLpf.frequency.setValueAtTime(340, t);
+        hGain.gain.setValueAtTime(0.001, t);
+        hGain.gain.linearRampToValueAtTime(g * 0.52, t + 0.012);
+        hGain.gain.exponentialRampToValueAtTime(0.001, t + dur * 0.9);
+        harm.connect(hLpf);
+        hLpf.connect(hGain);
+        hGain.connect(out);
+        harm.start(t);
+        harm.stop(t + dur + 0.02);
+
+        // Brief velvet thump noise transient
+        const nLen = Math.floor(ctx.sampleRate * 0.055);
+        const nBuf = ctx.createBuffer(1, nLen, ctx.sampleRate);
+        const nData = nBuf.getChannelData(0);
+        for (let j = 0; j < nLen; j++) {
+          nData[j] = (Math.random() * 2 - 1) * Math.exp(-j / (nLen * 0.28));
+        }
+        const nSrc = ctx.createBufferSource();
+        nSrc.buffer = nBuf;
+        const nBp = ctx.createBiquadFilter();
+        nBp.type = 'bandpass';
+        nBp.frequency.setValueAtTime(145, t);
+        nBp.Q.value = 1.4;
+        const nGain = ctx.createGain();
+        nGain.gain.setValueAtTime(g * 0.35, t);
+        nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
+        nSrc.connect(nBp);
+        nBp.connect(nGain);
+        nGain.connect(out);
+        nSrc.start(t);
       });
     }
-    this.triggerHaptic([24, 90, 18]);
+    this.triggerHaptic([28, 85, 22]);
+  }
+
+  /**
+   * Briefly ducks lounge ambience during climax moments so drops punch unmistakably.
+   */
+  public duckAmbience(durationSec = 0.7): void {
+    const ctx = this.ctx;
+    const lg = this.loungeGain;
+    if (!ctx || !lg || !this.loungeEnabled || this._muted) return;
+    try {
+      const now = ctx.currentTime;
+      lg.gain.cancelScheduledValues(now);
+      lg.gain.setValueAtTime(lg.gain.value, now);
+      lg.gain.linearRampToValueAtTime(0.004, now + 0.08);
+      lg.gain.linearRampToValueAtTime(0.055, now + Math.max(0.25, durationSec));
+    } catch {
+      // ignore scheduling errors
+    }
+  }
+
+  /**
+   * Tension riser -> 180ms dead-silence vacuum -> punchy boom drop!
+   */
+  public playClimaxDrop(theme: 'gold' | 'crimson' | 'ink' | 'electric' = 'gold'): void {
+    const ctx = this.ensureContext();
+    const out = this.getOutput();
+    if (!ctx || !out) return;
+    this.duckAmbience(1.1);
+    const now = ctx.currentTime;
+
+    // 1. Rising breath/filter sweep (0 -> 0.34s)
+    const rLen = Math.floor(ctx.sampleRate * 0.34);
+    const rBuf = ctx.createBuffer(1, rLen, ctx.sampleRate);
+    const rData = rBuf.getChannelData(0);
+    for (let i = 0; i < rLen; i++) {
+      const p = i / rLen;
+      rData[i] = (Math.random() * 2 - 1) * p * p;
+    }
+    const riser = ctx.createBufferSource();
+    riser.buffer = rBuf;
+    const rBp = ctx.createBiquadFilter();
+    rBp.type = 'bandpass';
+    rBp.frequency.setValueAtTime(260, now);
+    rBp.frequency.exponentialRampToValueAtTime(2400, now + 0.32);
+    rBp.Q.value = 1.9;
+    const rGain = ctx.createGain();
+    rGain.gain.setValueAtTime(0.01, now);
+    rGain.gain.linearRampToValueAtTime(0.28, now + 0.31);
+    rGain.gain.linearRampToValueAtTime(0.0005, now + 0.34);
+    riser.connect(rBp);
+    rBp.connect(rGain);
+    rGain.connect(out);
+    riser.start(now);
+
+    // 2. 180ms dead-silence vacuum before drop (0.34s -> 0.52s), then massive impact!
+    const dropAt = now + 0.52;
+    const boom = ctx.createOscillator();
+    const boomGain = ctx.createGain();
+    boom.type = 'triangle';
+    boom.frequency.setValueAtTime(theme === 'ink' ? 165 : 210, dropAt);
+    boom.frequency.exponentialRampToValueAtTime(46, dropAt + 0.42);
+    const bLpf = ctx.createBiquadFilter();
+    bLpf.type = 'lowpass';
+    bLpf.frequency.setValueAtTime(920, dropAt);
+    boomGain.gain.setValueAtTime(0.001, dropAt);
+    boomGain.gain.linearRampToValueAtTime(0.55, dropAt + 0.012);
+    boomGain.gain.exponentialRampToValueAtTime(0.001, dropAt + 0.46);
+    boom.connect(bLpf);
+    bLpf.connect(boomGain);
+    boomGain.connect(out);
+    boom.start(dropAt);
+    boom.stop(dropAt + 0.48);
+
+    // Crisp transient crack at drop point
+    const cLen = Math.floor(ctx.sampleRate * 0.06);
+    const cBuf = ctx.createBuffer(1, cLen, ctx.sampleRate);
+    const cData = cBuf.getChannelData(0);
+    for (let i = 0; i < cLen; i++) {
+      cData[i] = (Math.random() * 2 - 1) * Math.exp(-i / (cLen * 0.16));
+    }
+    const crack = ctx.createBufferSource();
+    crack.buffer = cBuf;
+    const cBp = ctx.createBiquadFilter();
+    cBp.type = 'highpass';
+    cBp.frequency.value = 1100;
+    const cGain = ctx.createGain();
+    cGain.gain.setValueAtTime(0.32, dropAt);
+    cGain.gain.exponentialRampToValueAtTime(0.001, dropAt + 0.06);
+    crack.connect(cBp);
+    cBp.connect(cGain);
+    cGain.connect(out);
+    crack.start(dropAt);
+
+    // Shimmer chord / traditional brass ring
+    const freqs =
+      theme === 'ink'
+        ? [587.33, 880, 1174.66]
+        : theme === 'crimson'
+          ? [329.63, 493.88, 659.25]
+          : [440, 554.37, 659.25, 880];
+    freqs.forEach((f, idx) => {
+      const t = dropAt + 0.018 + idx * 0.028;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, t);
+      g.gain.setValueAtTime(0.14, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(t);
+      osc.stop(t + 0.45);
+    });
+
+    this.triggerHaptic([35, 30, 55]);
+  }
+
+  /**
+   * Escalating squeeze tease tick when peeling past 35% / 65% / 85%.
+   */
+  public playSqueezeTick(progress: number, tease: 'gold' | 'crimson' | 'dull' | 'none' = 'none'): void {
+    const ctx = this.ensureContext();
+    const out = this.getOutput();
+    if (!ctx || !out) return;
+    const now = ctx.currentTime;
+    const intensity = Math.max(0.3, Math.min(1, progress));
+
+    // Tight breath/heartbeat pulse
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(115 + intensity * 75, now);
+    osc.frequency.exponentialRampToValueAtTime(68, now + 0.085);
+    g.gain.setValueAtTime(0.24 * intensity, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+    osc.connect(g);
+    g.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.1);
+
+    // Subtle premium shimmer whisper near reveal
+    if ((tease === 'gold' || tease === 'crimson') && progress >= 0.62) {
+      const ping = ctx.createOscillator();
+      const pg = ctx.createGain();
+      ping.type = 'sine';
+      ping.frequency.setValueAtTime(tease === 'crimson' ? 1046.5 : 1318.5, now + 0.02);
+      ping.frequency.exponentialRampToValueAtTime(tease === 'crimson' ? 1396.9 : 1760, now + 0.18);
+      pg.gain.setValueAtTime(0.001, now + 0.02);
+      pg.gain.linearRampToValueAtTime(0.085 * intensity, now + 0.045);
+      pg.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      ping.connect(pg);
+      pg.connect(out);
+      ping.start(now + 0.02);
+      ping.stop(now + 0.24);
+    }
+    this.triggerHaptic(progress >= 0.65 ? 14 : 8);
+  }
+
+  /**
+   * Rising harmonic chip accent scaled to consecutive raise / table heat level (0..3).
+   */
+  public playEscalatingRaise(heatLevel: number, pan = 0): void {
+    const ctx = this.ensureContext();
+    const out = this.getPannedOutput(pan);
+    if (!ctx || !out) return;
+    const clamped = Math.max(0, Math.min(3, Math.floor(heatLevel)));
+    const baseHz = 392 * Math.pow(1.122, clamped); // climbs up whole steps with heat
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(baseHz, now);
+    osc.frequency.exponentialRampToValueAtTime(baseHz * 1.25, now + 0.09);
+    g.gain.setValueAtTime(0.14 + clamped * 0.03, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    osc.connect(g);
+    g.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.15);
+  }
+
+  /**
+   * Heavy traditional wooden stamp slam + crisp paper snap for Seotda calligraphy seals.
+   */
+  public playInkStampSlam(): void {
+    const ctx = this.ensureContext();
+    const out = this.getOutput();
+    if (!ctx || !out) return;
+    const now = ctx.currentTime;
+
+    const thud = ctx.createOscillator();
+    const tg = ctx.createGain();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(165, now);
+    thud.frequency.exponentialRampToValueAtTime(48, now + 0.16);
+    tg.gain.setValueAtTime(0.48, now);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    thud.connect(tg);
+    tg.connect(out);
+    thud.start(now);
+    thud.stop(now + 0.19);
+
+    const len = Math.floor(ctx.sampleRate * 0.045);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.2));
+    }
+    const snap = ctx.createBufferSource();
+    snap.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(920, now);
+    bp.Q.value = 1.6;
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0.32, now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    snap.connect(bp);
+    bp.connect(sg);
+    sg.connect(out);
+    snap.start(now);
+    this.triggerHaptic([32, 18, 22]);
   }
 
   /**
@@ -1824,12 +2125,25 @@ class PokerSoundEngine {
       bp.frequency.setValueAtTime(3000 + i * 190 + (Math.random() - 0.5) * 180, t);
       bp.Q.value = 3.6;
       const g = ctx.createGain();
-      g.gain.setValueAtTime(0.2 - i * 0.012, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.018);
+      g.gain.setValueAtTime(0.28 - i * 0.015, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.024);
       n.connect(bp);
       bp.connect(g);
       g.connect(out);
       n.start(t);
+
+      // Subtle ceramic body ping
+      const ping = ctx.createOscillator();
+      const pg = ctx.createGain();
+      ping.type = 'sine';
+      ping.frequency.setValueAtTime(1850 + i * 210, t);
+      ping.frequency.exponentialRampToValueAtTime(1280 + i * 110, t + 0.032);
+      pg.gain.setValueAtTime(0.09, t);
+      pg.gain.exponentialRampToValueAtTime(0.001, t + 0.036);
+      ping.connect(pg);
+      pg.connect(out);
+      ping.start(t);
+      ping.stop(t + 0.038);
     });
   }
 
