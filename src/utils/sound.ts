@@ -295,7 +295,7 @@ class PokerSoundEngine {
     if (pending) return pending;
     const ctx = this.ensureContext();
     if (!ctx || typeof fetch !== 'function') return Promise.resolve(null);
-    const job = fetch(VOICE_PATH + key + '.mp3')
+    const job = fetch(VOICE_PATH + key + '.mp3?v=2')
       .then((res) => {
         if (!res.ok) throw new Error('voice ' + key + ' HTTP ' + res.status);
         return res.arrayBuffer();
