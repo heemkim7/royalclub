@@ -2361,6 +2361,151 @@ class PokerSoundEngine {
     }
   }
 
+  public playCardFlickReveal(isHwatu = false, pan = 0): void {
+    this.playCardSlap(isHwatu, pan);
+    const ctx = this.ensureContext();
+    const out = this.getPannedOutput(pan);
+    if (!ctx || !out) return;
+    const now = ctx.currentTime;
+    const len = Math.floor(ctx.sampleRate * 0.028);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.14));
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(isHwatu ? 2100 : 2650, now);
+    bp.Q.value = 1.8;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.22, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
+    noise.connect(bp);
+    bp.connect(gain);
+    gain.connect(out);
+    noise.start(now);
+  }
+
+  public playRiffleShuffle(): void {
+    const ctx = this.ensureContext();
+    const out = this.getOutput();
+    if (!ctx || !out) return;
+    const now = ctx.currentTime;
+    for (let i = 0; i < 14; i++) {
+      const t = now + i * 0.028;
+      const len = Math.floor(ctx.sampleRate * 0.018);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let j = 0; j < len; j++) {
+        data[j] = (Math.random() * 2 - 1) * Math.exp(-j / (len * 0.16));
+      }
+      const n = ctx.createBufferSource();
+      n.buffer = buf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1400 + i * 70 + (i % 2) * 180, t);
+      bp.Q.value = 1.5;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.16, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.02);
+      n.connect(bp);
+      bp.connect(g);
+      g.connect(out);
+      n.start(t);
+    }
+  }
+
+  public playFoldMuck(pan = 0): void {
+    this.playFold(pan);
+  }
+
+  public playThrowProp(propId: string, pan = 0): void {
+    const ctx = this.ensureContext();
+    const out = this.getPannedOutput(pan);
+    if (!ctx || !out) return;
+    const now = ctx.currentTime;
+    if (propId === 'tomato') {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(180, now);
+      osc.frequency.exponentialRampToValueAtTime(70, now + 0.12);
+      g.gain.setValueAtTime(0.28, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(now);
+      osc.stop(now + 0.15);
+    } else if (propId === 'cash') {
+      this.playChipStackClink(5, pan);
+    } else if (propId === 'champagne') {
+      [880, 1174, 1568].forEach((f, i) => {
+        const t = now + i * 0.04;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.12, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+        osc.connect(g);
+        g.connect(out);
+        osc.start(t);
+        osc.stop(t + 0.2);
+      });
+    } else if (propId === 'ice') {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(1480, now);
+      osc.frequency.exponentialRampToValueAtTime(620, now + 0.16);
+      g.gain.setValueAtTime(0.16, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(now);
+      osc.stop(now + 0.19);
+    } else {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(140, now);
+      osc.frequency.exponentialRampToValueAtTime(42, now + 0.28);
+      const lpf = ctx.createBiquadFilter();
+      lpf.type = 'lowpass';
+      lpf.frequency.value = 520;
+      g.gain.setValueAtTime(0.26, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+      osc.connect(lpf);
+      lpf.connect(g);
+      g.connect(out);
+      osc.start(now);
+      osc.stop(now + 0.32);
+    }
+  }
+
+  public playDealerTipChime(): void {
+    const ctx = this.ensureContext();
+    const out = this.getOutput();
+    if (!ctx || !out) return;
+    const now = ctx.currentTime;
+    [784, 988, 1318].forEach((f, i) => {
+      const t = now + i * 0.06;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, t);
+      g.gain.setValueAtTime(0.14, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    });
+    this.playChipClick();
+  }
+
   public getVolumes(): AudioVolumes {
     return { ...this.volumes };
   }

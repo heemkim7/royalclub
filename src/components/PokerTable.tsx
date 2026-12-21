@@ -66,6 +66,26 @@ import { SideRankingsPanel } from './SideRankingsPanel';
 import { TableMotionLayer, getOvalSeatAnchor } from './TableMotionLayer';
 import type { FlightItem } from './TableMotionLayer';
 import { FlipCard3D, ImpactBurst } from './TactileEffects';
+import { TableHeaderExit } from './TableHeaderExit';
+import {
+  DealerTipButton,
+  FoldMuckLayer,
+  MoneyRainCanvas,
+  OnFireAura,
+  RiffleShuffleOverlay,
+  ThrowFlightLayer,
+  ThrowTargetButton,
+} from './TablePlayFx';
+import {
+  useBigHandFinisher,
+  useDealerTipOffer,
+  useFoldMuck,
+  useIncomingThrows,
+  usePrefersReducedMotion,
+  useRiffleShuffle,
+  useWinStreaks,
+} from '../hooks/useTableCosmetics';
+import { isHandActivelyInProgress } from '../utils/tableUxLogic';
 
 interface PokerTableProps {
   snapshot: TableSnapshot;
@@ -85,6 +105,16 @@ interface PokerTableProps {
   onRevealCards: () => void;
   onSendChat: (text: string) => void;
   onSendReaction: (text: string) => void;
+  onLeaveRoom: () => void;
+  lastThrow?: {
+    id: string;
+    playerId: string;
+    fromSeatIndex: number;
+    targetSeatIndex: number;
+    propId: import('../utils/tableUxLogic').ThrowPropId;
+    timestamp: number;
+  } | null;
+  onThrowProp?: (targetSeatIndex: number, propId: import('../utils/tableUxLogic').ThrowPropId) => void;
 }
 
 const QUICK_REACTIONS = ['👏 나이스!', '🔥 올인!', '😎 블러프?', '😅 아쉽다', '👍 굿게임'];
@@ -137,6 +167,9 @@ export const PokerTable: React.FC<PokerTableProps> = ({
   onRevealCards,
   onSendChat,
   onSendReaction,
+  onLeaveRoom,
+  lastThrow = null,
+  onThrowProp,
 }) => {
   const [raiseAmount, setRaiseAmount] = useState(snapshot.settings.bigBlind * 2);
   const [preAction, setPreAction] = useState<PreActionKind>('NONE');
@@ -273,8 +306,8 @@ export const PokerTable: React.FC<PokerTableProps> = ({
 
   // Reset Hero reveal guard when a new hand starts (Wait for PlayerSeat to emit updated state)
   useEffect(() => {
-    setHeroCardsRevealed(fxLevel === 'off');
-  }, [snapshot.handNumber, fxLevel]);
+    setHeroCardsRevealed(false);
+  }, [snapshot.handNumber]);
 
   // Keep a lightweight clock running while an opponent turn is active so Tells appear at >= 3s
   const activeSeatTurnIdx = snapshot.seats.findIndex((s) => Boolean(s?.isTurn));
@@ -293,6 +326,44 @@ export const PokerTable: React.FC<PokerTableProps> = ({
   const anchorSeatIndex = snapshot.youSeatIndex >= 0 ? snapshot.youSeatIndex : 0;
   const heroSeat = snapshot.youSeatIndex >= 0 ? snapshot.seats[snapshot.youSeatIndex] : null;
   const canSitAnywhere = snapshot.youSeatIndex === -1;
+  const reducedMotion = usePrefersReducedMotion();
+  const fxEnabled = fxLevel !== 'off' && !reducedMotion;
+  const shuffleActive = useRiffleShuffle(snapshot.handNumber, fxEnabled);
+  const seatAnchor = useCallback(
+    (seatIndex: number) => {
+      const visualIdx = (seatIndex - anchorSeatIndex + maxSeats) % maxSeats;
+      return getOvalSeatAnchor(visualIdx, maxSeats);
+    },
+    [anchorSeatIndex, maxSeats]
+  );
+  const muckFlights = useFoldMuck(snapshot.seats, seatAnchor, 'card', fxEnabled);
+  const winnerIds = useMemo(
+    () => Array.from(new Set(snapshot.winners.flatMap((w) => w.winnerIds))),
+    [snapshot.winners]
+  );
+  const participantIds = useMemo(
+    () => snapshot.seats.filter((s): s is NonNullable<typeof s> => Boolean(s)).map((s) => s.playerId),
+    [snapshot.seats]
+  );
+  const streaks = useWinStreaks(
+    snapshot.handNumber,
+    snapshot.street === 'SHOWDOWN',
+    winnerIds,
+    participantIds
+  );
+  const heroWon = snapshot.street === 'SHOWDOWN' && winnerIds.includes(snapshot.youPlayerId);
+  const tipVisible = useDealerTipOffer(heroWon, snapshot.handNumber);
+  const moneyRainKey = useBigHandFinisher(
+    snapshot.street === 'SHOWDOWN' ? snapshot.handNumber : null,
+    snapshot.winners[0]?.handNameKo,
+    {
+      allInComeback:
+        snapshot.street === 'SHOWDOWN' &&
+        snapshot.winners.some((w) => w.winnerIds.includes(snapshot.youPlayerId)) &&
+        snapshot.seats.some((s) => s && s.allIn),
+    }
+  );
+  const { throws, shakenSeat } = useIncomingThrows(lastThrow);
 
   // Live clock tick for smooth turn countdown bars + final 5s urgency tick
   useEffect(() => {
@@ -787,6 +858,12 @@ export const PokerTable: React.FC<PokerTableProps> = ({
           >
             <Settings className="h-4 w-4" />
           </button>
+          <TableHeaderExit
+            onLeave={onLeaveRoom}
+            seated={snapshot.youSeatIndex >= 0}
+            handInProgress={isHandActivelyInProgress('holdem', snapshot.street)}
+            tone="emerald"
+          />
         </div>
       </header>
 
@@ -795,7 +872,12 @@ export const PokerTable: React.FC<PokerTableProps> = ({
         <main className="relative flex flex-1 items-center justify-center px-3 py-8 sm:px-8 lg:px-6 xl:px-10 sm:py-10 short:py-1 short:px-3 min-h-0 min-w-0">
         <div className="relative w-full max-w-[980px] h-full max-h-[500px] sm:max-h-[520px] short:max-h-full">
           <TableMotionLayer flights={flights} />
+          <RiffleShuffleOverlay active={shuffleActive} />
+          <FoldMuckLayer flights={muckFlights} />
+          <ThrowFlightLayer throws={throws} getAnchor={seatAnchor} />
+          <MoneyRainCanvas burstKey={moneyRainKey} />
           <DealerShoe variant="playing" />
+          <DealerTipButton visible={tipVisible} />
           <GestureTipBadge text="팁: 빈 테이블 두 번 탭 = 체크" />
           {/* Outer Mahogany / Leather Rail */}
           <div className="casino-leather-rail absolute inset-4 sm:inset-6 short:inset-y-2 short:inset-x-6 rounded-[180px] sm:rounded-[260px] p-3 sm:p-4 short:p-2 border border-[#5A3828]/60">
@@ -1044,38 +1126,47 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                 key={actualIdx}
                 className={`absolute z-20 ${placement.posClass} ${portraitScaleClass} ${shortScaleClass}`}
               >
-                <PlayerSeat
-                  seatIndex={actualIdx}
-                  seat={seat}
-                  isHero={isHero}
-                  isHost={isHost}
-                  canSitHere={canSitAnywhere}
-                  fourColor={fourColor}
-                  handNumber={snapshot.handNumber}
-                  street={snapshot.street}
-                  turnProgress={turnProgress}
-                  winAmount={seat ? (winAmountByPlayer[seat.playerId] ?? 0) : 0}
-                  winningCardKeys={winningCardKeys}
-                  reaction={reactions[actualIdx]}
-                  betOffsetClass={placement.betOffsetClass}
-                  onSitDown={onSitDown}
-                  onAddBot={onAddBot}
-                  onRemoveBot={onRemoveBot}
-                  onRevealStateChange={isHero ? setHeroCardsRevealed : undefined}
-                  tellNode={
-                    seat &&
-                    shouldShowOpponentTell(nowMs - turnStartedAtMs, isHero, Boolean(seat.isTurn)) ? (
-                      <OpponentTellIndicator
-                        kind={resolveOpponentTellKind(actualIdx, snapshot.totalPot, bb)}
-                      />
-                    ) : undefined
-                  }
-                  chipTrickNode={
-                    isHero && seat && seat.chips > 0 ? (
-                      <ChipTrickStack enabled={!valid} pan={0} />
-                    ) : undefined
-                  }
-                />
+                <OnFireAura streak={seat ? (streaks[seat.playerId] ?? 0) : 0}>
+                  <ThrowTargetButton
+                    enabled={Boolean(seat && !isHero && snapshot.youSeatIndex >= 0 && onThrowProp)}
+                    seatIndex={actualIdx}
+                    shaken={shakenSeat === actualIdx}
+                    onThrow={(seatIndex, propId) => onThrowProp?.(seatIndex, propId)}
+                  >
+                    <PlayerSeat
+                      seatIndex={actualIdx}
+                      seat={seat}
+                      isHero={isHero}
+                      isHost={isHost}
+                      canSitHere={canSitAnywhere}
+                      fourColor={fourColor}
+                      handNumber={snapshot.handNumber}
+                      street={snapshot.street}
+                      turnProgress={turnProgress}
+                      winAmount={seat ? (winAmountByPlayer[seat.playerId] ?? 0) : 0}
+                      winningCardKeys={winningCardKeys}
+                      reaction={reactions[actualIdx]}
+                      betOffsetClass={placement.betOffsetClass}
+                      onSitDown={onSitDown}
+                      onAddBot={onAddBot}
+                      onRemoveBot={onRemoveBot}
+                      onRevealStateChange={isHero ? setHeroCardsRevealed : undefined}
+                      tellNode={
+                        seat &&
+                        shouldShowOpponentTell(nowMs - turnStartedAtMs, isHero, Boolean(seat.isTurn)) ? (
+                          <OpponentTellIndicator
+                            kind={resolveOpponentTellKind(actualIdx, snapshot.totalPot, bb)}
+                          />
+                        ) : undefined
+                      }
+                      chipTrickNode={
+                        isHero && seat && seat.chips > 0 ? (
+                          <ChipTrickStack enabled={!valid} pan={0} />
+                        ) : undefined
+                      }
+                    />
+                  </ThrowTargetButton>
+                </OnFireAura>
               </div>
             );
           })}

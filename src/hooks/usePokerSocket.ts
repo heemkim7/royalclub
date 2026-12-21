@@ -3,6 +3,16 @@ import type { CatchMindDrawOp } from '../games/catchMind';
 import type { GameType } from '../games/registry';
 import type { AnyGameSnapshot, CreateRoomPayload } from '../games/snapshotTypes';
 import type { ActionKind, SeatReaction } from '../poker/types';
+import { isAllowedThrowProp, type ThrowPropId } from '../utils/tableUxLogic';
+
+export interface LiveThrowEvent {
+  id: string;
+  playerId: string;
+  fromSeatIndex: number;
+  targetSeatIndex: number;
+  propId: ThrowPropId;
+  timestamp: number;
+}
 
 interface SavedSeatSession {
   seatToken: string;
@@ -128,6 +138,7 @@ export function usePokerSocket() {
   const [snapshot, setSnapshot] = useState<AnyGameSnapshot | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [reactions, setReactions] = useState<Record<number, SeatReaction>>({});
+  const [lastThrow, setLastThrow] = useState<LiveThrowEvent | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const queueRef = useRef<string[]>([]);
@@ -236,6 +247,11 @@ export function usePokerSocket() {
             playerName: resolvedName,
           };
           saveActiveRoom(lastRoomRef.current);
+        } else if (data.type === 'throw_prop' && data.throwEvent) {
+          const ev = data.throwEvent as LiveThrowEvent;
+          if (isAllowedThrowProp(ev.propId)) {
+            setLastThrow(ev);
+          }
         } else if (data.type === 'reaction') {
           const reaction = data.reaction as SeatReaction;
           setReactions((prev) => ({ ...prev, [reaction.seatIndex]: reaction }));
@@ -380,6 +396,7 @@ export function usePokerSocket() {
     errorMessage,
     clearError: () => setErrorMessage(null),
     reactions,
+    lastThrow,
     createRoom,
     quickPractice,
     joinRoom,
@@ -474,5 +491,7 @@ export function usePokerSocket() {
     revealCards: () => sendRaw({ type: 'reveal_cards' }),
     sendChat: (text: string) => sendRaw({ type: 'chat', text }),
     sendReaction: (text: string) => sendRaw({ type: 'reaction', text }),
+    sendThrowProp: (targetSeatIndex: number, propId: ThrowPropId) =>
+      sendRaw({ type: 'throw_prop', targetSeatIndex, propId }),
   };
 }

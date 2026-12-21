@@ -54,6 +54,26 @@ import { SideRankingsPanel } from './SideRankingsPanel';
 import { TableMotionLayer, getOvalSeatAnchor } from './TableMotionLayer';
 import type { FlightItem } from './TableMotionLayer';
 import { FlipHwatu3D, ImpactBurst, SqueezeHwatuCard } from './TactileEffects';
+import { TableHeaderExit } from './TableHeaderExit';
+import {
+  DealerTipButton,
+  FoldMuckLayer,
+  MoneyRainCanvas,
+  OnFireAura,
+  RiffleShuffleOverlay,
+  ThrowFlightLayer,
+  ThrowTargetButton,
+} from './TablePlayFx';
+import {
+  useBigHandFinisher,
+  useDealerTipOffer,
+  useFoldMuck,
+  useIncomingThrows,
+  usePrefersReducedMotion,
+  useRiffleShuffle,
+  useWinStreaks,
+} from '../hooks/useTableCosmetics';
+import { isHandActivelyInProgress, maskSeotdaHandHint } from '../utils/tableUxLogic';
 
 interface SeotdaTableProps {
   snapshot: SeotdaSnapshot;
@@ -72,6 +92,16 @@ interface SeotdaTableProps {
   onRebuy: () => void;
   onSendChat: (text: string) => void;
   onSendReaction: (text: string) => void;
+  onLeaveRoom: () => void;
+  lastThrow?: {
+    id: string;
+    playerId: string;
+    fromSeatIndex: number;
+    targetSeatIndex: number;
+    propId: import('../utils/tableUxLogic').ThrowPropId;
+    timestamp: number;
+  } | null;
+  onThrowProp?: (targetSeatIndex: number, propId: import('../utils/tableUxLogic').ThrowPropId) => void;
 }
 
 const SIX_PLACEMENTS = [
@@ -102,6 +132,9 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
   onRebuy,
   onSendChat,
   onSendReaction,
+  onLeaveRoom,
+  lastThrow = null,
+  onThrowProp,
 }) => {
   const [selectedPair, setSelectedPair] = useState<number[]>([]);
   const [raiseAmount, setRaiseAmount] = useState(snapshot.ante * 2);
@@ -255,6 +288,40 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
   const playableCount = snapshot.seats.filter((s) => s && s.chips > 0).length;
   const valid = snapshot.validActions;
   const is3Card = snapshot.gameType === 'seotda_3';
+  const [heroCardsRevealed, setHeroCardsRevealed] = useState(false);
+  const reducedMotion = usePrefersReducedMotion();
+  const fxEnabled = fxLevel !== 'off' && !reducedMotion;
+  const shuffleActive = useRiffleShuffle(snapshot.handNumber, fxEnabled);
+  const seatAnchor = useCallback(
+    (seatIndex: number) => getOvalSeatAnchor((seatIndex - anchorSeatIndex + maxSeats) % maxSeats, maxSeats),
+    [anchorSeatIndex, maxSeats]
+  );
+  const muckFlights = useFoldMuck(snapshot.seats, seatAnchor, 'hwatu', fxEnabled);
+  const winnerIds = snapshot.winners.flatMap((w) => w.winnerIds);
+  const participantIds = snapshot.seats.filter((s): s is NonNullable<typeof s> => Boolean(s)).map((s) => s.playerId);
+  const streaks = useWinStreaks(
+    snapshot.handNumber,
+    snapshot.phase === 'SHOWDOWN' && !snapshot.isRematch,
+    winnerIds,
+    participantIds
+  );
+  const heroWon =
+    snapshot.phase === 'SHOWDOWN' && !snapshot.isRematch && winnerIds.includes(snapshot.youPlayerId);
+  const tipVisible = useDealerTipOffer(heroWon, snapshot.handNumber);
+  const moneyRainKey = useBigHandFinisher(
+    snapshot.phase === 'SHOWDOWN' && !snapshot.isRematch ? snapshot.handNumber : null,
+    snapshot.winners[0]?.handNameKo
+  );
+  const { throws, shakenSeat } = useIncomingThrows(lastThrow);
+  const maskedSeotdaHint = maskSeotdaHandHint(
+    snapshot.yourEvalHint?.nameKo,
+    heroCardsRevealed,
+    snapshot.phase === 'SHOWDOWN' || snapshot.phase === 'PICK_2' || Boolean(heroSeat?.folded)
+  );
+
+  useEffect(() => {
+    setHeroCardsRevealed(false);
+  }, [snapshot.handNumber]);
 
   useEffect(() => {
     setSelectedPair(snapshot.yourBestPairIndices ? [...snapshot.yourBestPairIndices] : []);
@@ -580,6 +647,12 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
           >
             <Settings className="h-4 w-4" />
           </button>
+          <TableHeaderExit
+            onLeave={onLeaveRoom}
+            seated={snapshot.youSeatIndex >= 0}
+            handInProgress={isHandActivelyInProgress(snapshot.gameType, snapshot.phase)}
+            tone="crimson"
+          />
         </div>
       </header>
 
@@ -588,7 +661,12 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
         <main className="relative flex flex-1 items-center justify-center px-3 py-8 sm:px-8 lg:px-6 xl:px-10 sm:py-10 short:py-1 short:px-3 min-h-0 min-w-0">
         <div className="relative w-full max-w-[980px] h-full max-h-[500px] sm:max-h-[520px] short:max-h-full">
           <TableMotionLayer flights={flights} zIndexClass="z-[18]" />
+          <RiffleShuffleOverlay active={shuffleActive} hwatu />
+          <FoldMuckLayer flights={muckFlights} />
+          <ThrowFlightLayer throws={throws} getAnchor={seatAnchor} />
+          <MoneyRainCanvas burstKey={moneyRainKey} />
           <DealerShoe variant="hwatu" className="left-[12%] -top-1 max-sm:left-[8%] sm:left-[24%] sm:top-0" />
+          <DealerTipButton visible={tipVisible} />
           <div className="casino-leather-rail-crimson absolute inset-4 sm:inset-6 short:inset-y-2 short:inset-x-6 rounded-[180px] sm:rounded-[260px] p-3 sm:p-4 short:p-2 border border-[#D4AF37]/35">
             <TableHeatRailGlow
               heatLevel={getTableHeatLevel(
@@ -761,6 +839,13 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
                 key={actualIdx}
                 className={`absolute z-20 ${placement.posClass} ${portraitScaleClass} ${shortScaleClass}`}
               >
+                <OnFireAura streak={seat ? (streaks[seat.playerId] ?? 0) : 0}>
+                <ThrowTargetButton
+                  enabled={Boolean(seat && !isHero && snapshot.youSeatIndex >= 0 && onThrowProp)}
+                  seatIndex={actualIdx}
+                  shaken={shakenSeat === actualIdx}
+                  onThrow={(seatIndex, propId) => onThrowProp?.(seatIndex, propId)}
+                >
                 <SeotdaSeatCard
                   seatIndex={actualIdx}
                   seat={seat}
@@ -778,6 +863,7 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
                   onAddBot={onAddBot}
                   onRemoveBot={onRemoveBot}
                   onStrongSlam={isHero ? handleHwatuSlam : undefined}
+                  onRevealStateChange={isHero ? setHeroCardsRevealed : undefined}
                   tellNode={
                     seat &&
                     shouldShowOpponentTell(nowMs - turnStartedAtMs, isHero, Boolean(seat.isTurn)) ? (
@@ -792,6 +878,8 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
                     ) : undefined
                   }
                 />
+                </ThrowTargetButton>
+                </OnFireAura>
               </div>
             );
           })}
@@ -850,7 +938,7 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
       </main>
         <SideRankingsPanel
           gameType={snapshot.gameType}
-          currentHandHint={snapshot.yourEvalHint?.nameKo ?? null}
+          currentHandHint={maskedSeotdaHint}
           variant="crimson"
         />
       </div>
@@ -892,10 +980,10 @@ export const SeotdaTable: React.FC<SeotdaTableProps> = ({
                   <span>리바인 (+{snapshot.startingChips.toLocaleString()})</span>
                 </button>
               )}
-              {snapshot.yourEvalHint && (
+              {maskedSeotdaHint && (
                 <div className="text-xs sm:text-sm short:text-xs font-semibold text-[#F5E0A3] truncate min-w-0">
                   <span className="short:hidden">내 패: </span>
-                  <span className="text-white">{snapshot.yourEvalHint.nameKo}</span>
+                  <span className="text-white">{maskedSeotdaHint}</span>
                 </div>
               )}
             </div>
@@ -1089,6 +1177,7 @@ interface SeotdaSeatCardProps {
   onAddBot: (seatIndex: number) => void;
   onRemoveBot: (seatIndex: number) => void;
   onStrongSlam?: () => void;
+  onRevealStateChange?: (revealed: boolean) => void;
   tellNode?: React.ReactNode;
   chipTrickNode?: React.ReactNode;
 }
@@ -1110,15 +1199,31 @@ const SeotdaSeatCard: React.FC<SeotdaSeatCardProps> = ({
   onAddBot,
   onRemoveBot,
   onStrongSlam,
+  onRevealStateChange,
   tellNode,
   chipTrickNode,
 }) => {
-  const { fxLevel } = useFxLevel();
   const [revealedMap, setRevealedMap] = useState<Record<number, boolean>>({});
 
   useEffect(() => {
     setRevealedMap({});
   }, [handNumber]);
+
+  const heroRevealComplete =
+    !isHero ||
+    !seat ||
+    seat.folded ||
+    phase === 'SHOWDOWN' ||
+    phase === 'PICK_2' ||
+    !seat.cards ||
+    seat.cards.every((_, idx) => {
+      const isLastCard = idx === seat.cards!.length - 1;
+      return Boolean(revealedMap[idx] ?? !isLastCard);
+    });
+
+  useEffect(() => {
+    if (isHero && onRevealStateChange) onRevealStateChange(heroRevealComplete);
+  }, [heroRevealComplete, isHero, onRevealStateChange]);
 
   const setCardRevealed = (idx: number, nextRevealed: boolean) => {
     setRevealedMap((prev) => ({ ...prev, [idx]: nextRevealed }));
@@ -1179,9 +1284,8 @@ const SeotdaSeatCard: React.FC<SeotdaSeatCardProps> = ({
             ? seat.cards.map((c, idx) => {
                 const isLastCard = idx === (seat.cards?.length ?? 1) - 1;
                 const canSqueeze = isHero && !seat.folded && phase !== 'SHOWDOWN' && phase !== 'PICK_2';
-                const defaultVisible = !isLastCard || fxLevel === 'off';
+                const defaultVisible = !isLastCard;
                 const isCardRevealed =
-                  fxLevel === 'off' ||
                   phase === 'SHOWDOWN' ||
                   phase === 'PICK_2' ||
                   seat.folded ||

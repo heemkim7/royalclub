@@ -37,6 +37,7 @@ export default function App() {
     errorMessage,
     clearError,
     reactions,
+    lastThrow,
     createRoom,
     quickPractice,
     joinRoom,
@@ -89,6 +90,7 @@ export default function App() {
     revealCards,
     sendChat,
     sendReaction,
+    sendThrowProp,
   } = usePokerSocket();
 
   const [nickname, setNickname] = useState<string>(() => getSavedNickname());
@@ -374,6 +376,9 @@ export default function App() {
           onRevealCards={revealCards}
           onSendChat={sendChat}
           onSendReaction={sendReaction}
+          onLeaveRoom={leaveRoom}
+          lastThrow={lastThrow}
+          onThrowProp={sendThrowProp}
         />
       ) : snapshot.gameType === 'seven_poker' ? (
         <SevenPokerTable
@@ -394,6 +399,9 @@ export default function App() {
           onRebuy={rebuy}
           onSendChat={sendChat}
           onSendReaction={sendReaction}
+          onLeaveRoom={leaveRoom}
+          lastThrow={lastThrow}
+          onThrowProp={sendThrowProp}
         />
       ) : snapshot.gameType === 'seotda_2' || snapshot.gameType === 'seotda_3' ? (
         <SeotdaTable
@@ -413,6 +421,9 @@ export default function App() {
           onRebuy={rebuy}
           onSendChat={sendChat}
           onSendReaction={sendReaction}
+          onLeaveRoom={leaveRoom}
+          lastThrow={lastThrow}
+          onThrowProp={sendThrowProp}
         />
       ) : snapshot.gameType === 'gostop' ? (
         <GostopTable
@@ -532,6 +543,9 @@ export default function App() {
           onRebuy={rebuy}
           onSendChat={sendChat}
           onSendReaction={sendReaction}
+          onLeaveRoom={leaveRoom}
+          lastThrow={lastThrow}
+          onThrowProp={sendThrowProp}
         />
       ) : snapshot.gameType === 'onecard' ? (
         <OneCardTable

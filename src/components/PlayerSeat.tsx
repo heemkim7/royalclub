@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Bot, Plus, UserMinus } from 'lucide-react';
 import type { Card, PublicSeatView, SeatReaction } from '../poker/types';
-import { useFxLevel } from '../utils/fxSettings';
 import { ChipStack } from './ChipStack';
 import { SeatChipTower } from './PhysicalTable';
 import { PlayingCard } from './PlayingCard';
@@ -66,10 +65,9 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
   tellNode,
   chipTrickNode,
 }) => {
-  const { fxLevel } = useFxLevel();
   const [revealedMap, setRevealedMap] = useState<Record<number, boolean>>({});
 
-  // Start Hero hole cards face-down for tactile squeeze when a new hand deals (unless FX is off)
+  // Start Hero hole cards face-down for tactile squeeze when a new hand deals
   useEffect(() => {
     setRevealedMap({});
   }, [handNumber]);
@@ -78,7 +76,6 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
   const holeCount = seat?.holeCards?.length ?? 0;
   const allHeroCardsRevealed =
     !isHero ||
-    fxLevel === 'off' ||
     street === 'SHOWDOWN' ||
     street === 'WAITING' ||
     isFoldedForReveal ||
@@ -176,7 +173,7 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
               const isWinCard = winningCardKeys.size > 0 && winningCardKeys.has(cardKey(card));
               const canSqueeze = isHero && !isFolded && street !== 'SHOWDOWN' && street !== 'WAITING';
               const isCardRevealed =
-                fxLevel === 'off' || street === 'SHOWDOWN' || isFolded || Boolean(revealedMap[i]);
+                street === 'SHOWDOWN' || isFolded || Boolean(revealedMap[i]);
 
               if (canSqueeze) {
                 return (
