@@ -12,8 +12,6 @@ import {
   RotateCcw,
   Send,
   Settings,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
 import type {
   ActionKind,
@@ -24,6 +22,8 @@ import type {
 } from '../poker/types';
 import {
   detectDoubleTap,
+  getDealerPuckAnchor,
+  getDealerShoeOrigin,
   getPotClinkIntensity,
   getTableHeatLevel,
   maskHoldemHandHint,
@@ -52,8 +52,15 @@ import {
   TableRippleLayer,
 } from './CasinoAtmosphere';
 import type { TableRippleItem } from './CasinoAtmosphere';
+import { AudioControlButton } from './AudioControls';
 import { ChipStack, PotChipPile } from './ChipStack';
 import { DramaticOverlay } from './DramaticOverlay';
+import {
+  DealerPuck,
+  DealerShoe,
+  PhysicalFeltLayers,
+  TurnSpotlight,
+} from './PhysicalTable';
 import { PlayerSeat } from './PlayerSeat';
 import { SideRankingsPanel } from './SideRankingsPanel';
 import { TableMotionLayer, getOvalSeatAnchor } from './TableMotionLayer';
@@ -348,9 +355,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
     if (snapshot.handNumber > prev.handNumber) {
       pokerSound.playCardDeal(0);
       pokerSound.playCardDeal(1);
-      const dealerIdx = snapshot.seats.findIndex((s) => Boolean(s?.isDealer));
-      const dealerVis = dealerIdx >= 0 ? (dealerIdx - anchorSeatIndex + maxSeats) % maxSeats : 3;
-      const origin = dealerIdx >= 0 ? getOvalSeatAnchor(dealerVis, maxSeats) : { x: 50, y: 24 };
+      const origin = getDealerShoeOrigin('playing');
       const dealItems: Omit<FlightItem, 'id'>[] = [];
       let delay = 0;
       for (let v = 0; v < maxSeats; v++) {
@@ -772,14 +777,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
           <FxToggleButton tone="emerald" />
           <LoungeAudioToggle muted={muted} tone="emerald" />
 
-          <button
-            type="button"
-            onClick={onToggleMuted}
-            aria-label={muted ? '효과음 켜기' : '효과음 끄기'}
-            className="rounded-lg border border-white/15 bg-[#0E1B16] p-1.5 short:p-1 text-[#D4DDD8] hover:bg-white/10 transition-colors"
-          >
-            {muted ? <VolumeX className="h-4 w-4 text-rose-400" /> : <Volume2 className="h-4 w-4 text-[#D4AF37]" />}
-          </button>
+          <AudioControlButton muted={muted} onToggleMuted={onToggleMuted} tone="emerald" />
 
           <button
             type="button"
@@ -797,9 +795,10 @@ export const PokerTable: React.FC<PokerTableProps> = ({
         <main className="relative flex flex-1 items-center justify-center px-3 py-8 sm:px-8 lg:px-6 xl:px-10 sm:py-10 short:py-1 short:px-3 min-h-0 min-w-0">
         <div className="relative w-full max-w-[980px] h-full max-h-[500px] sm:max-h-[520px] short:max-h-full">
           <TableMotionLayer flights={flights} />
+          <DealerShoe variant="playing" />
           <GestureTipBadge text="팁: 빈 테이블 두 번 탭 = 체크" />
           {/* Outer Mahogany / Leather Rail */}
-          <div className="absolute inset-4 sm:inset-6 short:inset-y-2 short:inset-x-6 rounded-[180px] sm:rounded-[260px] bg-gradient-to-b from-[#3A2218] via-[#26160F] to-[#1A0E09] p-3 sm:p-4 short:p-2 shadow-[0_26px_64px_rgba(0,0,0,0.85),inset_0_2px_6px_rgba(255,220,170,0.16)] border border-[#5A3828]/60">
+          <div className="casino-leather-rail absolute inset-4 sm:inset-6 short:inset-y-2 short:inset-x-6 rounded-[180px] sm:rounded-[260px] p-3 sm:p-4 short:p-2 border border-[#5A3828]/60">
             <TableHeatRailGlow
               heatLevel={getTableHeatLevel(
                 snapshot.totalPot,
@@ -824,6 +823,22 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                 className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-90"
               />
               <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_40%,rgba(4,20,13,0.55)_100%)]" />
+              <PhysicalFeltLayers variant="emerald" />
+              {(() => {
+                const turnIdx = snapshot.seats.findIndex((s) => Boolean(s?.isTurn));
+                const turnVis = turnIdx >= 0 ? (turnIdx - anchorSeatIndex + maxSeats) % maxSeats : -1;
+                const turnPos = turnVis >= 0 ? getOvalSeatAnchor(turnVis, maxSeats) : { x: 50, y: 50 };
+                const dealerIdx = snapshot.seats.findIndex((s) => Boolean(s?.isDealer));
+                const dealerVis = dealerIdx >= 0 ? (dealerIdx - anchorSeatIndex + maxSeats) % maxSeats : -1;
+                const dealerPos = dealerVis >= 0 ? getOvalSeatAnchor(dealerVis, maxSeats) : { x: 50, y: 18 };
+                const puckPos = getDealerPuckAnchor(dealerPos.x, dealerPos.y);
+                return (
+                  <>
+                    <TurnSpotlight xPct={turnPos.x} yPct={turnPos.y} active={turnVis >= 0 && snapshot.street !== 'WAITING'} />
+                    <DealerPuck xPct={puckPos.x} yPct={puckPos.y} visible={dealerVis >= 0 && snapshot.street !== 'WAITING'} />
+                  </>
+                );
+              })()}
 
               {/* Center Community Zone */}
               <div className={`relative flex h-full w-full flex-col items-center justify-center px-4 ${tableThud ? 'animate-table-thud' : ''}`}>

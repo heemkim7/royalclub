@@ -7,6 +7,9 @@ import {
   getPotChipTowerSpec,
   getPotClinkIntensity,
   getTableHeatLevel,
+  getDealerPuckAnchor,
+  getDealerShoeOrigin,
+  getSeatChipStackSpec,
   maskHoldemHandHint,
   maskSevenPokerHandHint,
   resolveHwatuTease,
@@ -14,6 +17,7 @@ import {
   resolvePlayingCardTease,
   resolveSeotdaStampLabel,
   screenXToPan,
+  shouldBlackjackDealerPeek,
   shouldShowOpponentTell,
 } from './casinoStageLogic.ts';
 
@@ -112,6 +116,44 @@ test('squeeze tease resolvers classify premium vs dull cards accurately', () => 
   assert.equal(resolveHwatuTease({ month: 3, isGwang: true }), 'gold');
   assert.equal(resolveHwatuTease({ month: 8, kind: 'pi' }), 'crimson');
   assert.equal(resolveHwatuTease({ month: 4, kind: 'pi' }), 'dull');
+});
+
+test('shouldBlackjackDealerPeek is true only for Ace or ten-value upcards before the hole is shown', () => {
+  assert.equal(shouldBlackjackDealerPeek(14, false), true);
+  assert.equal(shouldBlackjackDealerPeek(13, false), true);
+  assert.equal(shouldBlackjackDealerPeek(10, false), true);
+  assert.equal(shouldBlackjackDealerPeek(9, false), false);
+  assert.equal(shouldBlackjackDealerPeek(14, true), false);
+  assert.equal(shouldBlackjackDealerPeek(null, false), false);
+});
+
+test('getSeatChipStackSpec grows multi-denomination columns with chip count', () => {
+  const empty = getSeatChipStackSpec(0, 100);
+  const small = getSeatChipStackSpec(180, 100);
+  const mid = getSeatChipStackSpec(2400, 100);
+  const rich = getSeatChipStackSpec(18000, 100);
+  assert.equal(empty.totalVisualChips, 0);
+  assert.ok(small.totalVisualChips >= 1);
+  assert.ok(small.totalVisualChips < mid.totalVisualChips);
+  assert.ok(mid.totalVisualChips < rich.totalVisualChips);
+  assert.ok(rich.columns.length >= 2);
+});
+
+test('getDealerShoeOrigin sits at the dealer rail for playing cards and hwatu decks', () => {
+  const playing = getDealerShoeOrigin('playing');
+  const hwatu = getDealerShoeOrigin('hwatu');
+  assert.ok(playing.x > 30 && playing.x < 45);
+  assert.ok(playing.y <= 22);
+  assert.ok(hwatu.x > 30 && hwatu.x < 45);
+  assert.ok(hwatu.y <= 22);
+});
+
+test('getDealerPuckAnchor parks the button beside the dealer seat, not between cards', () => {
+  const hero = getDealerPuckAnchor(50, 86);
+  assert.ok(hero.x >= 70);
+  assert.ok(hero.y >= 86);
+  const top = getDealerPuckAnchor(50, 14);
+  assert.ok(top.y > 14);
 });
 
 test('resolveSeotdaStampLabel maps signature Seotda moments to compact calligraphy seals', () => {

@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import type { HwatuCard } from '../games/hwatuDeck';
+import { CardSpecularSheen } from './PhysicalTable';
 
 interface HwatuCardViewProps {
   card?: HwatuCard | null;
@@ -53,11 +54,21 @@ export const HwatuCardView: React.FC<HwatuCardViewProps> = ({
   className = '',
 }) => {
   const sizeCls = SIZE_CLS[size];
+  const [sheen, setSheen] = useState({ x: 36, y: 22 });
+  const trackSheen = (e: React.PointerEvent<HTMLElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    setSheen({
+      x: ((e.clientX - rect.left) / rect.width) * 100,
+      y: ((e.clientY - rect.top) / rect.height) * 100,
+    });
+  };
 
   if (faceDown || !card) {
     return (
       <div
-        className={`relative overflow-hidden border border-[#F59E0B]/45 bg-[#7F1D1D] shadow-[0_6px_14px_rgba(0,0,0,0.52)] select-none ${sizeCls} ${
+        onPointerMove={trackSheen}
+        className={`relative overflow-hidden border border-[#F59E0B]/45 bg-[#7F1D1D] shadow-[0_8px_16px_rgba(0,0,0,0.58),0_2px_0_rgba(0,0,0,0.32)] select-none ${sizeCls} ${
           dimmed ? 'opacity-45' : ''
         } ${className}`}
         aria-label="화투 뒷면"
@@ -69,6 +80,7 @@ export const HwatuCardView: React.FC<HwatuCardViewProps> = ({
           className="h-full w-full object-cover scale-[1.58]"
         />
         <div className="pointer-events-none absolute inset-[2px] rounded-[inherit] border border-[#FDE047]/35" />
+        <CardSpecularSheen x={sheen.x} y={sheen.y} />
       </div>
     );
   }
@@ -91,11 +103,13 @@ export const HwatuCardView: React.FC<HwatuCardViewProps> = ({
       {...(clickable ? { type: 'button' as const, onClick } : {})}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
+      onPointerMove={trackSheen}
       aria-label={`${card.month}월 ${card.titleKo}`}
       className={`relative overflow-hidden border bg-white select-none transition-transform duration-150 ${sizeCls} ${stateCls} ${interactiveCls} ${
         dimmed ? 'opacity-45 saturate-75' : ''
       } ${className}`}
     >
+      <CardSpecularSheen x={sheen.x} y={sheen.y} />
       <img
         src={`/src/assets/hwatu/${card.id}.jpg`}
         alt={`${card.month}월 ${card.titleKo}`}

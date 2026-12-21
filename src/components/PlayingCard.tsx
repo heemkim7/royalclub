@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { rankToLabel } from '../poker/evaluator';
 import type { Card, Suit } from '../poker/types';
+import { CardSpecularSheen } from './PhysicalTable';
 
 interface PlayingCardProps {
   card?: Card | null;
@@ -90,11 +91,21 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
   className = '',
 }) => {
   const sizeCls = SIZE_CLASSES[size];
+  const [sheen, setSheen] = useState({ x: 38, y: 24 });
+  const trackSheen = (e: React.PointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    setSheen({
+      x: ((e.clientX - rect.left) / rect.width) * 100,
+      y: ((e.clientY - rect.top) / rect.height) * 100,
+    });
+  };
 
   if (faceDown || !card) {
     return (
       <div
-        className={`relative overflow-hidden border border-[#D4AF37]/50 bg-[#5C0F1B] shadow-[0_6px_14px_rgba(0,0,0,0.48)] select-none ${sizeCls} ${
+        onPointerMove={trackSheen}
+        className={`relative overflow-hidden border border-[#D4AF37]/50 bg-[#5C0F1B] shadow-[0_8px_16px_rgba(0,0,0,0.55),0_2px_0_rgba(0,0,0,0.35)] select-none ${sizeCls} ${
           dimmed ? 'opacity-45' : ''
         } ${className}`}
         aria-label="뒷면 카드"
@@ -106,6 +117,7 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
           className="h-full w-full object-cover scale-[1.32]"
         />
         <div className="pointer-events-none absolute inset-[2px] rounded-[inherit] border border-[#F5E0A3]/35" />
+        <CardSpecularSheen x={sheen.x} y={sheen.y} />
       </div>
     );
   }
@@ -115,13 +127,15 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
 
   return (
     <div
-      className={`relative flex flex-col justify-between bg-gradient-to-b from-[#FFFFFF] to-[#F3EFE6] border select-none transition-transform duration-200 ${sizeCls} ${
+      onPointerMove={trackSheen}
+      className={`relative flex flex-col justify-between overflow-hidden bg-gradient-to-b from-[#FFFFFF] to-[#F3EFE6] border select-none transition-transform duration-200 ${sizeCls} ${
         highlighted
-          ? 'border-[#E6C15A] ring-2 ring-[#E6C15A] -translate-y-1.5 shadow-[0_10px_24px_rgba(212,175,55,0.42)]'
-          : 'border-[#D7D2C6] shadow-[0_6px_16px_rgba(0,0,0,0.45)]'
+          ? 'border-[#E6C15A] ring-2 ring-[#E6C15A] -translate-y-1.5 shadow-[0_12px_26px_rgba(212,175,55,0.42),0_3px_0_rgba(0,0,0,0.28)]'
+          : 'border-[#D7D2C6] shadow-[0_8px_18px_rgba(0,0,0,0.5),0_2px_0_rgba(0,0,0,0.28)]'
       } ${dimmed ? 'opacity-45 saturate-75' : ''} ${className}`}
       aria-label={`${rankLabel}${card.suit}`}
     >
+      <CardSpecularSheen x={sheen.x} y={sheen.y} />
       {/* Top-left rank & suit */}
       <div
         className={`flex flex-col items-center self-start ${

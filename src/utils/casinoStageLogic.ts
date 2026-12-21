@@ -28,6 +28,73 @@ export function screenXToPan(xPercent: number): number {
 }
 
 /**
+ * Blackjack dealer peek suspense: Ace or any 10-value upcard while the hole card is still down.
+ */
+export function shouldBlackjackDealerPeek(
+  upRank: number | null | undefined,
+  holeRevealed: boolean
+): boolean {
+  if (holeRevealed || upRank == null || !Number.isFinite(upRank)) return false;
+  return upRank === 14 || upRank >= 10;
+}
+
+export interface SeatChipStackSpec {
+  columns: PotChipColumnSpec[];
+  totalVisualChips: number;
+}
+
+/**
+ * Visible multi-denomination chip columns beside a seat, scaled to remaining stack.
+ */
+export function getSeatChipStackSpec(chips: number, baseUnit = 100): SeatChipStackSpec {
+  const safeChips = Math.max(0, Math.floor(chips));
+  const safeBase = Math.max(10, Math.floor(baseUnit));
+  if (safeChips <= 0) return { columns: [], totalVisualChips: 0 };
+
+  const ratio = safeChips / safeBase;
+  let columns: PotChipColumnSpec[];
+  if (ratio < 4) {
+    columns = [{ chipValue: 50, count: Math.max(2, Math.min(4, Math.ceil(ratio) + 1)) }];
+  } else if (ratio < 18) {
+    columns = [
+      { chipValue: 100, count: 4 },
+      { chipValue: 50, count: 3 },
+    ];
+  } else if (ratio < 60) {
+    columns = [
+      { chipValue: 500, count: 5 },
+      { chipValue: 100, count: 4 },
+      { chipValue: 50, count: 3 },
+    ];
+  } else {
+    columns = [
+      { chipValue: 1000, count: 6 },
+      { chipValue: 500, count: 5 },
+      { chipValue: 100, count: 4 },
+    ];
+  }
+  return {
+    columns,
+    totalVisualChips: columns.reduce((sum, col) => sum + col.count, 0),
+  };
+}
+
+/** Dealer shoe / hwatu deck origin near the top rail, used as the launch point for dealt cards. */
+export function getDealerShoeOrigin(kind: 'playing' | 'hwatu' = 'playing'): { x: number; y: number } {
+  return kind === 'hwatu' ? { x: 36, y: 16 } : { x: 36, y: 15 };
+}
+
+/** Place the dealer puck beside a seat so it never sits between hole cards. */
+export function getDealerPuckAnchor(seatX: number, seatY: number): { x: number; y: number } {
+  if (seatY >= 70) {
+    return { x: Math.min(84, seatX + 24), y: Math.min(92, seatY + 4) };
+  }
+  const x = seatX > 50 ? Math.max(18, seatX - 12) : Math.min(82, seatX + 12);
+  const y = seatY <= 30 ? seatY + 12 : seatY;
+  return { x, y };
+}
+
+/**
  * Compute physical multi-column pot chip tower specs scaling clearly with pot size.
  */
 export function getPotChipTowerSpec(totalPot: number, baseUnit = 100): PotChipTowerSpec {

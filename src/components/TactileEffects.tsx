@@ -679,7 +679,7 @@ const SqueezeCardSurface: React.FC<SqueezeWrapperProps> = ({
       {showHint && peel < 0.12 && (
         <span
           aria-hidden="true"
-          className="animate-squeeze-hint pointer-events-none absolute bottom-2 left-1/2 z-20 whitespace-nowrap rounded border border-[#F5E0A3]/75 bg-black/88 px-1.5 py-[1px] text-[9px] font-extrabold text-[#FFF3CC] shadow-md"
+          className="animate-squeeze-hint pointer-events-none absolute bottom-[calc(100%+3px)] left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded border border-[#F5E0A3]/75 bg-black/88 px-1.5 py-[1px] text-[9px] font-extrabold text-[#FFF3CC] shadow-md"
         >
           {hintText}
         </span>

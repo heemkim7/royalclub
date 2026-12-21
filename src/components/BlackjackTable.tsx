@@ -11,8 +11,6 @@ import {
   Settings,
   Sparkles,
   UserPlus,
-  Volume2,
-  VolumeX,
   X,
 } from 'lucide-react';
 import { evaluateBlackjackHand } from '../games/blackjack';
@@ -22,8 +20,10 @@ import type { SeatReaction } from '../poker/types';
 import {
   detectDoubleTap,
   detectHorizontalSwipe,
+  getDealerShoeOrigin,
   getPotClinkIntensity,
   screenXToPan,
+  shouldBlackjackDealerPeek,
 } from '../utils/casinoStageLogic';
 import type { TapPoint } from '../utils/casinoStageLogic';
 import { resolveBlackjackCutin } from '../utils/dramaticTriggers';
@@ -40,7 +40,15 @@ import {
   TableRippleLayer,
 } from './CasinoAtmosphere';
 import type { TableRippleItem } from './CasinoAtmosphere';
+import { AudioControlButton } from './AudioControls';
 import { DramaticOverlay } from './DramaticOverlay';
+import {
+  BlackjackPeekCue,
+  DealerShoe,
+  PhysicalFeltLayers,
+  SeatChipTower,
+  TurnSpotlight,
+} from './PhysicalTable';
 import { SideRankingsPanel } from './SideRankingsPanel';
 import { TableMotionLayer } from './TableMotionLayer';
 import type { FlightItem } from './TableMotionLayer';
@@ -255,8 +263,8 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
       for (let i = 0; i < Math.min(seatCount, 5); i++) {
         dealItems.push({
           kind: 'card',
-          fromX: 50,
-          fromY: 22,
+          fromX: getDealerShoeOrigin('playing').x,
+          fromY: getDealerShoeOrigin('playing').y,
           toX: 18 + (i * 64) / Math.max(1, Math.min(seatCount, 5) - 1 || 1),
           toY: 64,
           delayMs: i * 65,
@@ -422,6 +430,11 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
       {/* Main Table Stage */}
       <div className="relative flex flex-1 min-w-0 flex-col justify-between overflow-hidden">
         <TableMotionLayer flights={flights} />
+        <TurnSpotlight
+          xPct={50}
+          yPct={snapshot.phase === 'DEALER_TURN' ? 24 : 70}
+          active={snapshot.phase === 'PLAYING' || snapshot.phase === 'DEALER_TURN'}
+        />
         {/* Casino Blackjack Felt Backdrop */}
         <div className="pointer-events-none absolute inset-0">
           <img
@@ -432,6 +445,7 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
           />
           <div className="absolute inset-0 bg-gradient-to-b from-[#040D09]/85 via-[#071F15]/60 to-[#040B08]/95" />
           <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(212,175,55,0.12),transparent_65%)]" />
+          <PhysicalFeltLayers variant="blackjack" />
         </div>
 
         {/* Top Header */}
@@ -480,14 +494,7 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
             </button>
             <FxToggleButton tone="emerald" />
             <LoungeAudioToggle muted={muted} tone="emerald" />
-            <button
-              type="button"
-              onClick={onToggleMuted}
-              aria-label={muted ? '소리 켜기' : '음소거'}
-              className="rounded-lg border border-white/15 bg-[#0C1D16] p-2 text-[#D4DDD8] hover:border-[#D4AF37]/50"
-            >
-              {muted ? <VolumeX className="h-4 w-4 text-rose-400" /> : <Volume2 className="h-4 w-4 text-[#D4AF37]" />}
-            </button>
+            <AudioControlButton muted={muted} onToggleMuted={onToggleMuted} tone="emerald" />
             <button
               type="button"
               onClick={onOpenSettings}
@@ -544,8 +551,12 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
                 labelClassName="-top-14 sm:-top-11"
               />
             )}
+            <BlackjackPeekCue
+              active={shouldBlackjackDealerPeek(snapshot.dealerCards[0]?.rank, snapshot.dealerHoleRevealed)}
+            />
 
-            <div className="flex items-center gap-2 text-[11px] font-bold tracking-[0.16em] text-[#D4AF37] uppercase">
+            <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] font-bold tracking-[0.16em] text-[#D4AF37] uppercase">
+              <DealerShoe variant="playing" placement="inline" />
               <span>ROYAL DEALER · 17 스탠드</span>
               {snapshot.dealerEval && (
                 <span
@@ -660,6 +671,7 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
                       {isMe && seat.chips > 0 && (
                         <ChipTrickStack enabled={!isMyPlayTurn && !isMyBettingTurn} pan={0} />
                       )}
+                      <SeatChipTower chips={seat.chips} baseUnit={Math.max(10, snapshot.ante)} compact />
                       <span className="font-mono-num text-xs font-extrabold text-[#F5E0A3]">
                         {seat.chips.toLocaleString()}
                       </span>
@@ -704,6 +716,8 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
                               <div className="flex items-center justify-between gap-1 text-[10px] mb-1.5">
                                 <span className="font-mono-num font-bold text-[#D4AF37]">
                                   베팅 {hand.bet.toLocaleString()}
+                                  {hand.doubled ? ' · ×2' : ''}
+                                  {seat.hands.length > 1 ? ` · 핸드 ${hIdx + 1}` : ''}
                                 </span>
                                 <span
                                   className={`rounded px-1.5 py-0.5 font-extrabold ${
@@ -719,6 +733,8 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
                               </div>
                               <div
                                 data-bj-hero-cards={isMe ? 'true' : undefined}
+                                data-bj-split={seat.hands.length > 1 ? 'true' : undefined}
+                                data-bj-double={hand.doubled ? 'true' : undefined}
                                 onPointerDown={
                                   isMe && activeHand && snapshot.canStand
                                     ? (e) => {
