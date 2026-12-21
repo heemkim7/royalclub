@@ -4,6 +4,14 @@ import type { GameType } from '../games/registry';
 import type { AnyGameSnapshot, CreateRoomPayload } from '../games/snapshotTypes';
 import type { ActionKind, SeatReaction } from '../poker/types';
 import { isAllowedThrowProp, type ThrowPropId } from '../utils/tableUxLogic';
+import { isRoomNotFoundError, resolveRoomLossRecovery } from '../utils/roomRecovery';
+
+interface ActiveRoomSession {
+  roomId: string;
+  playerName: string;
+  gameType?: GameType;
+  practice?: boolean;
+}
 
 export interface LiveThrowEvent {
   id: string;
@@ -69,17 +77,19 @@ function removeSeatSession(roomId: string): void {
   }
 }
 
-function getInitialActiveRoom(): { roomId: string; playerName: string } | null {
+function getInitialActiveRoom(): ActiveRoomSession | null {
   try {
     const params = new URLSearchParams(window.location.search);
     if (params.get('room') || params.get('autostart') === '1') return null;
     const raw = localStorage.getItem(ACTIVE_ROOM_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as { roomId?: string; playerName?: string };
+    const parsed = JSON.parse(raw) as ActiveRoomSession;
     if (parsed?.roomId && getSavedSeatToken(parsed.roomId)) {
       return {
         roomId: parsed.roomId.toUpperCase().trim(),
         playerName: (parsed.playerName || '플레이어').trim(),
+        gameType: parsed.gameType,
+        practice: Boolean(parsed.practice),
       };
     }
   } catch {
@@ -88,7 +98,7 @@ function getInitialActiveRoom(): { roomId: string; playerName: string } | null {
   return null;
 }
 
-function saveActiveRoom(room: { roomId: string; playerName: string } | null): void {
+function saveActiveRoom(room: ActiveRoomSession | null): void {
   try {
     if (!room) {
       localStorage.removeItem(ACTIVE_ROOM_KEY);
@@ -142,7 +152,8 @@ export function usePokerSocket() {
 
   const wsRef = useRef<WebSocket | null>(null);
   const queueRef = useRef<string[]>([]);
-  const lastRoomRef = useRef<{ roomId: string; playerName: string } | null>(getInitialActiveRoom());
+  const lastRoomRef = useRef<ActiveRoomSession | null>(getInitialActiveRoom());
+  const snapshotRef = useRef<AnyGameSnapshot | null>(null);
   const playerIdRef = useRef<string>('');
   const clientInstanceIdRef = useRef<string>(
     `c-${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`
@@ -227,7 +238,12 @@ export function usePokerSocket() {
               playerName: name,
               updatedAt: Date.now(),
             });
-            lastRoomRef.current = { roomId, playerName: name };
+            lastRoomRef.current = {
+              roomId,
+              playerName: name,
+              gameType: lastRoomRef.current?.gameType,
+              practice: Boolean(lastRoomRef.current?.practice),
+            };
             saveActiveRoom(lastRoomRef.current);
           }
         } else if (data.type === 'state') {
@@ -236,6 +252,7 @@ export function usePokerSocket() {
             playerIdRef.current = snap.youPlayerId;
             setPlayerId(snap.youPlayerId);
           }
+          snapshotRef.current = snap;
           setSnapshot(snap);
           const resolvedPid = snap.youPlayerId || playerIdRef.current;
           const resolvedName =
@@ -245,6 +262,8 @@ export function usePokerSocket() {
           lastRoomRef.current = {
             roomId: snap.roomId,
             playerName: resolvedName,
+            gameType: snap.gameType,
+            practice: Boolean(lastRoomRef.current?.practice),
           };
           saveActiveRoom(lastRoomRef.current);
         } else if (data.type === 'throw_prop' && data.throwEvent) {
@@ -270,10 +289,37 @@ export function usePokerSocket() {
           catchMindDrawListenersRef.current.forEach((cb) => cb(op));
         } else if (data.type === 'error') {
           const msgText = String(data.message || '오류가 발생했습니다.');
-          if (msgText.includes('찾을 수 없습니다') && lastRoomRef.current?.roomId) {
-            removeSeatSession(lastRoomRef.current.roomId);
+          const errorCode = typeof data.code === 'string' ? data.code : null;
+          if (isRoomNotFoundError(msgText, errorCode)) {
+            const lost = lastRoomRef.current;
+            const recovery = resolveRoomLossRecovery({
+              practice: Boolean(lost?.practice),
+              gameType: snapshotRef.current?.gameType || lost?.gameType,
+              playerName: lost?.playerName,
+            });
+            if (lost?.roomId) removeSeatSession(lost.roomId);
             lastRoomRef.current = null;
             saveActiveRoom(null);
+            snapshotRef.current = null;
+            setSnapshot(null);
+            if (recovery.action === 'restart_practice') {
+              setErrorMessage('테이블 연결이 초기화되어 새 연습 테이블을 준비합니다.');
+              sendRaw({
+                type: 'quick_practice',
+                gameType: recovery.gameType,
+                playerName: recovery.playerName,
+              });
+              lastRoomRef.current = {
+                roomId: '',
+                playerName: recovery.playerName,
+                gameType: recovery.gameType,
+                practice: true,
+              };
+            } else {
+              setErrorMessage('방을 찾을 수 없습니다. 로비로 돌아갑니다.');
+            }
+            setTimeout(() => setErrorMessage(null), 4000);
+            return;
           }
           setErrorMessage(msgText);
           setTimeout(() => setErrorMessage(null), 4000);
@@ -344,7 +390,7 @@ export function usePokerSocket() {
       initialBots = 0
     ) => {
       saveNickname(playerName);
-      lastRoomRef.current = { roomId: '', playerName };
+      lastRoomRef.current = { roomId: '', playerName, gameType, practice: false };
       sendRaw({ type: 'create_room', gameType, playerName, settings, initialBots });
     },
     [sendRaw]
@@ -353,7 +399,7 @@ export function usePokerSocket() {
   const quickPractice = useCallback(
     (gameType: GameType, playerName: string) => {
       saveNickname(playerName);
-      lastRoomRef.current = { roomId: '', playerName };
+      lastRoomRef.current = { roomId: '', playerName, gameType, practice: true };
       sendRaw({ type: 'quick_practice', gameType, playerName });
     },
     [sendRaw]
@@ -363,7 +409,7 @@ export function usePokerSocket() {
     (roomId: string, playerName: string) => {
       const cleanRoomId = roomId.toUpperCase().trim();
       saveNickname(playerName);
-      lastRoomRef.current = { roomId: cleanRoomId, playerName };
+      lastRoomRef.current = { roomId: cleanRoomId, playerName, practice: false };
       saveActiveRoom(lastRoomRef.current);
       const seatToken = getSavedSeatToken(cleanRoomId);
       sendRaw({ type: 'join_room', roomId: cleanRoomId, playerName, seatToken });
@@ -377,6 +423,7 @@ export function usePokerSocket() {
     lastRoomRef.current = null;
     saveActiveRoom(null);
     sendRaw({ type: 'leave_room' });
+    snapshotRef.current = null;
     setSnapshot(null);
   }, [sendRaw, snapshot?.roomId]);
 

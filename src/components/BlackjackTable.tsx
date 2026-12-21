@@ -52,6 +52,7 @@ import {
 import { SideRankingsPanel } from './SideRankingsPanel';
 import { TableMotionLayer } from './TableMotionLayer';
 import type { FlightItem } from './TableMotionLayer';
+import { BetAmountInput } from './BetAmountInput';
 import { FlipCard3D, ImpactBurst, SqueezePlayingCard } from './TactileEffects';
 import { TableHeaderExit } from './TableHeaderExit';
 import {
@@ -956,21 +957,26 @@ export const BlackjackTable: React.FC<BlackjackTableProps> = ({
                     {preset.toLocaleString()}
                   </button>
                 ))}
-                <input
-                  type="number"
-                  aria-label="직접 베팅 금액"
+                <BetAmountInput
+                  value={betAmount}
                   min={minBet}
                   max={maxMyBet}
-                  step={Math.max(10, Math.floor(minBet / 2))}
-                  value={betAmount}
-                  onChange={(e) => setBetAmount(Math.max(minBet, Math.min(maxMyBet, Number(e.target.value) || minBet)))}
+                  onCommit={setBetAmount}
+                  ariaLabel="직접 베팅 금액"
                   className="w-24 rounded-lg border border-white/15 bg-[#050E0A] px-2.5 py-1.5 text-xs font-mono-num font-bold text-[#F5E0A3] focus:border-[#D4AF37] focus:outline-none"
                 />
               </div>
               <button
                 type="button"
                 data-bj-confirm-bet="true"
-                onClick={() => onConfirmBet(betAmount)}
+                onClick={() => {
+                  const input = document.querySelector('[data-bet-amount-input="true"]') as HTMLInputElement | null;
+                  const amount = input
+                    ? Math.max(minBet, Math.min(maxMyBet, Number(input.value) || minBet))
+                    : betAmount;
+                  setBetAmount(amount);
+                  onConfirmBet(amount);
+                }}
                 className="min-h-[44px] rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#F0CD63] px-5 py-2.5 text-sm font-extrabold text-[#09120E] shadow-lg hover:brightness-110 active:scale-95 transition-all whitespace-nowrap"
               >
                 베팅 확정 ({betAmount.toLocaleString()})

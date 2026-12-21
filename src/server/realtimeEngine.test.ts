@@ -1097,6 +1097,25 @@ test('Indian Poker RealtimeEngine: hides only own card during BETTING, spectator
   }
 });
 
+test('join_room for a missing room returns ROOM_NOT_FOUND without crashing', () => {
+  const engine = new RealtimeEngine({ pingIntervalMs: 0 });
+  try {
+    const client = connectClient(engine);
+    sendMsg(client.handle, {
+      type: 'join_room',
+      roomId: 'ZZZZZZ',
+      playerName: '재접속',
+      clientSeq: 1,
+    });
+    const err = client.ws.latestOf<{ message: string; code?: string }>('error');
+    assert.ok(err);
+    assert.equal(err.code, 'ROOM_NOT_FOUND');
+    assert.match(err.message, /찾을 수 없습니다/);
+  } finally {
+    engine.dispose();
+  }
+});
+
 test('throw_prop broadcasts allowlisted props and rejects invalid payloads, spectators, and rapid repeats', () => {
   const engine = new RealtimeEngine({ pingIntervalMs: 0 });
   try {

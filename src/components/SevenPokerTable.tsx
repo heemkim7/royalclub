@@ -61,6 +61,7 @@ import { PlayingCard } from './PlayingCard';
 import { SideRankingsPanel } from './SideRankingsPanel';
 import { TableMotionLayer, getOvalSeatAnchor } from './TableMotionLayer';
 import type { FlightItem } from './TableMotionLayer';
+import { BetAmountInput } from './BetAmountInput';
 import { FlipCard3D, ImpactBurst, SqueezePlayingCard } from './TactileEffects';
 import { TableHeaderExit } from './TableHeaderExit';
 import {
@@ -1057,6 +1058,14 @@ export const SevenPokerTable: React.FC<SevenPokerTableProps> = ({
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
                     </button>
+                    <BetAmountInput
+                      value={raiseAmount}
+                      min={valid.minRaiseTo}
+                      max={valid.maxRaiseTo}
+                      onCommit={setRaiseAmount}
+                      ariaLabel="직접 베팅 금액"
+                      className="w-[4.8rem] rounded border border-white/15 bg-[#0D1A14] px-1.5 py-1 text-[11px] font-mono-num font-bold text-[#F5E0A3] focus:border-[#D4AF37] focus:outline-none"
+                    />
                   </div>
                 )}
 

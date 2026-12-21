@@ -2901,7 +2901,11 @@ export class RealtimeEngine {
       const playerName = String(msg.playerName || '플레이어').trim().slice(0, 18) || '플레이어';
       const room = this.rooms.get(roomId);
       if (!room) {
-        this.sendJson(ws, { type: 'error', message: `방 코드 '${roomId}'를 찾을 수 없습니다.` });
+        this.sendJson(ws, {
+          type: 'error',
+          code: 'ROOM_NOT_FOUND',
+          message: `방 코드 '${roomId}'를 찾을 수 없습니다.`,
+        });
         return;
       }
 

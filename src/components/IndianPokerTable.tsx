@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, HelpCircle, Play, Users } from 'lucide-react';
 import type { IndianPokerPublicSeat, IndianPokerSnapshot } from '../games/snapshotTypes';
 import type { ActionKind } from '../poker/types';
+import { BetAmountInput } from './BetAmountInput';
 import { ImpactBurst } from './TactileEffects';
 
 interface IndianPokerTableProps {
@@ -343,9 +344,14 @@ export const IndianPokerTable: React.FC<IndianPokerTableProps> = ({
                 onChange={(e) => setRaiseAmount(Number(e.target.value))}
                 className="flex-1 accent-amber-400"
               />
-              <span className="w-20 text-right font-mono text-xs font-bold text-amber-300">
-                {Math.max(minRaiseTarget, Math.min(va.maxBetTo, raiseAmount)).toLocaleString()}
-              </span>
+              <BetAmountInput
+                value={Math.max(minRaiseTarget, Math.min(va.maxBetTo, raiseAmount))}
+                min={minRaiseTarget}
+                max={va.maxBetTo}
+                onCommit={setRaiseAmount}
+                ariaLabel="직접 베팅 금액"
+                className="w-20 rounded border border-amber-400/35 bg-slate-950 px-1.5 py-1 text-right font-mono text-xs font-bold text-amber-300 focus:border-amber-300 focus:outline-none"
+              />
               <button
                 type="button"
                 onClick={() =>
