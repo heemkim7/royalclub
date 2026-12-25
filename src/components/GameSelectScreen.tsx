@@ -25,6 +25,7 @@ interface GameSelectScreenProps {
   onCreateGameRoom: (gameType: GameType) => void;
   onJoinRoom: (roomId: string) => void;
   onOpenJoin: () => void;
+  onOpenHoldem3D: () => void;
   connected: boolean;
   pendingRoomCode: string | null;
 }
@@ -235,6 +236,7 @@ export const GameSelectScreen: React.FC<GameSelectScreenProps> = ({
   onCreateGameRoom,
   onJoinRoom,
   onOpenJoin,
+  onOpenHoldem3D,
   connected,
   pendingRoomCode,
 }) => {
@@ -475,6 +477,42 @@ export const GameSelectScreen: React.FC<GameSelectScreenProps> = ({
 
         {/* Playable Game Cards Grid */}
         <div className="mt-4 short:mt-3 grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {(category === 'all' || category === 'card') && (
+            <article
+              data-game-card="holdem3d"
+              className="group relative flex flex-col justify-between rounded-2xl border border-[#D4AF37]/35 bg-gradient-to-b from-[#1A140C]/95 to-[#08120E]/96 p-5 shadow-[0_14px_38px_rgba(0,0,0,0.65)] transition-all hover:border-[#D4AF37]/70 hover:-translate-y-0.5"
+            >
+              <div>
+                <div className="flex items-start justify-between gap-3">
+                  <svg viewBox="0 0 64 46" className="h-11 w-14 shrink-0" aria-hidden="true">
+                    <rect x="6" y="8" width="52" height="30" rx="8" fill="#0D3B28" stroke="#D4AF37" strokeWidth="1.6" />
+                    <circle cx="32" cy="23" r="7" fill="#C81E2B" />
+                    <path d="M18 16h8v14h-8zM38 16h8v14h-8z" fill="#FFFDF8" opacity="0.9" />
+                  </svg>
+                  <span className="rounded-md border border-[#D4AF37]/40 bg-[#D4AF37]/15 px-2 py-1 text-[11px] font-semibold text-[#F5E0A3] whitespace-nowrap">
+                    1인칭 · 로열 미라지
+                  </span>
+                </div>
+                <h2 className="mt-3.5 text-xl font-bold text-white tracking-tight">3D 홀덤</h2>
+                <div className="text-[11px] font-semibold tracking-wider uppercase text-[#8D9C94]">
+                  First-Person Royal Mirage Hold’em
+                </div>
+                <p className="mt-2.5 text-xs sm:text-sm leading-relaxed text-[#BCC7C1]">
+                  라스베이거스 로열 미라지 카지노 플로어에서 테이블 3에 앉아 즐기는 1인칭 텍사스 홀덤.
+                </p>
+              </div>
+              <div className="mt-5 pt-3 border-t border-white/10">
+                <button
+                  type="button"
+                  data-open-holdem3d="true"
+                  onClick={onOpenHoldem3D}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#D4AF37] px-3 py-2.5 text-xs font-bold text-[#09120E] shadow-md hover:bg-[#E2BE4C] active:scale-95 transition-all whitespace-nowrap"
+                >
+                  입장하기
+                </button>
+              </div>
+            </article>
+          )}
           {filteredGames.map((game) => (
             <article
               key={game.id}

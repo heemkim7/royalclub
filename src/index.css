@@ -20,6 +20,20 @@
   font-family: var(--font-display);
 }
 
+.holdem3d-root,
+.holdem3d-hud {
+  font-family: Pretendard, "Noto Sans KR", sans-serif;
+}
+
+.holdem3d-push {
+  animation: holdem3dPush 3.2s ease-out forwards;
+}
+
+@keyframes holdem3dPush {
+  from { transform: scale(1.08); }
+  to { transform: scale(1.18); }
+}
+
 .font-mono-num {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
