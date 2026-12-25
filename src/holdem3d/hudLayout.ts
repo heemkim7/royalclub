@@ -62,10 +62,18 @@ export function nameplatePlacement(
 ): { left: number; top: number; width: number; height: number } {
   const width = HUD_NAMEPLATE_WIDTH;
   const height = HUD_NAMEPLATE_HEIGHT;
-  // Sit beside the face, biased outward, and stay off the face itself.
-  const outward = faceX < viewportW * 0.5 ? faceX - width - 10 : faceX + 10;
+  // Portrait letterboxes the 16:9 plate. Park plates in the band under the table
+  // so they stay tied to each seat without covering faces or hole cards.
+  if (viewportH > viewportW) {
+    const plateH = viewportW * (720 / 1280);
+    const plateTop = (viewportH - plateH) / 2;
+    const left = Math.max(8, Math.min(viewportW - width - 8, faceX - width / 2));
+    const top = Math.min(viewportH - height - 72, plateTop + plateH + 8);
+    return { left, top, width, height };
+  }
+  const outward = faceX < viewportW * 0.5 ? faceX - width - 18 : faceX + 18;
   const left = Math.max(8, Math.min(viewportW - width - 8, outward));
-  const top = Math.max(58, Math.min(viewportH - height - 72, faceY + 28));
+  const top = Math.max(58, Math.min(viewportH - height - 72, faceY + 72));
   return { left, top, width, height };
 }
 
