@@ -417,6 +417,43 @@ export class Holdem3DWorld {
     }
   }
 
+  private addFeltLogo(): void {
+    const loader = new THREE.TextureLoader();
+    loader.load('/3d/textures/felt_albedo.webp', (tex) => {
+      const image = tex.image as CanvasImageSource & { width: number; height: number };
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.translate(canvas.width, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(image, 0, 0);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      for (let i = 0; i < pixels.data.length; i += 4) {
+        const r = pixels.data[i];
+        const g = pixels.data[i + 1];
+        const b = pixels.data[i + 2];
+        const gold = r > 110 && g > 80 && r >= g && g > b + 8;
+        pixels.data[i + 3] = gold ? 200 : 0;
+      }
+      ctx.putImageData(pixels, 0, 0);
+      const logo = new THREE.CanvasTexture(canvas);
+      logo.colorSpace = THREE.SRGBColorSpace;
+      logo.anisotropy = 4;
+      const mesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.78, 0.34),
+        new THREE.MeshBasicMaterial({ map: logo, transparent: true, depthWrite: false })
+      );
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(0, 0.0014, -0.04);
+      mesh.renderOrder = 1;
+      this.scene.add(mesh);
+      tex.dispose();
+    });
+  }
+
   startSitDown(): void {
     this.sitting = true;
     this.sitT = 0;
@@ -1325,7 +1362,11 @@ export class Holdem3DWorld {
       this.dealtKeys.clear();
       this.enqueueDeal(snapshot);
     } else if (snapshot.communityCards.length > prev.communityCards.length) {
-      void this.dealBoardCards(prev.communityCards.length, snapshot.communityCards.length);
+      this.pendingBoard = {
+        from: this.pendingBoard?.from ?? prev.communityCards.length,
+        to: snapshot.communityCards.length,
+      };
+      if (!this.dealing) void this.flushBoardDeal();
     }
 
     snapshot.seats.forEach((seat, idx) => {
@@ -1388,6 +1429,10 @@ export class Holdem3DWorld {
     const next = this.dealQueue.shift();
     if (!next) {
       this.dealing = false;
+      if (this.pendingBoard) {
+        void this.flushBoardDeal();
+        return;
+      }
       if (this.snapshot) {
         this.layoutCards(this.snapshot);
         this.layoutChips(this.snapshot);
@@ -1405,6 +1450,15 @@ export class Holdem3DWorld {
     if (this.disposed) return;
     this.flyCardToSeat(visual, round, release?.releasePoint ?? [0, 0, -0.31]);
     window.setTimeout(() => this.pumpDeal(), Math.round(((release?.duration ?? 3) - (release?.releaseTime ?? 1.4)) * 1000) + 80);
+  }
+
+  private pendingBoard: { from: number; to: number } | null = null;
+
+  private async flushBoardDeal(): Promise<void> {
+    const pending = this.pendingBoard;
+    if (!pending || this.dealing) return;
+    this.pendingBoard = null;
+    await this.dealBoardCards(pending.from, pending.to);
   }
 
   private async dealBoardCards(from: number, to: number): Promise<void> {
@@ -1440,8 +1494,30 @@ export class Holdem3DWorld {
     const view = this.makeCard(null, false);
     this.cards.push(view);
     const start = new THREE.Vector3(startPoint[0], 0.012, startPoint[2]);
+    const sweep = DEALER_RELEASES.deal_board.sweep ?? [];
+    const after = sweep.filter((point) => point.time > DEALER_RELEASES.deal_board.releaseTime);
     const [x, y, z] = communityCardAnchor(index);
-    this.animateFlight(view, start, new THREE.Vector3(x, y, z), 420);
+    const path = [
+      start,
+      ...after.map((point) => new THREE.Vector3(point.point[0], 0.012, point.point[2])),
+      new THREE.Vector3(x, y, z),
+    ];
+    this.animatePath(view, path, 520);
+  }
+
+  private animatePath(view: CardView, path: THREE.Vector3[], dur: number): void {
+    const t0 = performance.now();
+    const tick = () => {
+      const t = Math.min(1, (performance.now() - t0) / dur);
+      const scaled = t * (path.length - 1);
+      const i = Math.min(path.length - 2, Math.floor(scaled));
+      const local = scaled - i;
+      view.mesh.position.lerpVectors(path[i], path[i + 1], local);
+      view.mesh.position.y += Math.sin(t * Math.PI) * 0.02;
+      view.shadow.position.set(view.mesh.position.x, HOLDEM3D_CARD_SHADOW_Y, view.mesh.position.z);
+      if (t < 1 && !this.disposed) requestAnimationFrame(tick);
+    };
+    tick();
   }
 
   private flyCardToSeat(visual: number, round: number, startPoint: [number, number, number]): void {

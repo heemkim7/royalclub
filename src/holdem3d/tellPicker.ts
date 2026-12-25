@@ -1,5 +1,5 @@
-const WAITING = ['idle', 'neutral', 'glance_player', 'glance_chips'] as const;
-const FACING_BET = ['tank', 'glance_player', 'glance_chips', 'nervous'] as const;
+const WAITING = ['idle', 'neutral', 'glance_player', 'glance_chips', 'confident'] as const;
+const FACING_BET = ['tank', 'glance_player', 'glance_chips', 'nervous', 'confident'] as const;
 const FRIEND_SAFE = ['idle', 'neutral'] as const;
 
 export interface TellContext {

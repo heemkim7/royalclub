@@ -19,6 +19,7 @@ import {
   type SeatVideoId,
 } from '../../holdem3d/plateCalibration';
 import { fitPlate } from '../../holdem3d/plateLayout';
+import { differenceAlpha, type MatteState } from '../../holdem3d/seatMatte';
 import { pickIdleVariant, pickTell } from '../../holdem3d/tellPicker';
 import type { VideoBus } from '../../holdem3d/videoBus';
 
@@ -70,6 +71,9 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
   const fitRef = useRef(fitPlate(1280, 720));
   const queueRef = useRef(new ActionQueue());
   const seatVideoRef = useRef<Partial<Record<SeatVideoId, HTMLVideoElement>>>({});
+  const seatCanvasRef = useRef<Partial<Record<SeatVideoId, HTMLCanvasElement>>>({});
+  const plateImageRef = useRef<HTMLImageElement | null>(null);
+  const matteStateRef = useRef<Partial<Record<SeatVideoId, MatteState>>>({});
   const handsVideoRef = useRef<HTMLVideoElement | null>(null);
   const handsCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const handsRgbRef = useRef<HTMLVideoElement | null>(null);
@@ -203,11 +207,13 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
 
     const unsub = bus.subscribe((request) => startSeatClip(request.seat, request.clip, request.variant));
 
-    const onTime = (seatId: SeatVideoId, video: HTMLVideoElement) => {
+    const checkRelease = () => {
+      const video = seatVideoRef.current.dealer;
+      if (!video) return;
       const clip = video.dataset.clip || '';
       const release = DEALER_RELEASES[clip];
-      if (seatId !== 'dealer' || !release) return;
-      if (video.currentTime + 0.02 >= release.releaseTime && releasedRef.current !== clip) {
+      if (!release) return;
+      if (video.currentTime + 0.01 >= release.releaseTime && releasedRef.current !== clip) {
         releasedRef.current = clip;
         bus.notifyRelease(clip);
       }
@@ -234,12 +240,9 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
       const video = seatVideoRef.current[mask.id];
       if (!video) continue;
       returnIdle(mask.id);
-      const timeHandler = () => onTime(mask.id, video);
       const endedHandler = () => onEnded(mask.visualIndex, mask.id, video);
-      video.addEventListener('timeupdate', timeHandler);
       video.addEventListener('ended', endedHandler);
       cleanups.push(() => {
-        video.removeEventListener('timeupdate', timeHandler);
         video.removeEventListener('ended', endedHandler);
       });
     }
@@ -262,42 +265,74 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
           else startSeatClip(seat, clip);
         }
         scheduleTell();
-      }, 4200 + Math.random() * 2800);
+      }, 2200 + Math.random() * 1200);
     };
     scheduleTell();
 
     let raf = 0;
-    const drawHands = () => {
-      const canvas = handsCanvasRef.current;
-      const rgb = handsRgbRef.current;
-      const alpha = handsAlphaRef.current;
-      if (canvas && rgb && alpha && !prefersAlphaWebm() && rgb.readyState >= 2 && alpha.readyState >= 2) {
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.clearRect(0, 0, canvas.width, canvas.height);
-          ctx.drawImage(rgb, 0, 0, canvas.width, canvas.height);
-          const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
-          const maskCanvas = document.createElement('canvas');
-          maskCanvas.width = canvas.width;
-          maskCanvas.height = canvas.height;
-          const maskCtx = maskCanvas.getContext('2d');
-          if (maskCtx) {
-            maskCtx.drawImage(alpha, 0, 0, canvas.width, canvas.height);
-            const mask = maskCtx.getImageData(0, 0, canvas.width, canvas.height);
-            for (let i = 0; i < frame.data.length; i += 4) frame.data[i + 3] = mask.data[i];
-            ctx.putImageData(frame, 0, 0);
+    const drawMattes = () => {
+      checkRelease();
+      const plate = plateImageRef.current;
+      const fit = fitRef.current;
+      if (plate?.complete && plate.naturalWidth > 0) {
+        for (const mask of SEAT_MASKS) {
+          const video = seatVideoRef.current[mask.id];
+          const canvas = seatCanvasRef.current[mask.id];
+          if (!video || !canvas || video.readyState < 2) continue;
+          const box = mask.id === 'dealer' ? dealerBoxRef.current : mask;
+          const cssW = Math.max(2, Math.round(box.w * fit.scale));
+          const cssH = Math.max(2, Math.round(box.h * fit.scale));
+          if (canvas.width !== cssW || canvas.height !== cssH) {
+            canvas.width = cssW;
+            canvas.height = cssH;
           }
+          Object.assign(canvas.style, boxStyle({ ...box, feather: 0 }, fit));
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          if (!ctx) continue;
+          const w = Math.max(2, Math.round(box.w * 0.5));
+          const h = Math.max(2, Math.round(box.h * 0.5));
+          const work = document.createElement('canvas');
+          work.width = w;
+          work.height = h;
+          const workCtx = work.getContext('2d', { willReadFrequently: true });
+          if (!workCtx) continue;
+          workCtx.drawImage(video, 0, 0, w, h);
+          const clip = workCtx.getImageData(0, 0, w, h);
+          workCtx.drawImage(plate, box.x, box.y, box.w, box.h, 0, 0, w, h);
+          const platePx = workCtx.getImageData(0, 0, w, h);
+          const state = matteStateRef.current[mask.id] ?? { prev: null };
+          matteStateRef.current[mask.id] = state;
+          const matted = differenceAlpha(clip.data, platePx.data, w, h, state, 14);
+          const alphaCanvas = document.createElement('canvas');
+          alphaCanvas.width = w;
+          alphaCanvas.height = h;
+          const alphaCtx = alphaCanvas.getContext('2d');
+          if (!alphaCtx) continue;
+          const alphaPixels = new Uint8ClampedArray(matted.length);
+          for (let i = 0; i < matted.length; i += 4) {
+            alphaPixels[i] = 255;
+            alphaPixels[i + 1] = 255;
+            alphaPixels[i + 2] = 255;
+            alphaPixels[i + 3] = matted[i + 3];
+          }
+          alphaCtx.putImageData(new ImageData(alphaPixels, w, h), 0, 0);
+          ctx.clearRect(0, 0, cssW, cssH);
+          ctx.drawImage(video, 0, 0, cssW, cssH);
+          ctx.globalCompositeOperation = 'destination-in';
+          ctx.drawImage(alphaCanvas, 0, 0, cssW, cssH);
+          ctx.globalCompositeOperation = 'source-over';
         }
       }
-      raf = requestAnimationFrame(drawHands);
+      raf = requestAnimationFrame(drawMattes);
     };
-    if (!prefersAlphaWebm()) raf = requestAnimationFrame(drawHands);
+    raf = requestAnimationFrame(drawMattes);
 
     return () => {
       unsub();
       window.clearTimeout(tellTimer);
       cancelAnimationFrame(raf);
       cleanups.forEach((fn) => fn());
+      // The matte loop owns raf; hand drawing is unused on the backdrop slice.
     };
   }, [active, bus, slice]);
 
@@ -413,6 +448,14 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
         className="absolute"
         style={{ left: fit.left, top: fit.top, width: fit.width, height: fit.height }}
       />
+      <img
+        ref={(node) => {
+          plateImageRef.current = node;
+        }}
+        src={PLATE_SRC}
+        alt=""
+        className="hidden"
+      />
       {SEAT_MASKS.map((mask) => (
         <video
           key={mask.id}
@@ -420,11 +463,21 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
             if (node) seatVideoRef.current[mask.id] = node;
           }}
           data-seat-video={mask.id}
-          data-plate-box={JSON.stringify(mask.id === 'dealer' ? DEALER_IDLE_BOX : mask)}
           muted
           playsInline
           preload="auto"
-          style={boxStyle(mask.id === 'dealer' ? DEALER_IDLE_BOX : mask, fit)}
+          className="hidden"
+        />
+      ))}
+      {SEAT_MASKS.map((mask) => (
+        <canvas
+          key={`${mask.id}-matte`}
+          ref={(node) => {
+            if (node) seatCanvasRef.current[mask.id] = node;
+          }}
+          data-seat-matte={mask.id}
+          data-plate-box={JSON.stringify(mask.id === 'dealer' ? DEALER_IDLE_BOX : mask)}
+          style={boxStyle(mask.id === 'dealer' ? DEALER_IDLE_BOX : { ...mask, feather: 0 }, fit)}
         />
       ))}
     </div>
