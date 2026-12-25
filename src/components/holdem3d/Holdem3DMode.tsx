@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { ActionKind } from '../../poker/types';
 import type { HoldemSnapshot } from '../../games/snapshotTypes';
-import { resolveIntroPlayback } from '../../holdem3d/introLogic';
+import { INTRO_LAST_SRC, INTRO_POSTER_SRC, pickIntroVideoSrc, resolveIntroPlayback, stageAfterIntroFade } from '../../holdem3d/introLogic';
+import { preloadHoldem3DAssets } from '../../holdem3d/preload';
 import { Holdem3DWorld, type Holdem3DLabel } from '../../holdem3d/world';
 import { pokerSound } from '../../utils/sound';
 import { Holdem3DHud } from './Holdem3DHud';
@@ -13,6 +14,7 @@ interface Holdem3DModeProps {
   nickname: string;
   muted: boolean;
   connected: boolean;
+  onKeepAlive?: () => void;
   onToggleMuted: () => void;
   onQuickPractice: () => void;
   onCreateFriendRoom: () => void;
@@ -30,6 +32,7 @@ export const Holdem3DMode: React.FC<Holdem3DModeProps> = ({
   nickname,
   muted,
   connected,
+  onKeepAlive,
   onToggleMuted,
   onQuickPractice,
   onCreateFriendRoom,
@@ -43,7 +46,10 @@ export const Holdem3DMode: React.FC<Holdem3DModeProps> = ({
 }) => {
   const recovering = Boolean(snapshot);
   const [stage, setStage] = useState<Stage>(recovering ? 'loading' : 'intro');
-  const [videoOk, setVideoOk] = useState(false);
+  const [videoOk, setVideoOk] = useState(true);
+  const [introMuted, setIntroMuted] = useState(true);
+  const [introLeaving, setIntroLeaving] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const [loadLabel, setLoadLabel] = useState('로열 미라지에 도착하는 중');
   const [loadRatio, setLoadRatio] = useState(0);
   const [labels, setLabels] = useState<Holdem3DLabel[]>([]);
@@ -51,17 +57,44 @@ export const Holdem3DMode: React.FC<Holdem3DModeProps> = ({
   const [holeRevealed, setHoleRevealed] = useState(false);
   const [joinCode, setJoinCode] = useState('');
   const [portraitHint, setPortraitHint] = useState(false);
+  const [assetsReady, setAssetsReady] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const worldRef = useRef<Holdem3DWorld | null>(null);
   const lastHandRef = useRef<number>(-1);
   const lastActionKeyRef = useRef<string>('');
+  const pendingJoinRef = useRef<null | (() => void)>(null);
+
+  useEffect(() => {
+    void preloadHoldem3DAssets((ratio, label) => {
+      setLoadRatio(ratio * 0.35);
+      setLoadLabel(`미리 불러오는 중 · ${label}`);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!onKeepAlive) return;
+    const id = window.setInterval(() => onKeepAlive(), 5000);
+    onKeepAlive();
+    return () => window.clearInterval(id);
+  }, [onKeepAlive]);
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/3d/video/intro.mp4', { method: 'HEAD' })
-      .then((res) => {
-        const type = res.headers.get('content-type') || '';
-        if (!cancelled) setVideoOk(res.ok && type.includes('video'));
+    const mobile = window.matchMedia('(max-width: 820px), (max-height: 500px)').matches;
+    const preferred = pickIntroVideoSrc(mobile);
+    const probe = async (url: string) => {
+      const res = await fetch(url, { method: 'HEAD' });
+      const type = res.headers.get('content-type') || '';
+      return res.ok && (type.includes('video') || type.includes('mp4') || type.includes('octet-stream'));
+    };
+    probe(preferred)
+      .then(async (ok) => {
+        if (ok) return true;
+        if (preferred !== pickIntroVideoSrc(false)) return probe(pickIntroVideoSrc(false));
+        return false;
+      })
+      .then((ok) => {
+        if (!cancelled) setVideoOk(ok);
       })
       .catch(() => {
         if (!cancelled) setVideoOk(false);
@@ -81,6 +114,7 @@ export const Holdem3DMode: React.FC<Holdem3DModeProps> = ({
   const intro = resolveIntroPlayback({
     videoAvailable: videoOk,
     reducedMotion: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
+    mobile: window.matchMedia?.('(max-width: 820px), (max-height: 500px)').matches ?? false,
   });
 
   useEffect(() => {
@@ -120,7 +154,14 @@ export const Holdem3DMode: React.FC<Holdem3DModeProps> = ({
     canvas.addEventListener('holdem3d-reveal', onReveal);
     const onResize = () => world.resize();
     window.addEventListener('resize', onResize);
-    void world.load().then(() => {
+    void preloadHoldem3DAssets().then(() => world.load()).then(() => {
+      if (worldRef.current !== world) return;
+      setAssetsReady(true);
+      if (pendingJoinRef.current) {
+        const join = pendingJoinRef.current;
+        pendingJoinRef.current = null;
+        join();
+      }
       world.startSitDown();
       setStage('sitting');
       window.setTimeout(() => setStage('playing'), 1600);
@@ -136,12 +177,14 @@ export const Holdem3DMode: React.FC<Holdem3DModeProps> = ({
   useEffect(() => {
     if (!snapshot) return;
     if (snapshot.youSeatIndex < 0) onSitDown(0);
-    if (snapshot.handNumber !== lastHandRef.current) {
+    const handChanged = snapshot.handNumber !== lastHandRef.current;
+    if (handChanged) {
       lastHandRef.current = snapshot.handNumber;
       setHoleRevealed(false);
     }
-    worldRef.current?.setSnapshot(snapshot, holeRevealed);
-    worldRef.current?.setHoleRevealed(holeRevealed);
+    const revealed = handChanged ? false : holeRevealed;
+    worldRef.current?.setSnapshot(snapshot, revealed);
+    worldRef.current?.setHoleRevealed(revealed);
 
     snapshot.seats.forEach((seat) => {
       if (!seat?.lastAction) return;
@@ -152,31 +195,57 @@ export const Holdem3DMode: React.FC<Holdem3DModeProps> = ({
     });
   }, [snapshot, holeRevealed, onSitDown]);
 
-  const skipIntro = () => setStage('floor');
+  const finishIntro = () => {
+    if (introLeaving) return;
+    setIntroLeaving(true);
+    window.setTimeout(() => {
+      setStage((current) => stageAfterIntroFade(current));
+      setIntroLeaving(false);
+    }, 720);
+  };
 
-  const handleJoinPractice = () => {
+  const skipIntro = () => finishIntro();
+
+  const unmuteIntro = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.muted = false;
+    setIntroMuted(false);
+    void video.play().catch(() => undefined);
+  };
+
+  const requestJoin = (join: () => void) => {
     pokerSound.unlock();
-    onQuickPractice();
+    pendingJoinRef.current = join;
     beginLoad();
   };
 
-  if (stage === 'intro') {
+  const handleJoinPractice = () => {
+    requestJoin(() => onQuickPractice());
+  };
+
+  if (stage === 'intro' && !introLeaving) {
     return (
       <div className="holdem3d-root relative h-[100dvh] w-full overflow-hidden bg-black font-[Pretendard,sans-serif] text-white">
         {intro.kind === 'video' ? (
           <video
+            ref={videoRef}
+            data-intro-video="true"
             className="h-full w-full object-cover"
             src={intro.src}
+            poster={INTRO_POSTER_SRC}
+            muted={introMuted}
             autoPlay
             playsInline
-            onEnded={() => setStage('floor')}
+            preload="auto"
+            onEnded={finishIntro}
             onError={() => {
               setVideoOk(false);
             }}
           />
         ) : (
           <img
-            src={intro.src}
+            src={videoOk ? INTRO_POSTER_SRC : intro.src}
             alt="로열 미라지 카지노 플로어"
             className={`h-full w-full object-cover ${intro.kind === 'still-push' ? 'holdem3d-push' : ''}`}
           />
@@ -187,19 +256,39 @@ export const Holdem3DMode: React.FC<Holdem3DModeProps> = ({
           <div className="text-2xl font-bold">로열 미라지</div>
           <div className="mt-1 text-sm text-white/75">라스베이거스 스트립 · 카지노 플로어</div>
         </div>
-        <button
-          type="button"
-          data-skip-intro="true"
-          onClick={skipIntro}
-          className="absolute bottom-6 right-5 rounded-full border border-white/30 bg-black/45 px-4 py-2 text-sm font-semibold"
-        >
-          인트로 건너뛰기
-        </button>
+        <div className="absolute bottom-6 left-5 right-5 flex items-end justify-between gap-3">
+          <div className="w-48">
+            <div className="text-[11px] font-extrabold text-[#F5E0A3]">{loadLabel}</div>
+            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/20">
+              <div className="h-full bg-[#D4AF37]" style={{ width: `${Math.round(Math.max(loadRatio, 0.04) * 100)}%` }} />
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            {intro.kind === 'video' && introMuted && (
+              <button
+                type="button"
+                data-unmute-intro="true"
+                onClick={unmuteIntro}
+                className="whitespace-nowrap rounded-full border border-[#D4AF37]/50 bg-black/45 px-3 py-2 text-sm font-semibold text-[#F5E0A3] sm:px-4"
+              >
+                소리 켜기
+              </button>
+            )}
+            <button
+              type="button"
+              data-skip-intro="true"
+              onClick={skipIntro}
+              className="whitespace-nowrap rounded-full border border-white/30 bg-black/45 px-3 py-2 text-sm font-semibold sm:px-4"
+            >
+              건너뛰기
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
 
-  if (stage === 'floor') {
+  if (stage === 'floor' || (introLeaving && stage === 'intro')) {
     const players = snapshot ? snapshot.seats.filter(Boolean).length : 6;
     const blinds = snapshot
       ? `${snapshot.settings.smallBlind}/${snapshot.settings.bigBlind}`
@@ -212,6 +301,13 @@ export const Holdem3DMode: React.FC<Holdem3DModeProps> = ({
           alt="로열 미라지 카지노 플로어 테이블 3"
           className="h-full w-full object-cover"
         />
+        {introLeaving && (
+          <img
+            src={INTRO_LAST_SRC}
+            alt=""
+            className="holdem3d-intro-fade pointer-events-none absolute inset-0 h-full w-full object-cover"
+          />
+        )}
         <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-black/35" />
         <button
           type="button"
@@ -251,8 +347,7 @@ export const Holdem3DMode: React.FC<Holdem3DModeProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  onCreateFriendRoom();
-                  beginLoad();
+                  requestJoin(() => onCreateFriendRoom());
                 }}
                 className="rounded-lg border border-white/20 bg-white/5 py-2 text-xs font-semibold"
               >
@@ -270,10 +365,9 @@ export const Holdem3DMode: React.FC<Holdem3DModeProps> = ({
                   type="button"
                   onClick={() => {
                     if (!joinCode.trim()) return;
-                    onJoinRoom(joinCode.trim());
-                    beginLoad();
+                    requestJoin(() => onJoinRoom(joinCode.trim()));
                   }}
-                  className="rounded-lg border border-[#D4AF37]/40 px-2 text-xs font-bold text-[#F5E0A3]"
+                  className="whitespace-nowrap rounded-lg border border-[#D4AF37]/40 px-2 text-xs font-bold text-[#F5E0A3]"
                 >
                   입장
                 </button>
@@ -289,11 +383,14 @@ export const Holdem3DMode: React.FC<Holdem3DModeProps> = ({
   return (
     <div className="holdem3d-root relative h-[100dvh] w-full overflow-hidden bg-black font-[Pretendard,sans-serif]">
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full touch-none" />
-      {(stage === 'loading' || !snapshot) && (
-        <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/55 text-white">
-          <div className="text-sm font-semibold text-[#F5E0A3]">{loadLabel}</div>
-          <div className="mt-3 h-1.5 w-48 overflow-hidden rounded-full bg-white/15">
-            <div className="h-full bg-[#D4AF37]" style={{ width: `${Math.round(loadRatio * 100)}%` }} />
+      {(stage === 'loading' || !snapshot || !assetsReady) && (
+        <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#090705]/92 text-white">
+          <div className="text-[11px] font-extrabold tracking-[0.28em] text-[#F5E0A3]">ROYAL MIRAGE</div>
+          <div className="mt-2 text-2xl font-extrabold">로열 미라지</div>
+          <div className="mt-1 text-sm text-white/70">테이블 3 · 홀덤 준비 중</div>
+          <div className="mt-4 text-sm font-semibold text-[#F5E0A3]">{loadLabel}</div>
+          <div className="mt-3 h-2 w-56 overflow-hidden rounded-full bg-white/15">
+            <div className="h-full bg-[#D4AF37]" style={{ width: `${Math.round(Math.max(loadRatio, 0.04) * 100)}%` }} />
           </div>
         </div>
       )}

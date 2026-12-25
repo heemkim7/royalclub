@@ -81,9 +81,13 @@ export function visualSeatWorld(visualIndex: number): Holdem3DSeatPose {
 export function holeCardAnchor(visualIndex: number): [number, number, number] {
   const pose = visualSeatWorld(visualIndex);
   const [x, , z] = pose.position;
-  if (visualIndex === 0) return [0, HOLDEM3D_TABLE_FELT_Y + 0.006, 0.52];
-  const towardCenter = 0.62;
-  return [x * towardCenter, HOLDEM3D_TABLE_FELT_Y + 0.006, z * towardCenter];
+  if (visualIndex === 0) return [0, HOLDEM3D_TABLE_FELT_Y + 0.02, 0.36];
+  // Pull each pair onto open felt in front of the seat, clear of hands and the rail.
+  const dx = 0 - x;
+  const dz = 0.02 - z;
+  const len = Math.hypot(dx, dz) || 1;
+  const pull = visualIndex >= 5 ? 0.58 : 0.62;
+  return [x + (dx / len) * pull, HOLDEM3D_TABLE_FELT_Y + 0.018, z + (dz / len) * pull];
 }
 
 export function chipBetAnchor(visualIndex: number): [number, number, number] {
@@ -140,6 +144,6 @@ export function resolveHoldem3DSeat(
 }
 
 export function communityCardAnchor(index: number): [number, number, number] {
-  const startX = -0.18;
-  return [startX + index * 0.09, HOLDEM3D_TABLE_FELT_Y + 0.006, -0.04];
+  const startX = -0.36;
+  return [startX + index * 0.18, HOLDEM3D_TABLE_FELT_Y + 0.02, -0.08];
 }

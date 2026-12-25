@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   HOLDEM3D_CHARACTER_SEATS,
+  communityCardAnchor,
+  holeCardAnchor,
   mapServerSeatToVisual,
   resolveHoldem3DSeat,
   visualSeatWorld,
@@ -40,6 +42,25 @@ test('sixth server seat still gets a world pose when the table is 6-max', () => 
   const pose = visualSeatWorld(5);
   assert.equal(pose.position.length, 3);
   assert.ok(Number.isFinite(pose.position[0]));
+});
+
+test('local hole cards sit in front of seat 0, opponents sit in front of their characters', () => {
+  const local = holeCardAnchor(0);
+  assert.ok(local[2] > 0.3 && local[2] < 0.42);
+  const marcus = holeCardAnchor(1);
+  assert.ok(marcus[0] < -0.28 && marcus[0] > -0.7);
+  assert.ok(marcus[2] < -0.05 && marcus[2] > -0.32);
+  const jack = holeCardAnchor(4);
+  assert.ok(jack[0] > 0.28 && jack[0] < 0.7);
+  const extra = holeCardAnchor(5);
+  assert.ok(extra[0] > 0.22 && extra[0] < 0.62);
+  assert.ok(extra[2] > 0.08 && extra[2] < 0.36);
+  const board0 = communityCardAnchor(0);
+  const board1 = communityCardAnchor(1);
+  assert.ok(board1[0] - board0[0] >= 0.16);
+  assert.ok(Math.abs(marcus[2] - board0[2]) > 0.08);
+  assert.ok(board0[2] < 0.0);
+  assert.ok(local[2] - board0[2] > 0.35);
 });
 
 test('deal clip follows table side: player, left, right', () => {

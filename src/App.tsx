@@ -45,6 +45,7 @@ export default function App() {
     joinRoom,
     leaveRoom,
     sendAction,
+    keepAlive,
     sendSevenChoice,
     sendSeotdaPick2,
     sendGostopPlay,
@@ -355,6 +356,7 @@ export default function App() {
           nickname={nickname}
           muted={muted}
           connected={connected}
+          onKeepAlive={keepAlive}
           onToggleMuted={handleToggleMuted}
           onQuickPractice={() => handleQuickStartGame('holdem')}
           onCreateFriendRoom={() => {

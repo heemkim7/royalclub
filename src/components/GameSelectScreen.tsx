@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { DoorOpen, Play, Plus, RefreshCw, Users } from 'lucide-react';
 import { GAME_CATALOG } from '../games/registry';
 import type { GameCategory, GameType } from '../games/registry';
+import { preloadHoldem3DAssets } from '../holdem3d/preload';
 
 interface LobbyRoomSummary {
   roomId: string;
@@ -263,6 +264,10 @@ export const GameSelectScreen: React.FC<GameSelectScreenProps> = ({
     const timer = window.setInterval(() => fetchRooms(false), 3000);
     return () => window.clearInterval(timer);
   }, [fetchRooms]);
+
+  useEffect(() => {
+    void preloadHoldem3DAssets();
+  }, []);
 
   const filteredGames = useMemo(
     () => (category === 'all' ? GAME_CATALOG : GAME_CATALOG.filter((g) => g.category === category)),

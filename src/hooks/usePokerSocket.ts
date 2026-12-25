@@ -161,6 +161,7 @@ export function usePokerSocket() {
   const clientSeqRef = useRef<number>(0);
   const reconnectAttemptRef = useRef<number>(0);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const recoveryLockRef = useRef(false);
   const reactionTimersRef = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
   const catchMindDrawListenersRef = useRef<Set<(op: CatchMindDrawOp) => void>>(new Set());
   const unmountedRef = useRef(false);
@@ -230,6 +231,7 @@ export function usePokerSocket() {
             playerIdRef.current = serverPlayerId;
             setPlayerId(serverPlayerId);
           }
+          recoveryLockRef.current = false;
           if (roomId && seatToken && serverPlayerId) {
             const name = lastRoomRef.current?.playerName || getSavedNickname() || '플레이어';
             saveSeatSession(roomId, {
@@ -291,6 +293,8 @@ export function usePokerSocket() {
           const msgText = String(data.message || '오류가 발생했습니다.');
           const errorCode = typeof data.code === 'string' ? data.code : null;
           if (isRoomNotFoundError(msgText, errorCode)) {
+            if (recoveryLockRef.current) return;
+            recoveryLockRef.current = true;
             const lost = lastRoomRef.current;
             const recovery = resolveRoomLossRecovery({
               practice: Boolean(lost?.practice),
@@ -317,8 +321,12 @@ export function usePokerSocket() {
               };
             } else {
               setErrorMessage('방을 찾을 수 없습니다. 로비로 돌아갑니다.');
+              recoveryLockRef.current = false;
             }
-            setTimeout(() => setErrorMessage(null), 4000);
+            setTimeout(() => {
+              setErrorMessage(null);
+              recoveryLockRef.current = false;
+            }, 4000);
             return;
           }
           setErrorMessage(msgText);
@@ -434,6 +442,12 @@ export function usePokerSocket() {
     [sendRaw]
   );
 
+  const keepAlive = useCallback(() => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: 'ping' }));
+    }
+  }, []);
+
   return {
     playerId,
     connected,
@@ -449,6 +463,7 @@ export function usePokerSocket() {
     joinRoom,
     leaveRoom,
     sendAction,
+    keepAlive,
     sendSevenChoice: (discardIndex: number, openIndex: number) =>
       sendRaw({ type: 'seven_choice', discardIndex, openIndex }),
     sendSeotdaPick2: (indices: [number, number]) =>
