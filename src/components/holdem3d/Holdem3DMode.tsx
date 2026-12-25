@@ -111,6 +111,12 @@ export const Holdem3DMode: React.FC<Holdem3DModeProps> = ({
     return () => window.removeEventListener('resize', update);
   }, []);
 
+  useEffect(() => {
+    if (!portraitHint || stage !== 'playing') return;
+    const id = window.setTimeout(() => setPortraitHint(false), 2600);
+    return () => window.clearTimeout(id);
+  }, [portraitHint, stage]);
+
   const intro = resolveIntroPlayback({
     videoAvailable: videoOk,
     reducedMotion: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
@@ -395,8 +401,8 @@ export const Holdem3DMode: React.FC<Holdem3DModeProps> = ({
         </div>
       )}
       {portraitHint && stage === 'playing' && (
-        <div className="pointer-events-none absolute bottom-[7.5rem] left-1/2 z-20 -translate-x-1/2 rounded-full bg-black/55 px-3 py-1 text-[11px] text-[#F5E0A3]">
-          가로 화면을 권장합니다 · 좌우로 밀어 시야를 돌리세요
+        <div className="pointer-events-none absolute left-2 top-[3.7rem] z-20 max-w-[12rem] rounded-full bg-black/45 px-3 py-1 text-[11px] text-[#F5E0A3]">
+          가로 화면을 권장합니다
         </div>
       )}
       {snapshot && (stage === 'playing' || stage === 'sitting') && (

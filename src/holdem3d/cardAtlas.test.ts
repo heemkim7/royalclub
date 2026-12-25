@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cardAtlasCell, cardAtlasUv } from './cardAtlas.ts';
+import { CARD_ATLAS_SRC, cardAtlasCell, cardAtlasUv } from './cardAtlas.ts';
 import type { Card } from '../poker/types.ts';
 
 test('atlas is 13 columns A-K and 4 rows spades-hearts-diamonds-clubs', () => {
@@ -14,9 +14,16 @@ test('atlas is 13 columns A-K and 4 rows spades-hearts-diamonds-clubs', () => {
   assert.deepEqual(cardAtlasCell(tenDiamond), { col: 9, row: 2 });
 });
 
-test('atlas UVs stay inside the 13x4 grid with a small inset', () => {
+test('atlas UVs cover the full 13x4 cell with only a 1px bleed inset', () => {
   const uv = cardAtlasUv({ rank: 14, suit: 's' });
-  assert.ok(uv.offsetX >= 0 && uv.offsetX < 1 / 13);
-  assert.ok(uv.repeatX > 0.06 && uv.repeatX < 1 / 13);
-  assert.ok(uv.repeatY > 0.2 && uv.repeatY < 0.25);
+  const cellW = 1 / 13;
+  const cellH = 1 / 4;
+  assert.ok(uv.repeatX > cellW - 0.004 && uv.repeatX < cellW);
+  assert.ok(uv.repeatY > cellH - 0.006 && uv.repeatY < cellH);
+  assert.ok(uv.offsetX >= 0 && uv.offsetX < cellW);
+  assert.ok(uv.offsetY > 0.74 && uv.offsetY < 0.76);
+});
+
+test('runtime atlas uses the full-resolution source image', () => {
+  assert.equal(CARD_ATLAS_SRC, '/3d/textures/card_atlas_52.png');
 });

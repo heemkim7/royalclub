@@ -6,25 +6,53 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { LUTPass } from 'three/examples/jsm/postprocessing/LUTPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import type { Card, TableSnapshot } from '../poker/types.ts';
-import { cardAtlasUv } from './cardAtlas.ts';
+import {
+  CARD_ATLAS_COLS,
+  CARD_ATLAS_ROWS,
+  cardAtlasCell,
+} from './cardAtlas.ts';
 import {
   chipBetAnchor,
   communityCardAnchor,
   holeCardAnchor,
+  HOLDEM3D_CARD_REST_Y,
+  HOLDEM3D_CARD_SHADOW_Y,
   HOLDEM3D_CHARACTER_SEATS,
+  HOLDEM3D_TABLE_FELT_Y,
   mapServerSeatToVisual,
   resolveHoldem3DSeat,
 } from './seatMap.ts';
-import { cardRestRotationX, communityCardTilt, holeCardTilt, squeezeCardLift, squeezePeelRotationX } from './cardPose.ts';
+import {
+  cardMeshScale,
+  cardRestRotationX,
+  flattenedCardY,
+  squeezeBendY,
+  squeezeRevealPose,
+} from './cardPose.ts';
+import { CARD_ATLAS_SRC } from './cardAtlas.ts';
 import { holeCardsMayShowRank, nextHoleRevealState, resolveSqueezeRelease } from './squeeze3d.ts';
 import { computeSlidePeel } from '../utils/tableUxLogic.ts';
 import { isHoldem3DDebugEnabled, logHoldem3DClip, logHoldem3DMixer } from './debug.ts';
+import { CallbackCharacterLayer, type CharacterLayer } from './characterLayer.ts';
+import { pickRenderQuality, type RenderQuality } from './renderQuality.ts';
+import {
+  GRADE_SHADER,
+  applyRimLight,
+  applySkinWrap,
+  buildChipMaps,
+  buildFeltDetailMaps,
+  buildLeatherMaps,
+  buildPaperGrain,
+  buildTungstenLut,
+} from './tableLook.ts';
 import {
   applyBrowAlpha,
-  eyeIrisRadiusUv,
+  isCorneaUv,
   maxTextureLuma,
-  restoreEyeTexturePixels,
+  restoreEyeTexture,
   shouldHideLashTexture,
 } from './characterMaterials.ts';
 
@@ -68,7 +96,7 @@ interface CardView {
 
 const CAMERA_POS = new THREE.Vector3(0, 1.32, 1.26);
 const LOOK_IDLE = new THREE.Vector3(0, 0.80, 0.02);
-const LOOK_SQUEEZE = new THREE.Vector3(0, 0.84, 0.05);
+const LOOK_SQUEEZE = new THREE.Vector3(0, 0.78, 0.30);
 const FLOOR_POS = new THREE.Vector3(0.15, 2.35, 3.15);
 const FLOOR_LOOK = new THREE.Vector3(0, 0.92, -0.2);
 
@@ -88,12 +116,14 @@ export class Holdem3DWorld {
   private actors = new Map<string, Actor>();
   private propsRoot: THREE.Object3D | null = null;
   private cardTemplate: THREE.Object3D | null = null;
+  private cardSqueezeTemplate: THREE.Object3D | null = null;
   private chipTemplates = new Map<number, THREE.Object3D>();
   private buttonTemplate: THREE.Object3D | null = null;
   private cards: CardView[] = [];
   private chips: THREE.Object3D[] = [];
   private buttonMesh: THREE.Object3D | null = null;
   private atlas: THREE.Texture | null = null;
+  private bakedFaces = new Map<string, THREE.CanvasTexture>();
   private cardBack: THREE.Texture | null = null;
   private snapshot: TableSnapshot | null = null;
   private prev: TableSnapshot | null = null;
@@ -129,6 +159,12 @@ export class Holdem3DWorld {
     lightmap: THREE.Texture;
     backdrop: THREE.Texture;
   } | null = null;
+  private quality: RenderQuality;
+  private characterLayer: CharacterLayer;
+  private paperMaps: { normal: THREE.CanvasTexture; roughness: THREE.CanvasTexture } | null = null;
+  private chipMaps: ReturnType<typeof buildChipMaps> | null = null;
+  private gradePass: ShaderPass | null = null;
+  private lutTexture: THREE.Data3DTexture | null = null;
 
   constructor(opts: Holdem3DWorldOptions) {
     this.canvas = opts.canvas;
@@ -141,12 +177,18 @@ export class Holdem3DWorld {
       alpha: false,
       powerPreference: 'high-performance',
     });
+    this.quality = pickRenderQuality({
+      width: window.innerWidth,
+      height: window.innerHeight,
+      deviceMemoryGb: (navigator as Navigator & { deviceMemory?: number }).deviceMemory,
+    });
+    this.characterLayer = new CallbackCharacterLayer((seat, clip) => this.playSeatClip(seat, clip));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.92;
+    this.renderer.toneMapping = THREE.AgXToneMapping;
+    this.renderer.toneMappingExposure = 0.96;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.pixelRatio = Math.min(window.devicePixelRatio || 1, 1.75);
+    this.pixelRatio = Math.min(window.devicePixelRatio || 1, this.quality.pixelRatioCap);
     this.renderer.setPixelRatio(this.pixelRatio);
     this.camera = new THREE.PerspectiveCamera(52, 1, 0.05, 60);
     this.camera.position.copy(CAMERA_POS);
@@ -169,7 +211,7 @@ export class Holdem3DWorld {
           url,
           (tex) => {
             tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-            tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+            tex.anisotropy = Math.min(this.quality.anisotropy, this.renderer.capabilities.getMaxAnisotropy());
             tex.generateMipmaps = true;
             tex.minFilter = THREE.LinearMipmapLinearFilter;
             tex.magFilter = THREE.LinearFilter;
@@ -183,7 +225,7 @@ export class Holdem3DWorld {
 
     this.onProgress?.(0.04, '텍스처');
     const [atlas, back, felt, bump, lightmap, backdrop] = await Promise.all([
-      loadTex('/3d/textures/card_atlas_52.webp', true),
+      loadTex(CARD_ATLAS_SRC, true),
       loadTex('/3d/textures/card_back_art.webp', true),
       loadTex('/3d/textures/felt_albedo.webp', true),
       loadTex('/3d/textures/felt_bump.webp', false),
@@ -205,23 +247,40 @@ export class Holdem3DWorld {
       tex.needsUpdate = true;
     }
 
+    const plate = await loadTex('/3d/stills/floor_join_table3_1080p.webp', true);
+    const plateCanvas = document.createElement('canvas');
+    plateCanvas.width = 1024;
+    plateCanvas.height = 512;
+    const plateCtx = plateCanvas.getContext('2d');
+    if (plateCtx && plate.image) plateCtx.drawImage(plate.image as CanvasImageSource, 0, 0, 1024, 512);
+    const plateTex = new THREE.CanvasTexture(plateCanvas);
+    plateTex.colorSpace = THREE.SRGBColorSpace;
+    plateTex.mapping = THREE.EquirectangularReflectionMapping;
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    backdrop.mapping = THREE.EquirectangularReflectionMapping;
-    const env = pmrem.fromEquirectangular(backdrop).texture;
+    const env = pmrem.fromEquirectangular(plateTex).texture;
     this.scene.environment = env;
     this.scene.background = new THREE.Color(0x120c08);
+    this.scene.fog = new THREE.FogExp2(0x1a120c, 0.012);
     pmrem.dispose();
+    plateTex.dispose();
+    plate.dispose();
 
-    this.scene.add(new THREE.AmbientLight(0xffe0b8, 0.42));
-    const tableLight = new THREE.PointLight(0xffdfaa, 1.9, 10, 1.4);
+    this.paperMaps = buildPaperGrain(this.quality);
+    this.chipMaps = buildChipMaps(this.quality);
+
+    this.scene.add(new THREE.AmbientLight(0xffe0b8, 0.34));
+    const tableLight = new THREE.PointLight(0xffdfaa, 1.55, 10, 1.4);
     tableLight.position.set(0, 2.15, 0.05);
     tableLight.castShadow = true;
-    tableLight.shadow.mapSize.set(1024, 1024);
+    tableLight.shadow.mapSize.set(this.quality.shadowMapSize, this.quality.shadowMapSize);
     this.scene.add(tableLight);
-    const key = new THREE.DirectionalLight(0xffdca8, 0.85);
-    key.position.set(0.6, 3.4, 1.8);
+    // Chandelier key sits above and behind the dealer, matching the plate.
+    const key = new THREE.DirectionalLight(0xffd2a0, 1.05);
+    key.position.set(0.08, 3.55, -1.45);
     key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.mapSize.set(this.quality.shadowMapSize, this.quality.shadowMapSize);
+    key.shadow.radius = 3.2;
+    key.shadow.bias = -0.00015;
     key.shadow.camera.near = 0.5;
     key.shadow.camera.far = 12;
     this.scene.add(key);
@@ -325,7 +384,9 @@ export class Holdem3DWorld {
           mesh.castShadow = false;
           mesh.receiveShadow = false;
           mesh.renderOrder = 2;
+          this.splitEyeShell(mesh as THREE.SkinnedMesh);
         }
+        if (keyName === 'fp') this.dressHandMaterial(mesh);
       }
     });
     if (keyName === 'env') {
@@ -403,6 +464,8 @@ export class Holdem3DWorld {
     this.composer?.dispose();
     this.renderer.dispose();
     this.draco.dispose();
+    for (const tex of this.bakedFaces.values()) tex.dispose();
+    this.bakedFaces.clear();
   }
 
   private dressCharacterMaterial(
@@ -446,22 +509,18 @@ export class Holdem3DWorld {
       }
     }
     if (/EyeWet/i.test(name) || /high-poly/i.test(meshName) || /_Eyes$/i.test(parentName)) {
-      const prepared = mat.map
-        ? this.rewriteTexture(mat.map, (pixels, w, h) => restoreEyeTexturePixels(pixels, w, h).data)
-        : null;
-      if (prepared) prepared.flipY = false;
       const eye = new THREE.MeshPhysicalMaterial({
         name: mat.name,
-        map: prepared ?? mat.map ?? null,
+        map: mat.map ?? null,
         color: 0xffffff,
-        roughness: 0.22,
+        roughness: 0.18,
         metalness: 0,
-        clearcoat: 0.48,
-        clearcoatRoughness: 0.12,
+        clearcoat: 0.72,
+        clearcoatRoughness: 0.08,
         ior: 1.38,
         transparent: false,
         side: THREE.FrontSide,
-        envMapIntensity: 0.32,
+        envMapIntensity: 0.28,
         emissive: new THREE.Color(0x000000),
         emissiveIntensity: 0,
       });
@@ -469,15 +528,12 @@ export class Holdem3DWorld {
       if (eye.map) {
         eye.map.colorSpace = THREE.SRGBColorSpace;
         eye.map.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
-        // Eye maps come from the GLB, so V=0 is the top of the iris atlas.
         eye.map.flipY = false;
+        // The iris occupies a tiny UV island; mipmaps average it into blank sclera.
+        eye.map.generateMipmaps = false;
+        eye.map.minFilter = THREE.LinearFilter;
+        eye.map.magFilter = THREE.LinearFilter;
         eye.map.needsUpdate = true;
-      }
-      if (isHoldem3DDebugEnabled()) {
-        console.info(`[holdem3d] eye material ${mat.name || meshName} rewritten=${Boolean(prepared)}`);
-        if (prepared?.image && typeof document !== 'undefined' && /Sophia/i.test(mat.name || '')) {
-          (window as unknown as { __holdem3dEye?: string }).__holdem3dEye = (prepared.image as HTMLCanvasElement).toDataURL?.('image/png');
-        }
       }
       return eye;
     }
@@ -485,86 +541,123 @@ export class Holdem3DWorld {
   }
 
   private alignEyeIrises(root: THREE.Object3D): void {
-    root.updateMatrixWorld(true);
-    const raycaster = new THREE.Raycaster();
-    const direction = new THREE.Vector3();
     root.traverse((obj) => {
       const mesh = obj as THREE.SkinnedMesh;
-      if (!mesh.isMesh) return;
-      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      const eye = mats.find((mat) => mat.userData?.eyeMap) as THREE.MeshPhysicalMaterial | undefined;
-      const map = eye?.map;
-      if (!eye || !map || !(map.image instanceof HTMLCanvasElement)) return;
-      const pos = mesh.geometry.getAttribute('position');
-      if (!pos) return;
-      mesh.skeleton?.update();
-      const world = new THREE.Vector3();
-      const points: THREE.Vector3[] = [];
-      for (let i = 0; i < pos.count; i++) {
-        if (mesh.isSkinnedMesh) mesh.getVertexPosition(i, world);
-        else world.fromBufferAttribute(pos, i);
-        mesh.localToWorld(world);
-        points.push(world.clone());
-      }
-      if (points.length < 16) return;
-      const midX = points.reduce((sum, point) => sum + point.x, 0) / points.length;
-      const canvas = map.image;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      const stamped: string[] = [];
-      const uvAttr = mesh.geometry.getAttribute('uv');
-      for (const side of [-1, 1]) {
-        const group = points.filter((point) => (side < 0 ? point.x < midX : point.x >= midX));
-        if (group.length < 8) continue;
-        const center = group.reduce((sum, point) => sum.add(point), new THREE.Vector3()).multiplyScalar(1 / group.length);
-        direction.subVectors(center, this.camera.position).normalize();
-        raycaster.set(this.camera.position, direction);
-        const hit = raycaster.intersectObject(mesh, false).find((entry) => entry.uv);
-        if (!hit?.uv) continue;
-        const samples: Array<{ u: number; v: number; distanceM: number }> = [];
-        if (uvAttr) {
-          const pWorld = new THREE.Vector3();
-          for (let i = 0; i < pos.count; i++) {
-            if (mesh.isSkinnedMesh) mesh.getVertexPosition(i, pWorld);
-            else pWorld.fromBufferAttribute(pos, i);
-            mesh.localToWorld(pWorld);
-            samples.push({
-              u: uvAttr.getX(i),
-              v: uvAttr.getY(i),
-              distanceM: pWorld.distanceTo(hit.point),
-            });
-          }
-        }
-        const cx = hit.uv.x * canvas.width;
-        const cy = (map.flipY ? 1 - hit.uv.y : hit.uv.y) * canvas.height;
-        const irisR = canvas.width * eyeIrisRadiusUv(hit.uv.x, hit.uv.y, samples);
-        const pupilR = irisR * 0.38;
-        const iris = ctx.createRadialGradient(cx, cy, pupilR * 0.3, cx, cy, irisR);
-        iris.addColorStop(0, '#3a2418');
-        iris.addColorStop(0.55, '#6d4128');
-        iris.addColorStop(1, '#d9d1c6');
-        ctx.fillStyle = iris;
-        ctx.beginPath();
-        ctx.arc(cx, cy, irisR, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#120e0c';
-        ctx.beginPath();
-        ctx.arc(cx, cy, pupilR, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = 'rgba(255,255,255,0.92)';
-        ctx.beginPath();
-        ctx.arc(cx - pupilR * 0.4, cy - pupilR * 0.4, Math.max(1.2, pupilR * 0.28), 0, Math.PI * 2);
-        ctx.fill();
-        stamped.push(`${hit.uv.x.toFixed(3)},${hit.uv.y.toFixed(3)}`);
-      }
-      map.needsUpdate = true;
-      if (isHoldem3DDebugEnabled()) {
-        console.info(`[holdem3d] eye iris uv ${mesh.name} ${stamped.join(' | ') || 'miss'}`);
-        if (/Sophia/i.test(eye.name || mesh.name) && typeof document !== 'undefined') {
-          (window as unknown as { __holdem3dEye?: string }).__holdem3dEye = canvas.toDataURL('image/png');
-        }
-      }
+      if (mesh.isMesh && mesh.userData?.eyeBall) this.splitEyeShell(mesh);
     });
+  }
+
+  /**
+   * The cornea shell sits in front of the eyeball and samples a blank UV island.
+   * Split it off, restore the authored irises on the eyeball, and leave the cornea
+   * as a clear wet layer with a specular highlight.
+   */
+  private splitEyeShell(mesh: THREE.SkinnedMesh): void {
+    if (!mesh.isMesh || mesh.userData.eyeSplit) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const eye = mats.find((mat) => mat.userData?.eyeMap) as THREE.MeshPhysicalMaterial | undefined;
+    if (!eye) return;
+    const pixels = this.readTexturePixels(eye.map);
+    if (!pixels) return;
+    const restored = restoreEyeTexture(pixels.data, pixels.width, pixels.height);
+    const canvas = document.createElement('canvas');
+    canvas.width = pixels.width;
+    canvas.height = pixels.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const imageData = ctx.createImageData(pixels.width, pixels.height);
+    imageData.data.set(restored);
+    ctx.putImageData(imageData, 0, 0);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+    tex.flipY = false;
+    tex.generateMipmaps = false;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
+
+    const geometry = mesh.geometry;
+    const uv = geometry.getAttribute('uv');
+    const index = geometry.getIndex();
+    if (!uv || !index) return;
+    const ball: number[] = [];
+    const cornea: number[] = [];
+    for (let i = 0; i < index.count; i += 3) {
+      const a = index.getX(i);
+      const b = index.getX(i + 1);
+      const c = index.getX(i + 2);
+      const shell =
+        isCorneaUv(uv.getX(a), uv.getY(a)) &&
+        isCorneaUv(uv.getX(b), uv.getY(b)) &&
+        isCorneaUv(uv.getX(c), uv.getY(c));
+      (shell ? cornea : ball).push(a, b, c);
+    }
+    if (ball.length < 3 || cornea.length < 3) return;
+
+    const ballGeo = geometry.clone();
+    ballGeo.setIndex(ball);
+    const corneaGeo = geometry.clone();
+    corneaGeo.setIndex(cornea);
+
+    const ballMat = eye.clone();
+    ballMat.map = tex;
+    ballMat.transparent = false;
+    ballMat.roughness = 0.28;
+    ballMat.clearcoat = 0.22;
+    ballMat.clearcoatRoughness = 0.12;
+    ballMat.needsUpdate = true;
+
+    const corneaMat = new THREE.MeshPhysicalMaterial({
+      name: `${eye.name || mesh.name}_Cornea`,
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.14,
+      roughness: 0.04,
+      metalness: 0,
+      clearcoat: 1,
+      clearcoatRoughness: 0.03,
+      ior: 1.38,
+      depthWrite: false,
+      side: THREE.FrontSide,
+      envMapIntensity: 0.8,
+    });
+
+    const parent = mesh.parent;
+    if (!parent) return;
+    const attach = (geo: THREE.BufferGeometry, mat: THREE.Material, order: number) => {
+      const part = mesh.isSkinnedMesh
+        ? new THREE.SkinnedMesh(geo, mat)
+        : new THREE.Mesh(geo, mat);
+      part.position.copy(mesh.position);
+      part.quaternion.copy(mesh.quaternion);
+      part.scale.copy(mesh.scale);
+      part.castShadow = false;
+      part.receiveShadow = false;
+      part.renderOrder = order;
+      part.frustumCulled = false;
+      if (part instanceof THREE.SkinnedMesh && mesh.isSkinnedMesh) {
+        part.bind(mesh.skeleton, mesh.bindMatrix);
+        part.bindMode = mesh.bindMode;
+      }
+      parent.add(part);
+      return part;
+    };
+    const ballMesh = attach(ballGeo, ballMat, 2);
+    ballMesh.userData.eyeBall = true;
+    attach(corneaGeo, corneaMat, 3);
+    mesh.visible = false;
+    mesh.userData.eyeSplit = true;
+    if (isHoldem3DDebugEnabled()) {
+      ballMesh.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(ballMesh);
+      console.info(
+        `[holdem3d] eye split ${mesh.name} ball=${ball.length / 3} cornea=${cornea.length / 3} skinned=${mesh.isSkinnedMesh} box=${box.min.y.toFixed(3)}..${box.max.y.toFixed(3)} vis=${ballMesh.visible}`
+      );
+      if (/Sophia/i.test(eye.name || mesh.name)) {
+        (window as unknown as { __holdem3dEye?: string }).__holdem3dEye = canvas.toDataURL('image/png');
+      }
+    }
   }
 
   private readTexturePixels(
@@ -625,21 +718,39 @@ export class Holdem3DWorld {
       const mesh = obj as THREE.Mesh;
       if (!mesh.isMesh) return;
       if (mesh.name === 'Table_Felt' || mesh.parent?.name === 'Table_Felt') {
+        const detail = buildFeltDetailMaps(this.quality);
         const mat = new THREE.MeshStandardMaterial({
           map: felt,
           bumpMap: bump,
-          bumpScale: 0.012,
+          bumpScale: 0.01,
+          normalMap: detail.normal,
+          normalScale: new THREE.Vector2(0.55, 0.55),
+          roughnessMap: detail.roughness,
           lightMap: lightmap,
-          lightMapIntensity: 0.85,
-          roughness: 0.88,
+          lightMapIntensity: 0.9,
+          roughness: 0.92,
           metalness: 0,
           color: 0xffffff,
+          envMapIntensity: 0.18,
         });
         mesh.material = mat;
+        mesh.receiveShadow = true;
         const geo = mesh.geometry;
         if (geo && !geo.getAttribute('uv2') && geo.getAttribute('uv')) {
           geo.setAttribute('uv2', geo.getAttribute('uv'));
         }
+        const wear = new THREE.Mesh(
+          mesh.geometry,
+          new THREE.MeshBasicMaterial({
+            map: detail.wear,
+            transparent: true,
+            depthWrite: false,
+            opacity: 0.22,
+          })
+        );
+        wear.position.y = 0.0004;
+        wear.renderOrder = 1;
+        mesh.add(wear);
       }
       if (mesh.name === 'Casino_Cyclorama' || mesh.parent?.name === 'Casino_Cyclorama') {
         const mat = mesh.material as THREE.MeshStandardMaterial;
@@ -657,8 +768,15 @@ export class Holdem3DWorld {
       }
       const leather = mesh.material as THREE.MeshStandardMaterial;
       if (leather && (mesh.name.includes('Leather') || mesh.name.includes('Rail'))) {
-        leather.envMapIntensity = 1.15;
-        leather.roughness = 0.42;
+        const maps = buildLeatherMaps(this.quality);
+        leather.envMapIntensity = 1.25;
+        leather.roughness = 0.46;
+        leather.metalness = 0.04;
+        leather.normalMap = maps.normal;
+        leather.normalScale = new THREE.Vector2(0.45, 0.45);
+        leather.roughnessMap = maps.roughness;
+        leather.needsUpdate = true;
+        applyRimLight(leather, 0.12);
       }
     });
   }
@@ -666,6 +784,7 @@ export class Holdem3DWorld {
   private capturePropTemplates(root: THREE.Object3D): void {
     root.traverse((obj) => {
       if (obj.name === 'Card_Template') this.cardTemplate = obj;
+      if (obj.name === 'Card_Squeeze_Template') this.cardSqueezeTemplate = obj;
       if (obj.name === 'Dealer_Button') this.buttonTemplate = obj;
       if (obj.name === 'Chip_25') this.chipTemplates.set(25, obj);
       if (obj.name === 'Chip_100') this.chipTemplates.set(100, obj);
@@ -746,9 +865,11 @@ export class Holdem3DWorld {
       if (actor.current !== next) return;
       if (actor.idle) {
         actor.idle.enabled = true;
+        actor.idle.paused = false;
         actor.idle.setLoop(THREE.LoopRepeat, Infinity);
         actor.idle.clampWhenFinished = false;
-        actor.idle.reset().fadeIn(0.22).play();
+        if (!actor.idle.isRunning()) actor.idle.play();
+        actor.idle.fadeIn(0.22);
         next.fadeOut(0.22);
         actor.current = actor.idle;
         logHoldem3DClip(key, 'idle', 'return');
@@ -762,63 +883,166 @@ export class Holdem3DWorld {
     const size = this.renderer.getSize(new THREE.Vector2());
     const composer = new EffectComposer(this.renderer);
     composer.addPass(new RenderPass(this.scene, this.camera));
-    const bloom = new UnrealBloomPass(size, 0.06, 0.3, 0.98);
-    composer.addPass(bloom);
+    if (this.quality.bloom) {
+      const bloom = new UnrealBloomPass(size, this.quality.bloomStrength, 0.28, 0.92);
+      composer.addPass(bloom);
+    }
     composer.addPass(new SMAAPass());
     composer.addPass(new OutputPass());
+    this.lutTexture = buildTungstenLut(this.quality.tier === 'low' ? 8 : 16);
+    const lutPass = new LUTPass({ lut: this.lutTexture, intensity: 0.72 });
+    composer.addPass(lutPass);
+    const grade = new ShaderPass(GRADE_SHADER);
+    grade.uniforms.grain.value = this.quality.grain;
+    grade.uniforms.vignette.value = this.quality.vignette;
+    composer.addPass(grade);
+    this.gradePass = grade;
     this.composer = composer;
   }
 
-  private makeCard(card: Card | null, faceUp: boolean): CardView {
+  private makeCard(card: Card | null, faceUp: boolean, squeezePeel = 0): CardView {
     const faceMat = new THREE.MeshStandardMaterial({
       map: this.atlas,
-      roughness: 0.32,
+      roughness: 0.34,
       metalness: 0.02,
+      envMapIntensity: 0.22,
     });
     const backMat = new THREE.MeshStandardMaterial({
       map: this.cardBack,
-      roughness: 0.3,
+      roughness: 0.32,
       metalness: 0.02,
+      envMapIntensity: 0.45,
     });
     if (card && this.atlas) {
-      const uv = cardAtlasUv(card);
-      const map = this.atlas.clone();
-      map.offset.set(uv.offsetX, uv.offsetY);
-      map.repeat.set(uv.repeatX, uv.repeatY);
-      map.colorSpace = THREE.SRGBColorSpace;
-      map.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
-      map.generateMipmaps = true;
-      map.minFilter = THREE.LinearMipmapLinearFilter;
-      map.magFilter = THREE.LinearFilter;
-      map.wrapS = THREE.ClampToEdgeWrapping;
-      map.wrapT = THREE.ClampToEdgeWrapping;
-      map.flipY = this.atlas.flipY;
-      map.needsUpdate = true;
-      faceMat.map = map;
+      faceMat.map = this.bakedFace(card);
     }
-    faceMat.roughness = 0.28;
-    backMat.roughness = 0.28;
+    if (this.paperMaps) {
+      faceMat.normalMap = this.paperMaps.normal;
+      faceMat.roughnessMap = this.paperMaps.roughness;
+      faceMat.normalScale = new THREE.Vector2(0.28, 0.28);
+      backMat.normalMap = this.paperMaps.normal;
+      backMat.roughnessMap = this.paperMaps.roughness;
+      backMat.normalScale = new THREE.Vector2(0.22, 0.22);
+    }
+    applyRimLight(faceMat, 0.2);
+    applyRimLight(backMat, 0.16);
+    faceMat.roughness = 0.42;
+    backMat.roughness = 0.4;
+    faceMat.envMapIntensity = 0.22;
     faceMat.side = THREE.FrontSide;
     backMat.side = THREE.FrontSide;
+    faceMat.polygonOffset = true;
+    backMat.polygonOffset = true;
+    faceMat.polygonOffsetFactor = -1;
+    backMat.polygonOffsetFactor = -1;
+    faceMat.polygonOffsetUnits = -1;
+    backMat.polygonOffsetUnits = -1;
     faceMat.name = 'Mat_PlayerCard_Face';
     backMat.name = 'Mat_Card_Back';
     let mesh: THREE.Object3D;
+    const scale = cardMeshScale();
+    // The authored squeeze mesh stands the card up. Keep the flat template and
+    // hinge the far edge in layoutCards so the corner lift stays under 45°.
     if (this.cardTemplate) {
       mesh = this.cardTemplate.clone(true);
+      this.flattenCardMesh(mesh);
       this.applyCardMaterials(mesh, faceMat, backMat);
     } else {
-      mesh = new THREE.Mesh(new THREE.BoxGeometry(0.063, 0.0012, 0.088), [backMat, backMat, faceMat, backMat, backMat, backMat]);
+      mesh = new THREE.Mesh(new THREE.BoxGeometry(0.0635, 0.0003, 0.0889), [backMat, backMat, faceMat, backMat, backMat, backMat]);
     }
-    mesh.scale.setScalar(1.22);
+    mesh.scale.set(scale.x, scale.y, scale.z);
     mesh.visible = true;
     this.scene.add(mesh);
     const shadow = new THREE.Mesh(
-      new THREE.CircleGeometry(0.038, 18),
+      new THREE.CircleGeometry(0.034, 20),
       new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false })
     );
     shadow.rotation.x = -Math.PI / 2;
+    shadow.scale.set(1.05, 1.35, 1);
+    shadow.renderOrder = 0;
     this.scene.add(shadow);
     return { mesh, shadow, faceMat, backMat, card, faceUp };
+  }
+
+  /** Drop the authored centre bow so a resting card lies flat on the felt. */
+  private flattenCardMesh(mesh: THREE.Object3D): void {
+    mesh.traverse((obj) => {
+      const cardMesh = obj as THREE.Mesh;
+      if (!cardMesh.isMesh) return;
+      const geo = cardMesh.geometry.clone();
+      const pos = geo.getAttribute('position');
+      const face = /Face/i.test(cardMesh.name) || /Face/i.test((cardMesh.material as THREE.Material)?.name || '');
+      const y = flattenedCardY(face);
+      for (let i = 0; i < pos.count; i++) pos.setY(i, y);
+      pos.needsUpdate = true;
+      geo.computeVertexNormals();
+      geo.computeBoundingSphere();
+      geo.computeBoundingBox();
+      cardMesh.geometry = geo;
+    });
+  }
+
+  /**
+   * Cut one card out of the full-resolution 52-card atlas. A dedicated texture
+   * keeps the printed rank sharp and stops atlas mipmaps from bleeding neighbours.
+   */
+  private bakedFace(card: Card): THREE.CanvasTexture {
+    const key = `${card.rank}${card.suit}`;
+    const cached = this.bakedFaces.get(key);
+    if (cached) return cached;
+    const image = this.atlas?.image as (CanvasImageSource & { width: number; height: number }) | undefined;
+    const canvas = document.createElement('canvas');
+    const srcW = image?.width || 3328;
+    const srcH = image?.height || 1432;
+    const cellW = srcW / CARD_ATLAS_COLS;
+    const cellH = srcH / CARD_ATLAS_ROWS;
+    canvas.width = Math.round(cellW);
+    canvas.height = Math.round(cellH);
+    const ctx = canvas.getContext('2d');
+    if (ctx && image) {
+      const { col, row } = cardAtlasCell(card);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(image, col * cellW, row * cellH, cellW, cellH, 0, 0, canvas.width, canvas.height);
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      for (let i = 0; i < pixels.data.length; i += 4) {
+        pixels.data[i] = Math.max(0, Math.min(255, (pixels.data[i] - 128) * 1.18 + 128));
+        pixels.data[i + 1] = Math.max(0, Math.min(255, (pixels.data[i + 1] - 128) * 1.18 + 128));
+        pixels.data[i + 2] = Math.max(0, Math.min(255, (pixels.data[i + 2] - 128) * 1.18 + 128));
+      }
+      ctx.putImageData(pixels, 0, 0);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+    // Board cards are only a few dozen pixels wide; mipmaps wash the corner index.
+    tex.generateMipmaps = false;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.needsUpdate = true;
+    this.bakedFaces.set(key, tex);
+    return tex;
+  }
+
+  /** Flatten the authored squeeze bend toward the felt as peel falls. */
+  private bendSqueezeCard(mesh: THREE.Object3D, peel: number): void {
+    mesh.traverse((obj) => {
+      const cardMesh = obj as THREE.Mesh;
+      if (!cardMesh.isMesh) return;
+      const geo = cardMesh.geometry.clone();
+      const pos = geo.getAttribute('position');
+      const face = /Face/i.test(cardMesh.name) || /Face/i.test((cardMesh.material as THREE.Material)?.name || '');
+      const restY = face ? -0.00015 : 0.00045;
+      for (let i = 0; i < pos.count; i++) {
+        pos.setY(i, squeezeBendY(pos.getY(i), restY, peel));
+      }
+      pos.needsUpdate = true;
+      geo.computeVertexNormals();
+      geo.computeBoundingSphere();
+      geo.computeBoundingBox();
+      cardMesh.geometry = geo;
+    });
   }
 
   private applyCardMaterials(
@@ -842,11 +1066,11 @@ export class Holdem3DWorld {
     });
   }
 
-  private placeCard(view: CardView, pos: THREE.Vector3, faceUp: boolean, yaw = 0, tilt = 0.38): void {
+  private placeCard(view: CardView, pos: THREE.Vector3, faceUp: boolean, yaw = 0): void {
     view.mesh.position.copy(pos);
-    view.mesh.rotation.set(cardRestRotationX(faceUp, tilt), yaw, 0);
-    view.shadow.position.set(pos.x, 0.781, pos.z);
-    view.shadow.scale.setScalar(view.mesh.scale.x / 1.22);
+    view.mesh.rotation.set(cardRestRotationX(faceUp), yaw, 0);
+    view.shadow.position.set(pos.x, HOLDEM3D_CARD_SHADOW_Y, pos.z);
+    view.shadow.visible = this.quality.contactShadows;
     view.faceUp = faceUp;
     this.applyCardMaterials(view.mesh, view.faceMat, view.backMat);
   }
@@ -874,11 +1098,92 @@ export class Holdem3DWorld {
         new THREE.CylinderGeometry(0.02, 0.02, 0.0035, 20),
         new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.4, roughness: 0.35 })
       );
-      chip.position.set(pos.x, pos.y + i * 0.0036, pos.z);
+      chip.position.set(pos.x, HOLDEM3D_TABLE_FELT_Y + i * 0.0036, pos.z);
       chip.visible = true;
+      this.dressChip(chip);
       this.scene.add(chip);
       this.chips.push(chip);
     }
+    if (this.quality.contactShadows) {
+      const blob = new THREE.Mesh(
+        new THREE.CircleGeometry(0.028, 16),
+        new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.26, depthWrite: false })
+      );
+      blob.rotation.x = -Math.PI / 2;
+      blob.position.set(pos.x, HOLDEM3D_CARD_SHADOW_Y, pos.z);
+      this.scene.add(blob);
+      this.chips.push(blob);
+    }
+  }
+
+  private dressChip(root: THREE.Object3D): void {
+    root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const source = mesh.material as THREE.MeshStandardMaterial;
+      const mat = source?.clone ? source.clone() : new THREE.MeshStandardMaterial({ color: 0xd4af37 });
+      const edge = /side|edge|rim/i.test(mesh.name) || /side|edge/i.test(mat.name || '');
+      mat.envMapIntensity = edge ? 0.7 : 1.35;
+      mat.metalness = edge ? 0.08 : 0.22;
+      mat.roughness = edge ? 0.48 : 0.22;
+      if (this.chipMaps) {
+        if (edge) {
+          mat.normalMap = this.chipMaps.edgeNormal;
+          mat.roughnessMap = this.chipMaps.edgeRoughness;
+        } else {
+          mat.roughnessMap = this.chipMaps.faceRoughness;
+        }
+      }
+      applyRimLight(mat, edge ? 0.28 : 0.14);
+      mesh.material = mat;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+    });
+  }
+
+  private dressHandMaterial(mesh: THREE.Mesh): void {
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const named = `${mesh.name} ${mats.map((mat) => mat?.name || '').join(' ')}`;
+    if (/sleeve|shirt|cloth|fabric|nail/i.test(named)) return;
+    if (/watch|metal|gold|steel/i.test(named)) {
+      for (const mat of mats) {
+        const metal = mat as THREE.MeshStandardMaterial;
+        metal.metalness = 0.86;
+        metal.roughness = 0.22;
+        metal.envMapIntensity = 1.4;
+        metal.needsUpdate = true;
+      }
+      return;
+    }
+    const next = mats.map((mat) => {
+      const src = mat as THREE.MeshStandardMaterial;
+      const skin = new THREE.MeshPhysicalMaterial({
+        name: src.name,
+        map: src.map ?? null,
+        color: src.color?.clone() ?? new THREE.Color(0xffffff),
+        roughness: 0.48,
+        metalness: 0,
+        sheen: 0.55,
+        sheenColor: new THREE.Color(0xffc2a8),
+        sheenRoughness: 0.42,
+        transmission: 0.08,
+        thickness: 0.012,
+        ior: 1.38,
+        envMapIntensity: 0.35,
+      });
+      applySkinWrap(skin);
+      return skin;
+    });
+    mesh.material = Array.isArray(mesh.material) ? next : next[0];
+  }
+
+  private playSeatClip(seat: number, clip: string): void {
+    if (seat < 0) {
+      this.playClip('dealer', clip, clip);
+      return;
+    }
+    const key = this.actorKeyForVisual(seat);
+    if (key) this.playClip(key, clip, clip);
   }
 
   private layoutCards(snapshot: TableSnapshot): void {
@@ -887,9 +1192,8 @@ export class Holdem3DWorld {
     const you = snapshot.youSeatIndex;
     snapshot.communityCards.forEach((card, i) => {
       const view = this.makeCard(card, true);
-      view.mesh.scale.setScalar(2.18);
       const [x, y, z] = communityCardAnchor(i);
-      this.placeCard(view, new THREE.Vector3(x, y + 0.012, z), true, 0, communityCardTilt());
+      this.placeCard(view, new THREE.Vector3(x, y, z), true, 0);
       this.cards.push(view);
     });
     snapshot.seats.forEach((seat, serverSeat) => {
@@ -909,43 +1213,44 @@ export class Holdem3DWorld {
       for (let i = 0; i < Math.min(2, count); i++) {
         const card =
           seat.holeCards && (showFace || visual === 0) ? seat.holeCards[i] ?? null : null;
-        const view = this.makeCard(card, Boolean(card) && showFace);
-        view.mesh.scale.setScalar(visual === 0 ? 2.35 : 2.2);
+        const squeezingPreview =
+          visual === 0 &&
+          !seat.folded &&
+          snapshot.street !== 'WAITING' &&
+          snapshot.street !== 'SHOWDOWN' &&
+          (this.squeezePeel > 0.02 || this.squeezeDragging || this.squeezeSpringing) &&
+          !(this.squeezeRevealed || this.holeRevealed);
+        const view = this.makeCard(
+          card,
+          Boolean(card) && (showFace || squeezingPreview),
+          squeezingPreview ? this.squeezePeel : 0
+        );
         if (visual === 0 && !seat.folded && snapshot.street !== 'WAITING') {
           const revealed = this.squeezeRevealed || this.holeRevealed;
-          const squeezing = (this.squeezePeel > 0.02 || this.squeezeDragging || this.squeezeSpringing) && !revealed;
+          const squeezing = squeezingPreview;
           const [x, y, z] = holeCardAnchor(0);
+          const fan = (i - 0.5) * 0.052;
           if (squeezing) {
-            const lift = squeezeCardLift(this.squeezePeel);
-            this.placeCard(
-              view,
-              new THREE.Vector3(x + (i - 0.5) * 0.152, y + lift.y, z + lift.z),
-              showFace,
-              (i - 0.5) * 0.22,
-              lift.tilt
-            );
-            view.mesh.scale.setScalar(2.45);
-            view.mesh.rotation.x = squeezePeelRotationX(this.squeezePeel, lift.tilt);
+            const reveal = squeezeRevealPose(this.squeezePeel, z, HOLDEM3D_TABLE_FELT_Y);
+            this.placeCard(view, new THREE.Vector3(x + fan, reveal.y, reveal.z), reveal.faceUp, (i - 0.5) * 0.1);
+            view.mesh.rotation.x = reveal.rotationX;
           } else {
             const faceUp = Boolean(card) && showFace;
             this.placeCard(
               view,
-              new THREE.Vector3(x + (i - 0.5) * (faceUp ? 0.158 : 0.15), y + (revealed ? 0.016 : 0.004), z),
+              new THREE.Vector3(x + fan, y, z),
               faceUp,
-              (i - 0.5) * 0.16,
-              holeCardTilt(true, false)
+              (i - 0.5) * 0.14
             );
-            view.mesh.scale.setScalar(faceUp ? 2.4 : 2.35);
           }
         } else {
           const [x, y, z] = holeCardAnchor(visual);
           const faceUp = Boolean(card) && showFace;
           this.placeCard(
             view,
-            new THREE.Vector3(x + (i - 0.5) * 0.092, y + 0.004, z),
+            new THREE.Vector3(x + (i - 0.5) * 0.042, y, z),
             faceUp,
-            (i - 0.5) * 0.08,
-            holeCardTilt(false, false)
+            (i - 0.5) * 0.08
           );
         }
         if (seat.folded) {
@@ -964,12 +1269,12 @@ export class Holdem3DWorld {
       if (!seat) return;
       const visual = mapServerSeatToVisual(serverSeat, snapshot.youSeatIndex, maxSeats);
       if (seat.betThisRound > 0) {
-        const [x, y, z] = chipBetAnchor(visual);
+        const [x, y, z] = this.characterLayer.anchor(visual).chips;
         this.spawnChipStack(seat.betThisRound, new THREE.Vector3(x, y, z));
       }
     });
     if (snapshot.totalPot > 0) {
-      this.spawnChipStack(snapshot.totalPot, new THREE.Vector3(0.0, 0.786, 0.12));
+      this.spawnChipStack(snapshot.totalPot, new THREE.Vector3(0.0, HOLDEM3D_TABLE_FELT_Y, 0.12));
     }
     if (this.buttonTemplate) {
       if (this.buttonMesh) this.scene.remove(this.buttonMesh);
@@ -980,6 +1285,7 @@ export class Holdem3DWorld {
         this.buttonMesh = this.buttonTemplate.clone(true);
         this.buttonMesh.position.set(x + 0.06, y, z);
         this.buttonMesh.visible = true;
+        this.dressChip(this.buttonMesh);
         this.scene.add(this.buttonMesh);
       }
     }
@@ -998,7 +1304,7 @@ export class Holdem3DWorld {
       this.squeezeRevealed = false;
       this.enqueueDeal(snapshot);
     } else if (snapshot.communityCards.length > prev.communityCards.length) {
-      this.playClip('dealer', snapshot.communityCards.length === 3 ? 'flop_reveal' : 'deal_center', 'board');
+      this.characterLayer.play(-1, snapshot.communityCards.length === 3 ? 'flop_reveal' : 'deal_center');
     }
 
     snapshot.seats.forEach((seat, idx) => {
@@ -1010,24 +1316,25 @@ export class Holdem3DWorld {
         prevSeat.lastActionAmount !== seat.lastActionAmount;
       if (!changed || !prev || snapshot.handNumber !== prev.handNumber) return;
       const visual = mapServerSeatToVisual(idx, snapshot.youSeatIndex, maxSeats);
-      const key = this.actorKeyForVisual(visual);
       if (seat.lastAction === 'CHECK') {
-        if (key) this.playClip(key, visual === 0 ? 'idle' : 'check_tap', 'check');
+        this.characterLayer.play(visual, visual === 0 ? 'idle' : 'check_tap');
       } else if (seat.lastAction === 'FOLD') {
-        if (key) this.playClip(key, 'fold_muck', 'fold');
+        this.characterLayer.play(visual, 'fold_muck');
       } else if (seat.lastAction === 'CALL' || seat.lastAction === 'BET' || seat.lastAction === 'RAISE' || seat.lastAction === 'ALL_IN') {
-        if (key) this.playClip(key, visual === 0 ? 'chip_push' : 'bet_push', seat.lastAction.toLowerCase());
+        this.characterLayer.play(visual, visual === 0 ? 'chip_push' : 'bet_push');
       }
     });
 
     if (snapshot.street === 'SHOWDOWN' && prev && prev.street !== 'SHOWDOWN') {
-      this.playClip('dealer', 'win_sweep', 'showdown');
+      this.squeezePeel = 0;
+      this.squeezeDragging = false;
+      this.squeezeSpringing = false;
+      this.characterLayer.play(-1, 'win_sweep');
       snapshot.seats.forEach((seat, idx) => {
         if (!seat) return;
         const visual = mapServerSeatToVisual(idx, snapshot.youSeatIndex, maxSeats);
-        const key = this.actorKeyForVisual(visual);
-        if (!key || key === 'fp' || key === 'dealer') return;
-        this.playClip(key, seat.isWinner ? 'win_react' : 'lose_react', 'showdown');
+        if (visual === 0) return;
+        this.characterLayer.play(visual, seat.isWinner ? 'win_react' : 'lose_react');
       });
     }
 
@@ -1051,7 +1358,7 @@ export class Holdem3DWorld {
         const resolved = resolveHoldem3DSeat(serverSeat, snapshot.youSeatIndex, snapshot.seats.length);
         const wait = delay;
         this.dealQueue.push(() => {
-          this.playClip('dealer', resolved.dealClip, 'deal');
+          this.characterLayer.play(-1, resolved.dealClip);
           window.setTimeout(() => this.flyCardToSeat(visual, round), 380);
         });
         delay += 420;
@@ -1081,11 +1388,10 @@ export class Holdem3DWorld {
     const start = new THREE.Vector3(-0.08, 0.94, -0.36);
     socket?.getWorldPosition(start);
     const view = this.makeCard(null, false);
-    view.mesh.scale.setScalar(visual === 0 ? 1.98 : 1.86);
-    view.mesh.rotation.set(cardRestRotationX(false, holeCardTilt(visual === 0, false)), 0, 0);
+    view.mesh.rotation.set(cardRestRotationX(false), 0, 0);
     this.cards.push(view);
-    const [x, y, z] = holeCardAnchor(visual);
-    const spread = visual === 0 ? 0.15 : 0.092;
+    const [x, y, z] = this.characterLayer.anchor(visual).cards;
+    const spread = visual === 0 ? 0.038 : 0.03;
     const end = new THREE.Vector3(x + (round - 0.5) * spread, y, z);
     const t0 = performance.now();
     const dur = 380;
@@ -1094,7 +1400,7 @@ export class Holdem3DWorld {
       const e = easeInOut(t);
       view.mesh.position.lerpVectors(start, end, e);
       view.mesh.position.y += Math.sin(e * Math.PI) * 0.08;
-      view.shadow.position.set(view.mesh.position.x, 0.781, view.mesh.position.z);
+      view.shadow.position.set(view.mesh.position.x, HOLDEM3D_CARD_SHADOW_Y, view.mesh.position.z);
       if (t < 1 && !this.disposed) requestAnimationFrame(tick);
     };
     tick();
@@ -1105,8 +1411,10 @@ export class Holdem3DWorld {
     this.canvas.addEventListener('pointermove', this.onPointerMove);
     this.canvas.addEventListener('pointerup', this.onPointerUp);
     this.canvas.addEventListener('pointercancel', this.onPointerUp);
+    this.canvas.addEventListener('mouseup', this.onPointerUp);
     window.addEventListener('pointerup', this.onPointerUp);
     window.addEventListener('pointercancel', this.onPointerUp);
+    window.addEventListener('mouseup', this.onPointerUp);
   }
 
   private unbindPointer(): void {
@@ -1114,8 +1422,10 @@ export class Holdem3DWorld {
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
     this.canvas.removeEventListener('pointerup', this.onPointerUp);
     this.canvas.removeEventListener('pointercancel', this.onPointerUp);
+    this.canvas.removeEventListener('mouseup', this.onPointerUp);
     window.removeEventListener('pointerup', this.onPointerUp);
     window.removeEventListener('pointercancel', this.onPointerUp);
+    window.removeEventListener('mouseup', this.onPointerUp);
   }
 
   private onPointerDown = (e: PointerEvent) => {
@@ -1127,7 +1437,7 @@ export class Holdem3DWorld {
       this.squeezeSpringing = false;
       this.squeezeStartX = e.clientX;
       this.squeezeStartY = e.clientY;
-      this.playClip('fp', 'squeeze_peek', 'squeeze');
+      this.characterLayer.play(0, 'squeeze_peek');
       try {
         this.canvas.setPointerCapture(e.pointerId);
       } catch {
@@ -1158,7 +1468,7 @@ export class Holdem3DWorld {
     }
   };
 
-  private onPointerUp = (e: PointerEvent) => {
+  private onPointerUp = (e: PointerEvent | MouseEvent) => {
     if (this.squeezeDragging) {
       this.squeezeDragging = false;
       const moved = Math.hypot(e.clientX - this.squeezeStartX, e.clientY - this.squeezeStartY);
@@ -1286,6 +1596,7 @@ export class Holdem3DWorld {
       }
     }
     this.projectLabels();
+    if (this.gradePass) this.gradePass.uniforms.time.value = now;
     if (this.composer) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
 
@@ -1294,13 +1605,15 @@ export class Holdem3DWorld {
     if (this.fpsTime >= 0.5) {
       const fps = this.fpsFrames / this.fpsTime;
       this.onFps?.(fps);
-      if (fps < 38 && this.pixelRatio > 0.85) {
-        this.pixelRatio = Math.max(0.85, this.pixelRatio - 0.15);
+      if (fps < 38 && this.pixelRatio > 1) {
+        this.pixelRatio = Math.max(1, this.pixelRatio - 0.15);
         this.renderer.setPixelRatio(this.pixelRatio);
         this.resize();
       }
-      if (fps < 28 && this.composer) {
-        this.composer = null;
+      if (fps < 22 && this.quality.tier !== 'low' && this.pixelRatio > 1) {
+        this.pixelRatio = 1;
+        this.renderer.setPixelRatio(this.pixelRatio);
+        this.resize();
       }
       this.fpsFrames = 0;
       this.fpsTime = 0;

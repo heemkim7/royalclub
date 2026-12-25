@@ -1,37 +1,94 @@
-/** Face geometry points −Y; the back points +Y. Camera looks down from +Y toward −Z. */
-export function cardRestRotationX(faceUp: boolean, tiltTowardCamera = 0.92): number {
-  const tilt = Math.max(0.2, Math.min(1.25, tiltTowardCamera));
-  // Face normal is −Y and back normal is +Y. A camera on +Z sees the back when
-  // rotation.x is positive, and sees the face after the π flip plus the same tilt.
-  return faceUp ? Math.PI + tilt : tilt;
-}
+/** Real poker card size. World units are metres. */
+export const CARD_WIDTH_M = 0.0635;
+export const CARD_LENGTH_M = 0.0889;
+export const CARD_THICKNESS_M = 0.0003;
 
-export function communityCardTilt(): number {
-  // Keep the board readable without leaning the near edge into the local hole cards.
-  return 0.64;
-}
+/** Card_Template in props.glb is authored at 64 × 89 mm. */
+export const CARD_TEMPLATE_WIDTH_M = 0.064;
+export const CARD_TEMPLATE_LENGTH_M = 0.089;
+/** Rest cards are flattened to the real 0.3 mm stock, so Y scale stays 1. */
+export const CARD_TEMPLATE_THICKNESS_M = CARD_THICKNESS_M;
 
-export function holeCardTilt(local: boolean, squeezing: boolean): number {
-  if (squeezing) return 0.98;
-  return local ? 0.86 : 0.7;
-}
+export const SQUEEZE_MAX_HINGE_RAD = (40 * Math.PI) / 180;
 
-export function squeezeCardLift(peel: number): { y: number; z: number; tilt: number } {
-  const t = Math.max(0, Math.min(1, peel));
+export function cardMeshScale(): { x: number; y: number; z: number } {
   return {
-    y: 0.05 + t * 0.16,
-    z: 0.06 + t * 0.2,
-    tilt: holeCardTilt(true, true) + t * 0.12,
+    x: CARD_WIDTH_M / CARD_TEMPLATE_WIDTH_M,
+    y: CARD_THICKNESS_M / CARD_TEMPLATE_THICKNESS_M,
+    z: CARD_LENGTH_M / CARD_TEMPLATE_LENGTH_M,
   };
 }
 
-/** Peel turns the hole cards from the back toward the printed face. */
-export function squeezePeelRotationX(peel: number, tiltTowardCamera = 0.98): number {
+/** Face normal is −Y and back normal is +Y. Flat rest keeps the card on the felt. */
+export function cardRestRotationX(faceUp: boolean): number {
+  return faceUp ? Math.PI : 0;
+}
+
+export function squeezeHingeAngle(peel: number): number {
   const t = Math.max(0, Math.min(1, peel));
-  const down = cardRestRotationX(false, tiltTowardCamera);
-  const up = cardRestRotationX(true, tiltTowardCamera);
-  // Keep the backs readable while the cards lift. Once the face turns toward
-  // the camera, use the same upright pose as a tap reveal so ranks stay readable.
-  if (t < 0.28) return down + t * 0.18;
-  return up;
+  return t * SQUEEZE_MAX_HINGE_RAD;
+}
+
+/**
+ * Rotate a face-down card around its near (+Z) edge so the far edge lifts
+ * toward the camera. `restZ` is the card centre on the felt.
+ */
+export function squeezeHingePose(
+  peel: number,
+  restZ: number,
+  feltY = 0.76
+): { rotationX: number; y: number; z: number } {
+  const rotationX = squeezeHingeAngle(peel);
+  const half = CARD_LENGTH_M / 2;
+  const y = feltY + 0.0004 + Math.sin(rotationX) * half;
+  const z = restZ + half * (1 - Math.cos(rotationX));
+  return { rotationX, y, z };
+}
+
+/**
+ * Squeeze keeps the near edge planted and lifts the far edge, then turns the
+ * face toward the camera so the corner index can be read.
+ *
+ * Face-up rest is rotation.x = PI. Adding the hinge angle lifts the far (−Z)
+ * edge; the matching centre offset keeps the near (+Z) edge on the felt.
+ * The card stays within 45° of the felt, so it never stands up like a billboard.
+ */
+export function squeezeRevealPose(
+  peel: number,
+  restZ: number,
+  feltY = 0.76
+): { rotationX: number; y: number; z: number; faceUp: boolean } {
+  const hinge = squeezeHingePose(peel, restZ, feltY);
+  if (peel <= 0.02) {
+    return { rotationX: 0, y: feltY + 0.0004, z: restZ, faceUp: false };
+  }
+  // Face-up rest is PI. Subtract the hinge so the far edge lifts while the
+  // printed face stays toward the seated camera. Adding the hinge continues
+  // the flip and shows the back.
+  return {
+    rotationX: Math.PI - hinge.rotationX,
+    y: hinge.y,
+    z: hinge.z,
+    faceUp: true,
+  };
+}
+
+/** Authored squeeze mesh lifts its +Z edge. Yaw 180° puts that lift on the far edge. */
+export const SQUEEZE_MESH_YAW = Math.PI;
+
+/**
+ * Scale the authored bend by drag progress. `restY` is the flat height of that
+ * card side, so peel 0 lies flat and peel 1 keeps the full bend.
+ */
+export function squeezeBendY(localY: number, restY: number, peel: number): number {
+  const t = Math.max(0, Math.min(1, peel));
+  return restY + (localY - restY) * t;
+}
+
+/**
+ * Card_Template bows about 0.3 mm toward the centre. Flatten both faces so a
+ * resting card lies on the felt instead of letting the contact shadow show through.
+ */
+export function flattenedCardY(isFace: boolean): number {
+  return isFace ? -CARD_THICKNESS_M / 2 : CARD_THICKNESS_M / 2;
 }

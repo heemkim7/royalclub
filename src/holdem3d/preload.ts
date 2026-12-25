@@ -1,11 +1,12 @@
 export const HOLDEM3D_PRELOAD_URLS = [
-  '/3d/textures/card_atlas_52.webp',
+  '/3d/textures/card_atlas_52.png',
   '/3d/textures/card_back_art.webp',
   '/3d/textures/felt_albedo.webp',
   '/3d/textures/felt_bump.webp',
   '/3d/textures/felt_baked_lightmap.webp',
   '/3d/textures/casino_backdrop_warm.webp',
   '/3d/stills/floor_join_table3_1080p.webp',
+  '/3d/textures/dealer_button.webp',
   '/3d/video/intro_poster.webp',
   '/3d/video/intro_last.webp',
   '/3d/glb/casino_env.glb',

@@ -4,6 +4,9 @@ const SUIT_ROW: Record<Suit, number> = { s: 0, h: 1, d: 2, c: 3 };
 
 export const CARD_ATLAS_COLS = 13;
 export const CARD_ATLAS_ROWS = 4;
+export const CARD_ATLAS_SRC = '/3d/textures/card_atlas_52.png';
+export const CARD_ATLAS_WIDTH_PX = 3328;
+export const CARD_ATLAS_HEIGHT_PX = 1432;
 
 export function rankToAtlasCol(rank: Rank): number {
   if (rank === 14) return 0;
@@ -24,8 +27,8 @@ export function cardAtlasUv(card: Card): {
   repeatY: number;
 } {
   const { col, row } = cardAtlasCell(card);
-  const insetX = 0.004;
-  const insetY = 0.006;
+  const insetX = 1 / CARD_ATLAS_WIDTH_PX;
+  const insetY = 1 / CARD_ATLAS_HEIGHT_PX;
   const repeatX = 1 / CARD_ATLAS_COLS - insetX * 2;
   const repeatY = 1 / CARD_ATLAS_ROWS - insetY * 2;
   return {
