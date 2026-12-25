@@ -62,7 +62,7 @@ test('squeeze turns the face toward the camera while the far edge stays lifted',
   // Near edge stays planted: centre rises by half the lifted span.
   const half = CARD_LENGTH_M / 2;
   const nearY = full.y - Math.sin(Math.PI - full.rotationX) * half;
-  assert.ok(Math.abs(nearY - 0.7604) < 1e-6);
+  assert.ok(Math.abs(nearY - 0.0004) < 1e-6);
 });
 
 test('resting card faces flatten to the real 0.3 mm stock', () => {

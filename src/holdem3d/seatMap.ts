@@ -1,5 +1,7 @@
-/** casino_env.glb Table_Felt sits at y = 0.76 m. */
-export const HOLDEM3D_TABLE_FELT_Y = 0.76;
+import { PLATE_ANCHORS } from './plateCalibration.ts';
+
+/** Photoreal plate felt plane. */
+export const HOLDEM3D_TABLE_FELT_Y = 0;
 export const HOLDEM3D_CARD_REST_Y = HOLDEM3D_TABLE_FELT_Y + 0.00045;
 export const HOLDEM3D_CARD_SHADOW_Y = HOLDEM3D_TABLE_FELT_Y + 0.00012;
 
@@ -82,22 +84,22 @@ export function visualSeatWorld(visualIndex: number): Holdem3DSeatPose {
 }
 
 export function holeCardAnchor(visualIndex: number): [number, number, number] {
+  if (visualIndex === 0) {
+    const midX = (PLATE_ANCHORS.myHoleL[0] + PLATE_ANCHORS.myHoleR[0]) / 2;
+    return [midX, HOLDEM3D_CARD_REST_Y, PLATE_ANCHORS.myHoleL[2]];
+  }
+  const seat = PLATE_ANCHORS.seats[visualIndex];
+  if (seat) return [seat.cards[0], HOLDEM3D_CARD_REST_Y, seat.cards[2]];
   const pose = visualSeatWorld(visualIndex);
-  const [x, , z] = pose.position;
-  // Seat 0 cards sit just inside the near rail, in front of the first-person hands.
-  if (visualIndex === 0) return [0, HOLDEM3D_CARD_REST_Y, 0.34];
-  // Pull each pair onto open felt in front of the seat, clear of hands and the rail.
-  const dx = 0 - x;
-  const dz = 0.02 - z;
-  const len = Math.hypot(dx, dz) || 1;
-  const pull = visualIndex >= 5 ? 0.58 : 0.62;
-  return [x + (dx / len) * pull, HOLDEM3D_CARD_REST_Y, z + (dz / len) * pull];
+  return [pose.position[0] * 0.35, HOLDEM3D_CARD_REST_Y, 0.18];
 }
 
 export function chipBetAnchor(visualIndex: number): [number, number, number] {
+  if (visualIndex === 0) return [...PLATE_ANCHORS.myChips];
+  const seat = PLATE_ANCHORS.seats[visualIndex];
+  if (seat) return [...seat.chips];
   const [x, , z] = holeCardAnchor(visualIndex);
-  if (visualIndex === 0) return [0.16, HOLDEM3D_TABLE_FELT_Y, 0.32];
-  return [x * 0.72, HOLDEM3D_TABLE_FELT_Y, z * 0.72];
+  return [x * 0.72, HOLDEM3D_TABLE_FELT_Y, z];
 }
 
 export interface ResolvedHoldem3DSeat {
@@ -148,7 +150,11 @@ export function resolveHoldem3DSeat(
 }
 
 export function communityCardAnchor(index: number): [number, number, number] {
-  const spacing = 0.072;
-  const startX = -spacing * 2;
-  return [startX + index * spacing, HOLDEM3D_CARD_REST_Y, -0.06];
+  const anchor = PLATE_ANCHORS.board[Math.max(0, Math.min(4, index))] ?? PLATE_ANCHORS.board[2];
+  return [anchor[0], HOLDEM3D_CARD_REST_Y, anchor[2]];
+}
+
+export function localHoleCardAnchor(index: 0 | 1): [number, number, number] {
+  const anchor = index === 0 ? PLATE_ANCHORS.myHoleL : PLATE_ANCHORS.myHoleR;
+  return [anchor[0], HOLDEM3D_CARD_REST_Y, anchor[2]];
 }

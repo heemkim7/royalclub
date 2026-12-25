@@ -4,6 +4,8 @@ import type { HoldemSnapshot } from '../../games/snapshotTypes';
 import { INTRO_LAST_SRC, INTRO_POSTER_SRC, pickIntroVideoSrc, resolveIntroPlayback, stageAfterIntroFade } from '../../holdem3d/introLogic';
 import { preloadHoldem3DAssets } from '../../holdem3d/preload';
 import { Holdem3DWorld, type Holdem3DLabel } from '../../holdem3d/world';
+import { VideoBus } from '../../holdem3d/videoBus';
+import { VideoTableLayer } from './VideoTableLayer';
 import { pokerSound } from '../../utils/sound';
 import { Holdem3DHud } from './Holdem3DHud';
 
@@ -60,6 +62,7 @@ export const Holdem3DMode: React.FC<Holdem3DModeProps> = ({
   const [assetsReady, setAssetsReady] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const worldRef = useRef<Holdem3DWorld | null>(null);
+  const videoBusRef = useRef<VideoBus>(new VideoBus());
   const lastHandRef = useRef<number>(-1);
   const lastActionKeyRef = useRef<string>('');
   const pendingJoinRef = useRef<null | (() => void)>(null);
@@ -148,6 +151,7 @@ export const Holdem3DMode: React.FC<Holdem3DModeProps> = ({
     if (!canvas || worldRef.current) return;
     const world = new Holdem3DWorld({
       canvas,
+      videoBus: videoBusRef.current,
       onProgress: (ratio, label) => {
         setLoadRatio(ratio);
         setLoadLabel(label === '완료' ? '착석 준비 완료' : `불러오는 중 · ${label}`);
@@ -388,7 +392,21 @@ export const Holdem3DMode: React.FC<Holdem3DModeProps> = ({
 
   return (
     <div className="holdem3d-root relative h-[100dvh] w-full overflow-hidden bg-black font-[Pretendard,sans-serif]">
-      <canvas ref={canvasRef} className="absolute inset-0 h-full w-full touch-none" />
+      <VideoTableLayer
+        bus={videoBusRef.current}
+        friendRoom={Boolean(snapshot?.roomId && !String(snapshot.roomId).startsWith('practice'))}
+        facingBet={Boolean(snapshot?.validActions && (snapshot.validActions.callAmount ?? 0) > 0)}
+        active={stage === 'sitting' || stage === 'playing'}
+        slice="backdrop"
+      />
+      <canvas ref={canvasRef} className="absolute z-[2] touch-none" />
+      <VideoTableLayer
+        bus={videoBusRef.current}
+        friendRoom={false}
+        facingBet={false}
+        active={stage === 'sitting' || stage === 'playing'}
+        slice="hands"
+      />
       {(stage === 'loading' || !snapshot || !assetsReady) && (
         <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#090705]/92 text-white">
           <div className="text-[11px] font-extrabold tracking-[0.28em] text-[#F5E0A3]">ROYAL MIRAGE</div>

@@ -36,7 +36,7 @@ export function squeezeHingeAngle(peel: number): number {
 export function squeezeHingePose(
   peel: number,
   restZ: number,
-  feltY = 0.76
+  feltY = 0
 ): { rotationX: number; y: number; z: number } {
   const rotationX = squeezeHingeAngle(peel);
   const half = CARD_LENGTH_M / 2;
@@ -56,7 +56,7 @@ export function squeezeHingePose(
 export function squeezeRevealPose(
   peel: number,
   restZ: number,
-  feltY = 0.76
+  feltY = 0
 ): { rotationX: number; y: number; z: number; faceUp: boolean } {
   const hinge = squeezeHingePose(peel, restZ, feltY);
   if (peel <= 0.02) {

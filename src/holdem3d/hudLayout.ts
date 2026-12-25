@@ -62,9 +62,10 @@ export function nameplatePlacement(
 ): { left: number; top: number; width: number; height: number } {
   const width = HUD_NAMEPLATE_WIDTH;
   const height = HUD_NAMEPLATE_HEIGHT;
-  // Park the plate on the outer edge beside the face, not centred over it.
-  const left = faceX < viewportW * 0.5 ? 8 : Math.max(8, viewportW - width - 8);
-  const top = Math.max(58, Math.min(viewportH - height - 72, faceY + 16));
+  // Sit beside the face, biased outward, and stay off the face itself.
+  const outward = faceX < viewportW * 0.5 ? faceX - width - 10 : faceX + 10;
+  const left = Math.max(8, Math.min(viewportW - width - 8, outward));
+  const top = Math.max(58, Math.min(viewportH - height - 72, faceY + 28));
   return { left, top, width, height };
 }
 

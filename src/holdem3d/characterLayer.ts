@@ -15,8 +15,8 @@ export interface CharacterLayer {
 }
 
 const DEALER_ANCHOR: SeatTableAnchor = {
-  cards: [-0.08, 0.94, -0.36],
-  chips: [0, 0.76, -0.28],
+  cards: [0, 0.0, -0.3114],
+  chips: [0, 0.0, -0.1199],
 };
 
 export function seatTableAnchor(seat: number): SeatTableAnchor {

@@ -10,7 +10,7 @@ export const INTRO_VIDEO_SRC = '/3d/video/intro.mp4';
 export const INTRO_VIDEO_MOBILE_SRC = '/3d/video/intro_mobile.mp4';
 export const INTRO_POSTER_SRC = '/3d/video/intro_poster.webp';
 export const INTRO_LAST_SRC = '/3d/video/intro_last.webp';
-export const INTRO_STILL_SRC = '/3d/stills/floor_join_table3_1080p.webp';
+export const INTRO_STILL_SRC = '/3d/plate/seated_plate.webp';
 
 export function pickIntroVideoSrc(mobile: boolean): string {
   return mobile ? INTRO_VIDEO_MOBILE_SRC : INTRO_VIDEO_SRC;

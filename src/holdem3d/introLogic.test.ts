@@ -17,7 +17,7 @@ test('mobile viewports use the lighter 720p intro encode', () => {
 test('falls back to the floor still with a camera push-in when video is missing', () => {
   const plan = resolveIntroPlayback({ videoAvailable: false, reducedMotion: false });
   assert.equal(plan.kind, 'still-push');
-  assert.equal(plan.src, '/3d/stills/floor_join_table3_1080p.webp');
+  assert.equal(plan.src, '/3d/plate/seated_plate.webp');
   assert.ok(plan.pushMs >= 2400);
 });
 
