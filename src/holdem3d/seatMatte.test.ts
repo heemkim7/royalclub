@@ -62,6 +62,51 @@ test('a still person stays opaque when the interior matches the plate', () => {
   assert.equal(out[outside + 3], 0);
 });
 
+test('a broken outline still fills the person and ignores a stray blob', () => {
+  const width = 80;
+  const height = 96;
+  const plate = new Uint8ClampedArray(width * height * 4);
+  const clip = new Uint8ClampedArray(plate);
+  for (let i = 0; i < plate.length; i += 4) {
+    plate[i] = 16;
+    plate[i + 1] = 64;
+    plate[i + 2] = 32;
+    plate[i + 3] = 255;
+    clip[i] = 16;
+    clip[i + 1] = 64;
+    clip[i + 2] = 32;
+    clip[i + 3] = 255;
+  }
+  const paint = (x: number, y: number) => {
+    const p = (y * width + x) * 4;
+    clip[p] = 208;
+    clip[p + 1] = 168;
+    clip[p + 2] = 138;
+  };
+  // Vest and face match the plate. The outline has a gap wide enough that a
+  // small close cannot seal it, which is what lets the background leak in.
+  for (let y = 20; y <= 76; y++) {
+    for (let x = 24; x <= 56; x++) {
+      const edge = x === 24 || x === 56 || y === 20 || y === 76;
+      if (!edge) continue;
+      if (x === 56 && y >= 40 && y <= 54) continue;
+      paint(x, y);
+    }
+  }
+  // A bright speck away from the body must not become a second opaque person.
+  paint(4, 4);
+  paint(5, 4);
+  paint(4, 5);
+  const state: MatteState = { prev: null };
+  const out = differenceAlpha(clip, plate, width, height, state);
+  const interior = (48 * width + 40) * 4;
+  const speck = (4 * width + 4) * 4;
+  const outside = (2 * width + 40) * 4;
+  assert.equal(out[interior + 3], 255, `leaked interior alpha ${out[interior + 3]}`);
+  assert.equal(out[speck + 3], 0, `stray blob alpha ${out[speck + 3]}`);
+  assert.equal(out[outside + 3], 0);
+});
+
 test('burn matte drops the felt card and keeps dealer skin', () => {
   const width = 20;
   const height = 20;

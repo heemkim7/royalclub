@@ -197,6 +197,11 @@ export function seatClipUrl(seatId: SeatVideoId, clip: string, variant: 'v1' | '
   return `/3d/seats/${seatId}/${normalized}_${ver}.mp4`;
 }
 
+/** Opaque idle silhouette. A still person matches the plate, so a difference matte goes see-through. */
+export function seatIdleMatteUrl(seatId: SeatVideoId): string {
+  return `/3d/seats/${seatId}/idle_matte.png`;
+}
+
 export function isLoopClip(clip: string): boolean {
   const normalized = normalizeSeatClip(clip);
   return normalized === 'idle' || normalized === 'neutral';

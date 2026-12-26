@@ -16,6 +16,7 @@ import {
   isLoopClip,
   normalizeSeatClip,
   seatClipUrl,
+  seatIdleMatteUrl,
   seatIdForVisual,
   type PlateBox,
   type SeatVideoId,
@@ -60,7 +61,7 @@ function fillPlateFooter(img: HTMLImageElement): void {
 }
 
 function boxStyle(box: PlateBox, fit: ReturnType<typeof fitPlate>): React.CSSProperties {
-  const feather = Math.max(box.feather, box.w > 300 && box.h > 400 ? 28 : box.feather) * fit.scale;
+  const feather = (box.feather <= 0 ? 0 : Math.max(box.feather, box.w > 300 && box.h > 400 ? 28 : box.feather)) * fit.scale;
   return {
     position: 'absolute',
     left: `${fit.left + box.x * fit.scale}px`,
@@ -105,6 +106,7 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
   const plateImageRef = useRef<HTMLImageElement | null>(null);
   const logoCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const matteStateRef = useRef<Partial<Record<SeatVideoId, MatteState>>>({});
+  const stillMatteRef = useRef<Partial<Record<SeatVideoId, HTMLImageElement>>>({});
   const handsVideoRef = useRef<HTMLVideoElement | null>(null);
   const handsCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const handsRgbRef = useRef<HTMLVideoElement | null>(null);
@@ -132,7 +134,8 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
           JSON.parse(raw) as PlateBox,
           dealerBoxRef.current
         );
-        Object.assign(el.style, boxStyle(box, fit));
+        const matte = Boolean(el.getAttribute('data-seat-matte'));
+        Object.assign(el.style, boxStyle(matte ? { ...box, feather: 0 } : box, fit));
       });
       const plate = root.querySelector<HTMLElement>('[data-plate-image]');
       if (plate) {
@@ -172,7 +175,8 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
         JSON.parse(raw) as PlateBox,
         dealerBoxRef.current
       );
-      Object.assign(el.style, boxStyle(box, fit));
+      const matte = Boolean(el.getAttribute('data-seat-matte'));
+      Object.assign(el.style, boxStyle(matte ? { ...box, feather: 0 } : box, fit));
     });
     const logo = root.querySelector<HTMLElement>('[data-felt-logo]');
     if (logo) logo.style.mixBlendMode = 'multiply';
@@ -240,6 +244,12 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
     const qa = window as unknown as { __holdem3dQa?: { play?: (seat: number, clip: string) => void } };
     qa.__holdem3dQa ??= {};
     qa.__holdem3dQa.play = (seat, clip) => bus.play(seat, clip);
+    for (const mask of SEAT_MASKS) {
+      if (stillMatteRef.current[mask.id]?.complete) continue;
+      const image = new Image();
+      image.src = seatIdleMatteUrl(mask.id);
+      stillMatteRef.current[mask.id] = image;
+    }
     const queue = queueRef.current;
     let tellTimer = 0;
     let handsMode: 'idle' | 'peek' | 'chip_push' = 'idle';
@@ -282,6 +292,10 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
       if (isLoopClip(normalized) && !queue.current) {
         playVideo(video, seatClipUrl(seatId, normalized, variant ?? pickIdleVariant()), true);
         video.dataset.clip = normalized;
+        if (seatId === 'dealer') {
+          dealerBoxRef.current = DEALER_IDLE_BOX;
+          Object.assign(video.style, boxStyle(DEALER_IDLE_BOX, fitRef.current));
+        }
         return;
       }
       // A real action replaces an ambient tell immediately so the pitch is not queued behind it.
@@ -521,6 +535,12 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
           const video = seatVideoRef.current[mask.id];
           const canvas = seatCanvasRef.current[mask.id];
           if (!video || !canvas || video.readyState < 2) continue;
+          const clipName = video.dataset.clip || 'idle';
+          // An idle dealer belongs in the narrow still box. Leaving the wide
+          // action box up stretches the loop and the plate shows a second face.
+          if (mask.id === 'dealer' && isLoopClip(clipName)) {
+            dealerBoxRef.current = DEALER_IDLE_BOX;
+          }
           const box = mask.id === 'dealer' ? dealerBoxRef.current : mask;
           const cssW = Math.max(2, Math.round(box.w * fit.scale));
           const cssH = Math.max(2, Math.round(box.h * fit.scale));
@@ -545,12 +565,39 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
           const platePx = workCtx.getImageData(0, 0, w, h);
           const state = matteStateRef.current[mask.id] ?? { prev: null };
           matteStateRef.current[mask.id] = state;
-          const clipName = video.dataset.clip || 'idle';
           if (state.clip !== clipName) {
             state.prev = null;
             state.clip = clipName;
           }
+          const idleBox = mask.id === 'dealer' ? DEALER_IDLE_BOX : mask;
+          const still = stillMatteRef.current[mask.id];
+          const stillReady = Boolean(still?.complete && still.naturalWidth > 0);
+          const idleBoxLive = box.x === idleBox.x && box.y === idleBox.y && box.w === idleBox.w && box.h === idleBox.h;
+          // A still person matches the plate, so |clip − plate| drops the body
+          // and the plate shows through as a second face. The idle silhouette
+          // keeps that person fully opaque.
+          if (stillReady && idleBoxLive && isLoopClip(clipName)) {
+            ctx.clearRect(0, 0, cssW, cssH);
+            ctx.drawImage(video, 0, 0, cssW, cssH);
+            ctx.globalCompositeOperation = 'destination-in';
+            ctx.drawImage(still!, 0, 0, cssW, cssH);
+            ctx.globalCompositeOperation = 'source-over';
+            continue;
+          }
           const matted = differenceAlpha(clip.data, platePx.data, w, h, state, 14);
+          if (stillReady && idleBoxLive && still) {
+            const maskCanvas = document.createElement('canvas');
+            maskCanvas.width = w;
+            maskCanvas.height = h;
+            const maskCtx = maskCanvas.getContext('2d', { willReadFrequently: true });
+            if (maskCtx) {
+              maskCtx.drawImage(still, 0, 0, w, h);
+              const maskPx = maskCtx.getImageData(0, 0, w, h).data;
+              for (let i = 0; i < matted.length; i += 4) {
+                if (maskPx[i + 3] > 200) matted[i + 3] = 255;
+              }
+            }
+          }
           if (mask.id === 'dealer' && video.dataset.clip === 'burn') {
             suppressBurnCard(matted, clip.data, w, h);
           }
@@ -768,7 +815,7 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
           }}
           data-seat-matte={mask.id}
           data-plate-box={JSON.stringify(mask.id === 'dealer' ? DEALER_IDLE_BOX : mask)}
-          style={boxStyle(mask.id === 'dealer' ? DEALER_IDLE_BOX : { ...mask, feather: 0 }, fit)}
+          style={boxStyle({ ...(mask.id === 'dealer' ? DEALER_IDLE_BOX : mask), feather: 0 }, fit)}
         />
       ))}
     </div>

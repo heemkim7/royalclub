@@ -94,26 +94,14 @@ export function solidifyPersonAlpha(alpha: Uint8ClampedArray, width: number, hei
   }
   if (marked < 8) return;
 
-  const closed = new Uint8Array(count);
-  const radius = 3;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      let hit = 0;
-      for (let oy = -radius; oy <= radius && !hit; oy++) {
-        const yy = y + oy;
-        if (yy < 0 || yy >= height) continue;
-        for (let ox = -radius; ox <= radius; ox++) {
-          const xx = x + ox;
-          if (xx < 0 || xx >= width) continue;
-          if (mask[yy * width + xx]) {
-            hit = 1;
-            break;
-          }
-        }
-      }
-      closed[y * width + x] = hit;
-    }
-  }
+  // Drop specks. A still vest matches the plate, so the raw difference is a
+  // broken outline plus stray highlights. Those specks used to solidify into
+  // extra opaque patches, and a wide gap let the background leak through the body.
+  const kept = keepPersonComponents(mask, width, height);
+  // Seal a broken outline. Do not erode afterward: a still vest matches the
+  // plate, and shrinking the closed mask deletes the body and leaves a ghost.
+  const radius = Math.max(4, Math.round(Math.min(width, height) / 12));
+  const closed = closeMask(kept, width, height, radius);
 
   const background = new Uint8Array(count);
   const stack: number[] = [];
@@ -143,8 +131,94 @@ export function solidifyPersonAlpha(alpha: Uint8ClampedArray, width: number, hei
   }
 
   for (let i = 0; i < count; i++) {
-    if (!background[i]) alpha[i * 4 + 3] = 255;
+    alpha[i * 4 + 3] = background[i] ? 0 : 255;
   }
+}
+
+function keepPersonComponents(mask: Uint8Array, width: number, height: number): Uint8Array {
+  const count = width * height;
+  const seen = new Uint8Array(count);
+  const labels = new Int32Array(count);
+  const sizes: number[] = [0];
+  let next = 1;
+  const stack: number[] = [];
+  for (let start = 0; start < count; start++) {
+    if (!mask[start] || seen[start]) continue;
+    let size = 0;
+    seen[start] = 1;
+    stack.push(start);
+    while (stack.length) {
+      const i = stack.pop()!;
+      labels[i] = next;
+      size += 1;
+      const x = i % width;
+      const y = (i - x) / width;
+      const neighbors = [i - 1, i + 1, i - width, i + width];
+      const valid = [x > 0, x + 1 < width, y > 0, y + 1 < height];
+      for (let n = 0; n < 4; n++) {
+        if (!valid[n]) continue;
+        const j = neighbors[n];
+        if (!mask[j] || seen[j]) continue;
+        seen[j] = 1;
+        stack.push(j);
+      }
+    }
+    sizes[next] = size;
+    next += 1;
+  }
+  let largest = 0;
+  for (let id = 1; id < next; id++) largest = Math.max(largest, sizes[id]);
+  const minSize = Math.max(12, Math.round(largest * 0.03));
+  const kept = new Uint8Array(count);
+  for (let i = 0; i < count; i++) {
+    const id = labels[i];
+    if (id && sizes[id] >= minSize) kept[i] = 1;
+  }
+  return kept;
+}
+
+function closeMask(mask: Uint8Array, width: number, height: number, radius: number): Uint8Array {
+  const dilated = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let hit = 0;
+      for (let oy = -radius; oy <= radius && !hit; oy++) {
+        const yy = y + oy;
+        if (yy < 0 || yy >= height) continue;
+        for (let ox = -radius; ox <= radius; ox++) {
+          const xx = x + ox;
+          if (xx < 0 || xx >= width) continue;
+          if (mask[yy * width + xx]) {
+            hit = 1;
+            break;
+          }
+        }
+      }
+      dilated[y * width + x] = hit;
+    }
+  }
+  const closed = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let keep = 1;
+      for (let oy = -radius; oy <= radius && keep; oy++) {
+        const yy = y + oy;
+        if (yy < 0 || yy >= height) {
+          keep = 0;
+          break;
+        }
+        for (let ox = -radius; ox <= radius; ox++) {
+          const xx = x + ox;
+          if (xx < 0 || xx >= width || !dilated[yy * width + xx]) {
+            keep = 0;
+            break;
+          }
+        }
+      }
+      closed[y * width + x] = keep;
+    }
+  }
+  return closed;
 }
 
 /**
