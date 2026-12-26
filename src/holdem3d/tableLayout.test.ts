@@ -25,17 +25,22 @@ test('hero hole cards sit together in a slight fan between the POV hands', () =>
   assert.ok(left.yaw * right.yaw < 0);
   const mid = projectFeltToPlate((left.x + right.x) / 2, (left.z + right.z) / 2);
   const leftPlate = projectFeltToPlate(left.x, left.z);
-  // Idle left index tip rests against the left card corner. The pair sits in
-  // the gap between the POV hands.
-  assert.ok(mid.x > 570 && mid.x < 590, `hero pair x ${mid.x}`);
+  // Resting left index tip sits near plate x 570. The left card corner meets
+  // that tip, so the left card centre sits just to the right of it and both
+  // faces stay clear of the palm.
+  assert.ok(mid.x > 580 && mid.x < 598, `hero pair x ${mid.x}`);
   assert.ok(mid.y > 538 && mid.y < 554, `hero pair y ${mid.y}`);
-  assert.ok(leftPlate.x > 556 && leftPlate.x < 570, `left card x ${leftPlate.x}`);
+  assert.ok(leftPlate.x > 566 && leftPlate.x < 582, `left card x ${leftPlate.x}`);
   const swept = projectFeltToPlate(heroHolePose(0, 0.74).x, heroHolePose(0, 0.74).z);
-  // Mid-breath the index sweeps right. The pair steps with it so the tip
-  // stays on the corner and the faces stay uncovered.
-  assert.ok(swept.x > leftPlate.x + 8, `swept card x ${swept.x}`);
+  // Mid-breath the index sweeps right to about plate x 590. The pair steps
+  // with it so the tip stays on the corner and the faces stay uncovered.
+  assert.ok(swept.x > leftPlate.x + 12, `swept card x ${swept.x}`);
+  const retracted = projectFeltToPlate(heroHolePose(0, 1.0).x, heroHolePose(0, 1.0).z);
+  // The index pulls back to about plate x 559. The pair follows so the tip
+  // does not leave a gap at the corner.
+  assert.ok(retracted.x < leftPlate.x - 6, `retracted card x ${retracted.x}`);
   const peak = projectFeltToPlate(heroHolePose(0, 2.0).x, heroHolePose(0, 2.0).z);
-  assert.ok(Math.abs(peak.x - leftPlate.x) < 2, `settled card x ${peak.x}`);
+  assert.ok(Math.abs(peak.x - leftPlate.x) < 3, `settled card x ${peak.x}`);
 });
 
 test('opponent hole cards rest together just in front of the rail, overlapped and angled', () => {
@@ -95,7 +100,7 @@ test('peek lifts the hero pair into the left-hand pinch and bends with the clip'
   assert.ok(early.x > 470 && early.x < 520, `early peek x ${early.x}`);
   assert.ok(hingedFarPlateY(0, 0.42) > 490, `early far edge y ${hingedFarPlateY(0, 0.42)}`);
   const waiting = projectFeltToPlate(peekHolePose(0, 0.22).x, peekHolePose(0, 0.22).z);
-  assert.ok(waiting.x > 556 && waiting.x < 570, `rest card x ${waiting.x}`);
+  assert.ok(waiting.x > 566 && waiting.x < 582, `rest card x ${waiting.x}`);
   assert.ok(waiting.y > 538 && waiting.y < 554, `rest card y ${waiting.y}`);
   const back = projectFeltToPlate(peekHolePose(0, 1).x, peekHolePose(0, 1).z);
   const restPlate = projectFeltToPlate(rest.x, rest.z);
