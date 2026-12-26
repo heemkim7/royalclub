@@ -93,6 +93,21 @@ test('action queue never starts a second overlapping clip', () => {
   assert.equal(queue.current?.clip, 'deal_left');
 });
 
+test('showdown reactions are not stuck behind stale betting clips', () => {
+  const queue = new ActionQueue();
+  queue.request(-1, 'push_pot');
+  queue.request(1, 'check');
+  queue.request(4, 'call_raise');
+  queue.request(3, 'check');
+  // Folds and showdown reactions jump the stale check backlog so they still play.
+  queue.request(2, 'fold');
+  queue.request(1, 'lose');
+  queue.request(2, 'win');
+  assert.deepEqual(queue.finish(-1, 'push_pot'), { seat: 2, clip: 'fold' });
+  assert.deepEqual(queue.finish(2, 'fold'), { seat: 1, clip: 'lose' });
+  assert.deepEqual(queue.finish(1, 'lose'), { seat: 2, clip: 'win' });
+});
+
 test('friend-room tells stay on idle or neutral', () => {
   assert.equal(pickTell({ friendRoom: true, facingBet: true, rng: () => 0.9 }), 'neutral');
   const bot = pickTell({ friendRoom: false, facingBet: true, rng: () => 0 });

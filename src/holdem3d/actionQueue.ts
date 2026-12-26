@@ -28,7 +28,21 @@ export class ActionQueue {
       return this.active;
     }
     if (this.active && this.active.seat === seat && this.active.clip === clip) return null;
-    this.queue.push({ seat, clip });
+    // Checks pile up faster than a clip can finish. A fold or showdown reaction
+    // jumps that backlog so the hand result is still visible.
+    if (clip === 'fold' || clip === 'win' || clip === 'lose') {
+      this.queue = this.queue.filter((item) => item.clip !== 'check');
+      const firstBet = this.queue.findIndex((item) => item.clip !== 'fold' && item.clip !== 'win' && item.clip !== 'lose');
+      const item = { seat, clip };
+      if (firstBet < 0) this.queue.push(item);
+      else this.queue.splice(firstBet, 0, item);
+    } else {
+      this.queue.push({ seat, clip });
+      if (this.queue.length > 4) {
+        const stale = this.queue.findIndex((item) => item.clip === 'check');
+        if (stale >= 0) this.queue.splice(stale, 1);
+      }
+    }
     return this.pump();
   }
 
