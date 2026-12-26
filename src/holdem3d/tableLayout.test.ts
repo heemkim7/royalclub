@@ -72,11 +72,29 @@ test('opponent hole cards rest together just in front of the rail, overlapped an
 
 test('folded hands go to the muck and showdown turns every live hand face up', () => {
   const muck = muckPose(0);
-  assert.ok(muck.z < -0.12);
+  assert.ok(muck.z < 0, `muck stays on the dealer side of the felt, z ${muck.z}`);
   assert.equal(holeCardsFaceUp({ visual: 2, folded: false, street: 'SHOWDOWN', hasHoleCards: true }), true);
   assert.equal(holeCardsFaceUp({ visual: 3, folded: false, street: 'SHOWDOWN', hasHoleCards: true }), true);
   assert.equal(holeCardsFaceUp({ visual: 2, folded: true, street: 'SHOWDOWN', hasHoleCards: false }), false);
   assert.equal(holeCardsFaceUp({ visual: 2, folded: false, street: 'FLOP', hasHoleCards: false }), false);
+});
+
+test('the muck tray sits on open felt left of a full pot and inside the portrait crop', () => {
+  const pot = projectFeltToPlate(0, -0.1199);
+  const seat2 = projectFeltToPlate(opponentHolePose(2, 0).x, opponentHolePose(2, 0).z);
+  const board = projectFeltToPlate(-0.1903, 0.0575);
+  const tray = projectFeltToPlate(muckPose(0).x, muckPose(0).z);
+  // A showdown pot covers plate x 533–746. The tray stays on the felt to its left,
+  // below seat 2's cards, and inside the 390 portrait crop (plate x 474–806).
+  assert.ok(tray.x > 486 && tray.x < 520, `muck tray x ${tray.x}`);
+  assert.ok(tray.y > 404 && tray.y < 428, `muck tray y ${tray.y}`);
+  assert.ok(pot.x - tray.x > 120, `muck is ${pot.x - tray.x} from the pot`);
+  assert.ok(tray.y - seat2.y > 28, `muck clears seat 2 cards by ${tray.y - seat2.y}`);
+  assert.ok(board.y - tray.y > 36, `muck stays above the board by ${board.y - tray.y}`);
+  for (let i = 1; i < 8; i++) {
+    const next = projectFeltToPlate(muckPose(i).x, muckPose(i).z);
+    assert.ok(Math.hypot(next.x - tray.x, next.y - tray.y) < 14, `muck card ${i} drifted to ${next.x},${next.y}`);
+  }
 });
 
 function hingedFarPlateY(index: 0 | 1, progress: number): number {

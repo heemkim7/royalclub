@@ -1364,8 +1364,13 @@ export class Holdem3DWorld {
     for (let i = 0; i < this.burnCount; i++) {
       const view = this.makeCard(null, false);
       view.burn = true;
-      const [x, , z] = PLATE_ANCHORS.burn;
-      this.placeCard(view, new THREE.Vector3(x - i * 0.012, HOLDEM3D_CARD_REST_Y, z + i * 0.008), false, 0.2);
+      if (snapshot.street === 'SHOWDOWN') {
+        const muck = muckPose(8 + i);
+        this.placeCard(view, new THREE.Vector3(muck.x, muck.y, muck.z), false, muck.yaw);
+      } else {
+        const [x, , z] = PLATE_ANCHORS.burn;
+        this.placeCard(view, new THREE.Vector3(x - i * 0.012, HOLDEM3D_CARD_REST_Y, z + i * 0.008), false, 0.2);
+      }
       this.cards.push(view);
     }
   }
