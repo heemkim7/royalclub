@@ -163,11 +163,11 @@ const PEEK_PINCH: Array<{ t: number; px: number; py: number }> = [
   { t: 0.35, px: 470, py: 548 },
   { t: 0.39, px: 436, py: 542 },
   { t: 0.44, px: 432, py: 516 },
-  // Peak knuckles sit near plate y 430. Shift the pair under the palm so the
-  // left edge stays covered, and lift only the far corner past the knuckles.
-  { t: 0.49, px: 436, py: 484 },
-  { t: 0.54, px: 438, py: 466 },
-  { t: 0.59, px: 436, py: 480 },
+  // Peak knuckles sit at plate y 424. Keep the pair under the palm and lift
+  // the hinged corner far enough past that line for the index to read.
+  { t: 0.49, px: 436, py: 470 },
+  { t: 0.54, px: 438, py: 450 },
+  { t: 0.59, px: 436, py: 466 },
   { t: 0.64, px: 432, py: 512 },
   { t: 0.72, px: 424, py: 534 },
   { t: 0.80, px: 438, py: 546 },
