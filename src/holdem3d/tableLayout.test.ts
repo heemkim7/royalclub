@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CARD_LENGTH_M, CARD_WIDTH_M, squeezeHingePose, squeezeRevealPose } from './cardPose.ts';
 import { PLATE_ANCHORS } from './plateCalibration.ts';
-import { fitPlate } from './plateLayout.ts';
+import { fitPlate, panToCenterPlateX, setPlatePanX } from './plateLayout.ts';
 import {
   CHIP_DISPLAY_SCALE,
   chipPushPose,
@@ -292,12 +292,32 @@ test('chips stay true casino size beside the cards', () => {
 });
 
 test('portrait cover-fills the screen and keeps the dealer in the middle', () => {
+  setPlatePanX(0);
   const fit = fitPlate(390, 844);
   assert.ok(fit.width >= 390 - 0.5);
   assert.ok(fit.height >= 844 - 0.5);
   assert.ok(fit.left < 0);
   const dealer = fit.left + (640 / 1280) * fit.width;
   assert.ok(Math.abs(dealer - 195) < 8, `dealer x ${dealer}`);
+});
+
+test('portrait pan brings an inner opponent onto the cover crop', () => {
+  setPlatePanX(0);
+  const centered = fitPlate(390, 844);
+  const elena = centered.left + (422 / 1280) * centered.width;
+  assert.ok(elena < 0, `centered crop hides 서연, x ${elena}`);
+  setPlatePanX(panToCenterPlateX(422, 390, 844));
+  const left = fitPlate(390, 844);
+  const elenaIn = left.left + (422 / 1280) * left.width;
+  assert.ok(elenaIn > 40 && elenaIn < 350, `서연 stays on screen, x ${elenaIn}`);
+  assert.ok(left.width >= 390 - 0.5 && left.height >= 844 - 0.5);
+  assert.ok(left.left <= 0 && left.left + left.width >= 390);
+  setPlatePanX(panToCenterPlateX(862, 390, 844));
+  const right = fitPlate(390, 844);
+  const minsu = right.left + (862 / 1280) * right.width;
+  assert.ok(minsu > 40 && minsu < 350, `도윤 stays on screen, x ${minsu}`);
+  assert.ok(right.left <= 0 && right.left + right.width >= 390);
+  setPlatePanX(0);
 });
 
 test('plate pixels unproject back onto the felt', () => {

@@ -51,7 +51,7 @@ import {
   dealerClipForVisual,
   normalizeSeatClip,
 } from './plateCalibration.ts';
-import { clampPlatePan, fitPlate, getPlatePanX, platePointToView, setPlatePanX } from './plateLayout.ts';
+import { clampPlatePan, fitPlate, getPlatePanX, panToCenterPlateX, platePointToView, setPlatePanX } from './plateLayout.ts';
 import {
   CHIP_DISPLAY_SCALE,
   CHIP_DIAMETER_M,
@@ -183,6 +183,7 @@ export class Holdem3DWorld {
   private panDrag = false;
   private panStartX = 0;
   private panStartYaw = 0;
+  private panHoldUntil = 0;
   private sitT = 1;
   private sitting = false;
   private lookTarget = LOOK_IDLE.clone();
@@ -1813,6 +1814,7 @@ export class Holdem3DWorld {
       this.panDrag = true;
       this.panStartX = e.clientX;
       this.panStartYaw = getPlatePanX();
+      this.panHoldUntil = performance.now() + 4000;
     }
   };
 
@@ -1925,6 +1927,29 @@ export class Holdem3DWorld {
       this.chipPushProgress = -1;
       if (this.snapshot) this.layoutChips(this.snapshot);
     }
+  }
+
+  /** Portrait cover-crop hides the side seats. Ease the plate toward whoever is acting. */
+  private updatePortraitPan(dt: number): void {
+    if (typeof window === 'undefined' || window.innerHeight <= window.innerWidth) return;
+    if (this.panDrag || performance.now() < this.panHoldUntil) return;
+    const target = this.portraitPanTarget();
+    const current = getPlatePanX();
+    const next = current + (target - current) * Math.min(1, dt * 2.4);
+    if (Math.abs(next - current) < 0.2 && Math.abs(target - current) < 0.2) return;
+    setPlatePanX(clampPlatePan(window.innerWidth, window.innerHeight, next));
+    this.resize();
+    window.dispatchEvent(new Event('holdem3d-plate-pan'));
+  }
+
+  private portraitPanTarget(): number {
+    if (!this.snapshot) return 0;
+    const acting = this.snapshot.seats.findIndex((seat) => seat?.isTurn);
+    if (acting < 0) return 0;
+    const visual = mapServerSeatToVisual(acting, this.snapshot.youSeatIndex, this.snapshot.seats.length);
+    if (visual <= 0 || visual > 4) return 0;
+    const face = SEAT_MASKS.find((mask) => mask.visualIndex === visual)?.face[0] ?? 640;
+    return panToCenterPlateX(face, window.innerWidth, window.innerHeight);
   }
 
   private updateCamera(dt: number): void {
@@ -2042,6 +2067,7 @@ export class Holdem3DWorld {
       }
     }
     this.syncHandClips();
+    this.updatePortraitPan(dt);
     if (this.squeezeSpringing) {
       this.squeezePeel = Math.max(0, this.squeezePeel - dt * 4.4);
       if (this.squeezePeel <= 0.001) {

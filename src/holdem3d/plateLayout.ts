@@ -18,6 +18,15 @@ export function getPlatePanX(): number {
   return platePanX;
 }
 
+/** Pan that puts a plate x near the middle of a portrait cover crop. */
+export function panToCenterPlateX(plateX: number, viewW: number, viewH: number): number {
+  if (viewH <= viewW) return 0;
+  const scale = Math.max(viewW / PLATE_WIDTH, viewH / PLATE_HEIGHT);
+  const width = PLATE_WIDTH * scale;
+  const pan = viewW / 2 - plateX * scale - (viewW - width) / 2;
+  return clampPlatePan(viewW, viewH, pan);
+}
+
 export function clampPlatePan(viewW: number, viewH: number, panX: number): number {
   if (viewH <= viewW) return 0;
   const scale = Math.max(viewW / PLATE_WIDTH, viewH / PLATE_HEIGHT);
