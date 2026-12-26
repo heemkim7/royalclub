@@ -1894,7 +1894,9 @@ export class Holdem3DWorld {
       if (Math.abs(progress - this.peekProgress) > 0.01) {
         this.peekProgress = progress;
         // Keep the pair under the fist until the hand has set it back down.
-        if (this.peekRevealPending && progress >= 0.92) this.finishPeekReveal();
+        // Reveal when the clip ends and the idle hand is back on the corner.
+        // Revealing earlier parked the faces on the rest seat beside a hand
+        // that had not returned yet.
         if (this.snapshot) this.layoutCards(this.snapshot);
       }
     } else if (this.peekProgress !== 0 && !this.squeezeDragging) {
