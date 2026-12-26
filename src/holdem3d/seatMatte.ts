@@ -222,6 +222,39 @@ function closeMask(mask: Uint8Array, width: number, height: number, radius: numb
 }
 
 /**
+ * Keep the idle dealer silhouette fully opaque when an action clip is drawn in
+ * a wider box. The action pose still matches the plate through the vest, so a
+ * difference matte alone lets the plate dealer show through.
+ */
+export function forceMappedSilhouette(
+  alpha: Uint8ClampedArray,
+  width: number,
+  height: number,
+  box: { x: number; y: number; w: number; h: number },
+  idle: { x: number; y: number; w: number; h: number },
+  matte: Uint8ClampedArray,
+  matteW: number,
+  matteH: number
+): void {
+  if (width < 1 || height < 1 || matteW < 1 || matteH < 1) return;
+  for (let y = 0; y < height; y++) {
+    const plateY = box.y + ((y + 0.5) / height) * box.h;
+    const v = (plateY - idle.y) / idle.h;
+    if (v < 0 || v >= 1) continue;
+    const my = Math.min(matteH - 1, Math.floor(v * matteH));
+    for (let x = 0; x < width; x++) {
+      const plateX = box.x + ((x + 0.5) / width) * box.w;
+      const u = (plateX - idle.x) / idle.w;
+      if (u < 0 || u >= 1) continue;
+      const mx = Math.min(matteW - 1, Math.floor(u * matteW));
+      if (matte[(my * matteW + mx) * 4 + 3] > 200) {
+        alpha[(y * width + x) * 4 + 3] = 255;
+      }
+    }
+  }
+}
+
+/**
  * The burn clip paints a card on the felt before the fingers arrive.
  * Drop those pale card pixels so the 3D card can appear at the fingertip.
  */

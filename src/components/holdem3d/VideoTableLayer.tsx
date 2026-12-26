@@ -2,10 +2,10 @@ import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { ActionQueue } from '../../holdem3d/actionQueue';
 import { finishReplacedClip } from '../../holdem3d/replacedClip';
 import {
-  DEALER_ACTION_BOX,
   DEALER_ACTION_RATE,
   DEALER_IDLE_BOX,
   DEALER_RELEASES,
+  dealerBoxForVideo,
   HANDS_BOX,
   PLATE_HEIGHT,
   PLATE_SRC,
@@ -30,7 +30,7 @@ import {
   FELT_PRINT_MULTIPLY,
   feltPrintAlpha,
 } from '../../holdem3d/feltLogo';
-import { differenceAlpha, suppressBurnCard, type MatteState } from '../../holdem3d/seatMatte';
+import { differenceAlpha, forceMappedSilhouette, suppressBurnCard, type MatteState } from '../../holdem3d/seatMatte';
 import { punchRailUnderHeroCards } from '../../holdem3d/handsMatte';
 import { extendPlateFooter } from '../../holdem3d/plateFooter';
 import { heroCardPlateQuad } from '../../holdem3d/tableLayout';
@@ -272,10 +272,6 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
       playVideo(video, seatClipUrl(seatId, 'idle', variant), true);
       video.playbackRate = 1;
       video.dataset.clip = 'idle';
-      if (seatId === 'dealer') {
-        dealerBoxRef.current = DEALER_IDLE_BOX;
-        Object.assign(video.style, boxStyle(DEALER_IDLE_BOX, fitRef.current));
-      }
     };
 
     const startSeatClip = (seat: number, clip: string, variant?: 'v1' | 'v2') => {
@@ -292,10 +288,6 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
       if (isLoopClip(normalized) && !queue.current) {
         playVideo(video, seatClipUrl(seatId, normalized, variant ?? pickIdleVariant()), true);
         video.dataset.clip = normalized;
-        if (seatId === 'dealer') {
-          dealerBoxRef.current = DEALER_IDLE_BOX;
-          Object.assign(video.style, boxStyle(DEALER_IDLE_BOX, fitRef.current));
-        }
         return;
       }
       // A real action replaces an ambient tell immediately so the pitch is not queued behind it.
@@ -323,10 +315,6 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
       video.dataset.releaseGen = String(releaseGenRef.current);
       video.dataset.armed = normalized;
       video.currentTime = 0;
-      if (seatId === 'dealer' && isDealerAction(normalized)) {
-        dealerBoxRef.current = DEALER_ACTION_BOX;
-        Object.assign(video.style, boxStyle(DEALER_ACTION_BOX, fitRef.current));
-      }
       playVideo(video, seatClipUrl(seatId, normalized, 'v1'), false);
       // Practice streets advance faster than a 3s pitch. Keep release on the
       // measured frame, but play the dealer clip quickly enough to finish the deal.
@@ -536,10 +524,13 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
           const canvas = seatCanvasRef.current[mask.id];
           if (!video || !canvas || video.readyState < 2) continue;
           const clipName = video.dataset.clip || 'idle';
-          // An idle dealer belongs in the narrow still box. Leaving the wide
-          // action box up stretches the loop and the plate shows a second face.
-          if (mask.id === 'dealer' && isLoopClip(clipName)) {
-            dealerBoxRef.current = DEALER_IDLE_BOX;
+          // Idle video is 196px wide and action video is 360px. Drawing the
+          // previous clip into the other box stretches the dealer, and the plate
+          // shows a second face until the new frame arrives.
+          if (mask.id === 'dealer') {
+            const nextBox = dealerBoxForVideo(clipName, video.videoWidth, dealerBoxRef.current);
+            if (!nextBox) continue;
+            dealerBoxRef.current = nextBox;
           }
           const box = mask.id === 'dealer' ? dealerBoxRef.current : mask;
           const cssW = Math.max(2, Math.round(box.w * fit.scale));
@@ -585,16 +576,30 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
             continue;
           }
           const matted = differenceAlpha(clip.data, platePx.data, w, h, state, 14);
-          if (stillReady && idleBoxLive && still) {
+          if (stillReady && still) {
             const maskCanvas = document.createElement('canvas');
-            maskCanvas.width = w;
-            maskCanvas.height = h;
+            maskCanvas.width = still.naturalWidth;
+            maskCanvas.height = still.naturalHeight;
             const maskCtx = maskCanvas.getContext('2d', { willReadFrequently: true });
             if (maskCtx) {
-              maskCtx.drawImage(still, 0, 0, w, h);
-              const maskPx = maskCtx.getImageData(0, 0, w, h).data;
-              for (let i = 0; i < matted.length; i += 4) {
-                if (maskPx[i + 3] > 200) matted[i + 3] = 255;
+              maskCtx.drawImage(still, 0, 0);
+              const maskPx = maskCtx.getImageData(0, 0, maskCanvas.width, maskCanvas.height).data;
+              if (idleBoxLive) {
+                const scaled = document.createElement('canvas');
+                scaled.width = w;
+                scaled.height = h;
+                const scaledCtx = scaled.getContext('2d', { willReadFrequently: true });
+                if (scaledCtx) {
+                  scaledCtx.drawImage(still, 0, 0, w, h);
+                  const scaledPx = scaledCtx.getImageData(0, 0, w, h).data;
+                  for (let i = 0; i < matted.length; i += 4) {
+                    if (scaledPx[i + 3] > 200) matted[i + 3] = 255;
+                  }
+                }
+              } else if (mask.id === 'dealer') {
+                // push_pot uses the wide action crop. Map the idle silhouette
+                // into that crop so the vest stays opaque over the plate.
+                forceMappedSilhouette(matted, w, h, box, DEALER_IDLE_BOX, maskPx, maskCanvas.width, maskCanvas.height);
               }
             }
           }

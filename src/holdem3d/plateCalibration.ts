@@ -210,3 +210,16 @@ export function isLoopClip(clip: string): boolean {
 export function isDealerAction(clip: string): boolean {
   return Boolean(DEALER_RELEASES[normalizeSeatClip(clip)]);
 }
+
+/**
+ * Idle dealer video is 196px wide and action video is 360px. Keep the current
+ * crop until the new clip reports its own width, otherwise the canvas stretches
+ * the previous frame and the plate shows a second dealer.
+ */
+export function dealerBoxForVideo(clip: string, videoWidth: number, current: PlateBox): PlateBox | null {
+  if (videoWidth <= 0) return null;
+  const action = isDealerAction(clip);
+  const readyW = action ? DEALER_ACTION_BOX.w : DEALER_IDLE_BOX.w;
+  if (videoWidth !== readyW) return null;
+  return action ? DEALER_ACTION_BOX : DEALER_IDLE_BOX;
+}

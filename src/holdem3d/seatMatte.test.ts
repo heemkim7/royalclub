@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { differenceAlpha, suppressBurnCard, type MatteState } from './seatMatte.ts';
+import { differenceAlpha, forceMappedSilhouette, suppressBurnCard, type MatteState } from './seatMatte.ts';
 
 test('matching plate pixels stay transparent and changed pixels become opaque', () => {
   const width = 24;
@@ -105,6 +105,31 @@ test('a broken outline still fills the person and ignores a stray blob', () => {
   assert.equal(out[interior + 3], 255, `leaked interior alpha ${out[interior + 3]}`);
   assert.equal(out[speck + 3], 0, `stray blob alpha ${out[speck + 3]}`);
   assert.equal(out[outside + 3], 0);
+});
+
+test('a dealer action keeps the idle body opaque inside the wider crop', () => {
+  // Showdown plays push_pot in a wider box. The vest matches the plate, so the
+  // difference matte goes clear and the plate dealer shows through as a ghost.
+  const width = 36;
+  const height = 20;
+  const alpha = new Uint8ClampedArray(width * height * 4);
+  const matteW = 10;
+  const matteH = 10;
+  const matte = new Uint8ClampedArray(matteW * matteH * 4);
+  for (let y = 2; y <= 8; y++) {
+    for (let x = 3; x <= 6; x++) {
+      matte[(y * matteW + x) * 4 + 3] = 255;
+    }
+  }
+  const action = { x: 0, y: 0, w: 36, h: 20 };
+  const idle = { x: 10, y: 0, w: 10, h: 20 };
+  forceMappedSilhouette(alpha, width, height, action, idle, matte, matteW, matteH);
+  const body = (10 * width + 14) * 4;
+  const outside = (10 * width + 2) * 4;
+  const beside = (10 * width + 28) * 4;
+  assert.equal(alpha[body + 3], 255, `dealer body alpha ${alpha[body + 3]}`);
+  assert.equal(alpha[outside + 3], 0, `left of the idle body ${alpha[outside + 3]}`);
+  assert.equal(alpha[beside + 3], 0, `right of the idle body ${alpha[beside + 3]}`);
 });
 
 test('burn matte drops the felt card and keeps dealer skin', () => {

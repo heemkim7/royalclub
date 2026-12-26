@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   DEALER_ACTION_BOX,
+  DEALER_IDLE_BOX,
   DEALER_RELEASES,
+  dealerBoxForVideo,
   HANDS_BOX,
   PLATE_ANCHORS,
   PLATE_CAMERA,
@@ -19,6 +21,14 @@ test('plate camera matches the seated calibration', () => {
   assert.equal(PLATE_CAMERA.fovVerticalDeg, 42.554);
   assert.deepEqual(PLATE_ANCHORS.myHoleL, [-0.0631, 0, 0.2215]);
   assert.deepEqual(PLATE_ANCHORS.board[0], [-0.1903, 0, 0.0575]);
+});
+
+test('dealer crop waits until the new clip reports its own width', () => {
+  assert.equal(dealerBoxForVideo('idle', 360, DEALER_ACTION_BOX), null);
+  assert.equal(dealerBoxForVideo('push_pot', 196, DEALER_IDLE_BOX), null);
+  assert.equal(dealerBoxForVideo('push_pot', 0, DEALER_IDLE_BOX), null);
+  assert.equal(dealerBoxForVideo('idle', 196, DEALER_ACTION_BOX), DEALER_IDLE_BOX);
+  assert.equal(dealerBoxForVideo('push_pot', 360, DEALER_IDLE_BOX), DEALER_ACTION_BOX);
 });
 
 test('dealer matte canvas keeps the action box across label re-renders', () => {
