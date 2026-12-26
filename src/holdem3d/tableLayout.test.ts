@@ -100,9 +100,12 @@ test('chip push starts under the right fingers and ends on the hero bet line', (
   const startPlate = projectFeltToPlate(start.x, start.z);
   const endPlate = projectFeltToPlate(end.x, end.z);
   const heldPlate = projectFeltToPlate(held.x, held.z);
-  // Resting right fingertips lead near plate (800, 536). The stack starts under
-  // those fingers, not back under the palm.
-  assert.ok(startPlate.x > 820 && startPlate.x < 880 && startPlate.y > 556 && startPlate.y < 590, `push start ${startPlate.x},${startPlate.y}`);
+  // Right-hand lead sits near plate x 790 at push start. The stack starts
+  // under those fingers, not on the open felt to their left.
+  assert.ok(startPlate.x > 848 && startPlate.x < 888 && startPlate.y > 540 && startPlate.y < 572, `push start ${startPlate.x},${startPlate.y}`);
+  const early = chipPushPose(0.12);
+  const earlyPlate = projectFeltToPlate(early.x, early.z);
+  assert.ok(earlyPlate.x > 812 && earlyPlate.x < 848, `stack follows the lifted fingers at 0.12, x ${earlyPlate.x}`);
   const reach = chipPushPose(0.41);
   const reachPlate = projectFeltToPlate(reach.x, reach.z);
   // The stack follows the fingers forward, then parks on the bet line ahead of

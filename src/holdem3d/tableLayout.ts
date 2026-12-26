@@ -179,14 +179,18 @@ export function peekHolePose(index: 0 | 1, progress: number): CardPose {
 
 /** Right fingertips lead the stack; after the hand turns back the stack stays on the bet line. */
 const PUSH_PATH: Array<{ t: number; px: number; py: number }> = [
-  // Fingertip lead measured from pov_hands_chip_push RGB. The stack center
-  // sits just ahead of that lead so the chips stay under the fingers, then
-  // parks on the bet line after the hand releases near progress 0.41.
-  { t: 0, px: 848, py: 572 },
-  { t: 0.08, px: 812, py: 556 },
-  { t: 0.16, px: 786, py: 540 },
-  { t: 0.25, px: 748, py: 508 },
-  { t: 0.33, px: 656, py: 506 },
+  // Right-hand body lead stays near plate x 780 until about progress 0.16.
+  // The stack center sits under those fingers, then follows the push and
+  // parks on the bet line when the hand releases near progress 0.41.
+  { t: 0, px: 868, py: 556 },
+  { t: 0.08, px: 850, py: 550 },
+  // At 0.12 the hand has lifted. The stack sits under the fingertips,
+  // close enough that the index finger overlaps the near edge.
+  { t: 0.12, px: 830, py: 548 },
+  { t: 0.16, px: 786, py: 536 },
+  { t: 0.22, px: 768, py: 526 },
+  { t: 0.28, px: 736, py: 514 },
+  { t: 0.33, px: 698, py: 502 },
   { t: 0.41, px: 640, py: 488 },
   { t: 1, px: 640, py: 488 },
 ];
