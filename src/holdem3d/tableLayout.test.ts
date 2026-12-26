@@ -82,21 +82,42 @@ test('folded hands go to the muck and showdown turns every live hand face up', (
   assert.equal(holeCardsFaceUp({ visual: 2, folded: false, street: 'FLOP', hasHoleCards: false }), false);
 });
 
+function cardPlateBounds(pose: { x: number; y: number; z: number; yaw: number }) {
+  const halfL = CARD_LENGTH_M / 2;
+  const halfW = CARD_WIDTH_M / 2;
+  const c = Math.cos(pose.yaw);
+  const s = Math.sin(pose.yaw);
+  const corners = ([[-halfW, -halfL], [halfW, -halfL], [halfW, halfL], [-halfW, halfL]] as Array<[number, number]>).map(([lx, lz]) => {
+    const x = pose.x + lx * c + lz * s;
+    const z = pose.z - lx * s + lz * c;
+    return projectFeltToPlate(x, z, pose.y);
+  });
+  const xs = corners.map((p) => p.x);
+  const ys = corners.map((p) => p.y);
+  return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+}
+
 test('the muck tray sits on open felt left of a full pot and inside the portrait crop', () => {
-  const pot = projectFeltToPlate(0, -0.1199);
-  const seat2 = projectFeltToPlate(opponentHolePose(2, 0).x, opponentHolePose(2, 0).z);
+  const seat2 = cardPlateBounds(opponentHolePose(2, 1));
   const board = projectFeltToPlate(-0.1903, 0.0575);
+  // Left pot stack radius reaches plate x 536. The squared pile stays left of that
+  // edge, below seat 2, above the board, and inside the 390 portrait crop.
+  const potLeft = 536;
+  const yaw0 = muckPose(0).yaw;
+  for (let i = 0; i < 6; i++) {
+    const pose = muckPose(i);
+    const box = cardPlateBounds(pose);
+    assert.ok(Math.abs(pose.yaw - yaw0) < 0.02, `muck card ${i} yaw ${pose.yaw} fans off the pile`);
+    assert.ok(box.x0 > 458, `muck card ${i} clips the portrait crop at x ${box.x0}`);
+    assert.ok(box.x1 < potLeft - 16, `muck card ${i} meets the pot, right edge ${box.x1}`);
+    assert.ok(box.y0 > seat2.y1 + 8, `muck card ${i} overlaps seat 2, top ${box.y0}`);
+    assert.ok(box.y1 < board.y - 18, `muck card ${i} reaches the board, bottom ${box.y1}`);
+  }
   const tray = projectFeltToPlate(muckPose(0).x, muckPose(0).z);
-  // A showdown pot covers plate x 533–746. The tray stays on the felt to its left,
-  // below seat 2's cards, and inside the 390 portrait crop (plate x 474–806).
-  assert.ok(tray.x > 486 && tray.x < 520, `muck tray x ${tray.x}`);
-  assert.ok(tray.y > 404 && tray.y < 428, `muck tray y ${tray.y}`);
-  assert.ok(pot.x - tray.x > 120, `muck is ${pot.x - tray.x} from the pot`);
-  assert.ok(tray.y - seat2.y > 28, `muck clears seat 2 cards by ${tray.y - seat2.y}`);
-  assert.ok(board.y - tray.y > 36, `muck stays above the board by ${board.y - tray.y}`);
-  for (let i = 1; i < 8; i++) {
+  for (let i = 1; i < 6; i++) {
     const next = projectFeltToPlate(muckPose(i).x, muckPose(i).z);
-    assert.ok(Math.hypot(next.x - tray.x, next.y - tray.y) < 14, `muck card ${i} drifted to ${next.x},${next.y}`);
+    assert.ok(Math.hypot(next.x - tray.x, next.y - tray.y) < 16, `muck card ${i} drifted to ${next.x},${next.y}`);
+    assert.ok(Math.hypot(next.x - tray.x, next.y - tray.y) > 1.5, `muck card ${i} is hidden under the pile`);
   }
 });
 

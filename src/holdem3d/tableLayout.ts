@@ -115,18 +115,19 @@ export function opponentHolePose(visual: number, index: 0 | 1): CardPose {
 }
 
 /**
- * Dealer tray on the open felt left of the pot. A full showdown stack covers
- * plate x 533–746, and the 390 portrait crop starts at plate x 474, so the
- * pile stays in that pocket and below seat 2's cards.
+ * Dealer tray on the open felt left of the pot. The left showdown stack reaches
+ * plate x 536, and a turned card's corner ran into that edge. The pile stays
+ * square, with each card stepped just enough to show the one beneath, inside
+ * the 390 portrait crop and below seat 2's cards.
  */
-export const MUCK_TRAY_PLATE = { x: 498, y: 416 } as const;
+export const MUCK_TRAY_PLATE = { x: 488, y: 416 } as const;
 
 export function muckPose(index: number): CardPose {
   const layer = ((index % 6) + 6) % 6;
   return poseAt(
-    MUCK_TRAY_PLATE.x + (layer % 3) * 2.5,
-    MUCK_TRAY_PLATE.y + Math.floor(layer / 3) * 1.5,
-    0.62 + layer * 0.025,
+    MUCK_TRAY_PLATE.x + (layer % 3) * 3,
+    MUCK_TRAY_PLATE.y + Math.floor(layer / 3) * 2,
+    0.06,
   );
 }
 
