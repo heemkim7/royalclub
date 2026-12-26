@@ -141,9 +141,13 @@ test('peek lifts the hero pair into the left-hand pinch and bends with the clip'
   // Peak palm sits near plate (420, 508). The pair stays under that palm,
   // not out on the open felt toward the pot.
   assert.ok(pinch.x > 400 && pinch.x < 456, `peek card x ${pinch.x}`);
-  assert.ok(pinch.y > 462 && pinch.y < 492, `peek card y ${pinch.y}`);
-  // Only the far corner lifts. The card center stays with the palm.
-  assert.ok(hingedFarPlateY(0, 0.55) < pinch.y - 8, `far corner y ${hingedFarPlateY(0, 0.55)}`);
+  assert.ok(pinch.y > 455 && pinch.y < 480, `peek card y ${pinch.y}`);
+  // Only the far corner lifts. At the peak the fist top is plate y 425, so the
+  // hinged corner has to clear that knuckle line or the hand hides the peek.
+  const farY = hingedFarPlateY(0, 0.55);
+  assert.ok(farY < pinch.y - 8, `far corner y ${farY}`);
+  assert.ok(farY < 428, `far corner stays hidden under the fist, y ${farY}`);
+  assert.ok(farY > 408, `far corner floats onto the open felt, y ${farY}`);
   const waiting = projectFeltToPlate(peekHolePose(0, 0.22).x, peekHolePose(0, 0.22).z);
   // The pair holds the fixed rest seat until the fist covers it.
   assert.ok(waiting.x > 598 && waiting.x < 606, `rest card x ${waiting.x}`);
