@@ -6,6 +6,7 @@ import {
   idleHudCoverage,
   nameplatePlacement,
   nextRaiseDrawer,
+  portraitRaiseDrawerBottomPx,
 } from './hudLayout.ts';
 
 test('idle mobile HUD stays under 20 percent of the screen', () => {
@@ -62,6 +63,13 @@ test('nameplates sit beside the face and stay inside the viewport', () => {
   assert.ok(jack.top + jack.height <= 168 - 24);
   const elena = nameplatePlacement(422, 228, 1280, 800, 'left', 430, 458);
   assert.ok(elena.top + elena.height <= 228 - 48);
+});
+
+test('portrait raise drawer clears the hero cards', () => {
+  const viewH = 844;
+  const cardTop = 618;
+  const drawerBottom = viewH - 8 - portraitRaiseDrawerBottomPx(viewH);
+  assert.ok(drawerBottom <= cardTop - 8, `drawer bottom ${drawerBottom} covers cards at ${cardTop}`);
 });
 
 test('raise drawer opens only from the raise control and closes after the turn', () => {

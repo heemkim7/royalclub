@@ -14,6 +14,7 @@ import {
   HUD_TOAST_MS,
   nameplatePlacement,
   nextRaiseDrawer,
+  portraitRaiseDrawerBottomPx,
 } from '../../holdem3d/hudLayout';
 
 interface Holdem3DHudProps {
@@ -238,8 +239,9 @@ export const Holdem3DHud: React.FC<Holdem3DHudProps> = ({
           <div
             data-raise-drawer="true"
             className={`w-[min(18.5rem,calc(100vw-1rem))] rounded-2xl ${
-              viewport.h > viewport.w ? 'p-1' : 'p-2'
+              viewport.h > viewport.w ? 'absolute right-0 p-1' : 'p-2'
             } ${glass}`}
+            style={viewport.h > viewport.w ? { bottom: portraitRaiseDrawerBottomPx(viewport.h) } : undefined}
           >
             <div className={`${viewport.h > viewport.w ? 'mb-0.5' : 'mb-1.5'} flex flex-wrap gap-1`}>
               {[

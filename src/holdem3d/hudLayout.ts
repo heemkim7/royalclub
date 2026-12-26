@@ -126,6 +126,17 @@ export function nameplatePlacement(
   return { left, top, width: plateW, height: plateH };
 }
 
+/**
+ * Portrait hero cards sit on the rail, just above the action row.
+ * Lift the raise drawer so its bottom edge clears the top of that pair.
+ */
+export function portraitRaiseDrawerBottomPx(viewH: number): number {
+  const cardTop = Math.round(viewH * (618 / 844));
+  const gap = 12;
+  const columnBottom = 8;
+  return Math.max(228, viewH - cardTop - columnBottom + gap);
+}
+
 export type RaiseDrawerEvent = 'raise' | 'confirm' | 'cancel' | 'turn-end';
 
 export function nextRaiseDrawer(open: boolean, event: RaiseDrawerEvent): boolean {
