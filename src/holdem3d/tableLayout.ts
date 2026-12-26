@@ -70,15 +70,15 @@ function poseAt(px: number, py: number, yaw: number, peel = 0, y: number = CARD_
 }
 
 /**
- * Fixed hero seat. All 17 idle frames are the same pose: the left index tip
- * ends at plate x 575, y 564, and the palm stays left of x 575. The pair sits
- * just in front of that tip, with the near edge under the fingertip and the
- * faces clear of the palm.
+ * Fixed hero seat. Across all 17 idle frames the left index tip ends at plate
+ * x 574, y 564, and the finger stays left of that tip. The pair sits just in
+ * front of the tip: the near-left corner meets the fingertip, and the faces
+ * stay clear of the palm for the whole loop.
  */
-export const HERO_REST_PLATE = { x: 618, y: 556 } as const;
+export const HERO_REST_PLATE = { x: 624, y: 545 } as const;
 
 /** Left index tip measured on every idle frame. The trimmed loop does not move it. */
-export const IDLE_LEFT_INDEX_TIP = { x: 575, y: 564 } as const;
+export const IDLE_LEFT_INDEX_TIP = { x: 574, y: 564 } as const;
 
 export function heroHolePose(index: 0 | 1, _breathSec = 0): CardPose {
   const side = index === 0 ? -1 : 1;
@@ -137,10 +137,10 @@ export function holeCardsFaceUp(input: {
  * past that line on the same clock.
  */
 const PEEK_PINCH: Array<{ t: number; px: number; py: number }> = [
-  { t: 0, px: 618, py: 556 },
+  { t: 0, px: 624, py: 545 },
   // The fist does not cover the rest seat until about 0.41. Hold the pair there
   // so it does not slide out beside the approaching hand.
-  { t: 0.405, px: 618, py: 556 },
+  { t: 0.405, px: 624, py: 545 },
   // At 0.42 the fist top is plate y 479 across the card, and the right knuckle
   // drops to y 492. Seat the pair low enough that the far corner stays under it.
   { t: 0.42, px: 520, py: 536 },
@@ -165,7 +165,7 @@ const PEEK_PINCH: Array<{ t: number; px: number; py: number }> = [
   // The returning hand stays left of the rest seat through the end of the clip.
   // Hold the pair under it, then land on the rest seat as the idle hand returns.
   { t: 0.995, px: 500, py: 556 },
-  { t: 1, px: 618, py: 556 },
+  { t: 1, px: 624, py: 545 },
 ];
 
 /**
