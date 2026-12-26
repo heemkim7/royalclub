@@ -117,18 +117,21 @@ export function holeCardsFaceUp(input: {
 const PEEK_PINCH: Array<{ t: number; px: number; py: number }> = [
   { t: 0, px: 532, py: 530 },
   { t: 0.34, px: 532, py: 530 },
-  // At 0.42 the fist is still low. Keep the pair under those fingers.
-  { t: 0.42, px: 500, py: 534 },
-  // Peak fist covers plate y 425–530. Seat the pair under the palm so the
-  // hinged far corner meets the knuckle line instead of showing the whole face.
-  { t: 0.48, px: 448, py: 492 },
-  // Knuckle line at the peak is plate y 425. Seat the pair so the hinged far
-  // corner clears that line while the card bodies stay under the palm.
-  { t: 0.54, px: 424, py: 460 },
-  { t: 0.58, px: 426, py: 462 },
-  { t: 0.64, px: 456, py: 500 },
-  { t: 0.74, px: 530, py: 532 },
-  { t: 0.86, px: 600, py: 546 },
+  // At 0.42 the fist top is still near plate y 493. Keep the pair under it.
+  { t: 0.42, px: 500, py: 523 },
+  // Fist rises through y 463 at 0.46 and y 437 at 0.50. Follow that knuckle line.
+  { t: 0.46, px: 478, py: 495 },
+  { t: 0.50, px: 456, py: 473 },
+  // Peak knuckle line is plate y 424 across x 416–520. Seat the pair on that
+  // plateau so the hinged far corner clears the line and the bodies stay covered.
+  { t: 0.54, px: 452, py: 461 },
+  { t: 0.58, px: 452, py: 463 },
+  // The fist drops after the peak: y 453 at 0.64, y 464 at 0.72, y 471 at 0.83.
+  // Lower the pair with it so the faces do not stay exposed above the knuckles.
+  { t: 0.64, px: 468, py: 486 },
+  { t: 0.72, px: 486, py: 496 },
+  { t: 0.83, px: 504, py: 503 },
+  { t: 0.92, px: 524, py: 532 },
   { t: 1, px: 532, py: 530 },
 ];
 
@@ -141,12 +144,16 @@ export function peekBend(progress: number): number {
   const t = Math.max(0, Math.min(1, progress));
   const keys: Array<[number, number]> = [
     [0, 0],
-    [0.46, 0],
-    [0.5, 0.4],
+    [0.42, 0.22],
+    [0.46, 0.5],
+    [0.5, 0.82],
     [0.54, 1],
-    [0.58, 1],
-    [0.64, 0.34],
-    [0.72, 0.06],
+    [0.58, 0.96],
+    // Fist drops after the peak. Ease the corner down with the knuckles.
+    [0.64, 0.68],
+    [0.72, 0.55],
+    [0.83, 0.46],
+    [0.92, 0.08],
     [1, 0],
   ];
   let i = 0;
