@@ -223,17 +223,22 @@ export function peekHolePose(index: 0 | 1, progress: number): CardPose {
   return poseAt(pinch.px + side * 8, pinch.py + side * 1, side * 0.05, peekBend(t), CARD_REST_Y);
 }
 
-/** Right fingertips lead the stack; after the hand turns back the stack stays on the bet line. */
+/**
+ * Right index tip on the paused push frames:
+ * rest (808, 568), 0.12 (782, 532), 0.22 (758, 500), 0.32 (682, 492), 0.41 (642, 512).
+ * The stack felt center sits just under that tip. After the hand turns back the
+ * stack stays on the bet line.
+ */
 const PUSH_PATH: Array<{ t: number; px: number; py: number }> = [
-  { t: 0, px: 868, py: 556 },
-  { t: 0.08, px: 850, py: 550 },
-  { t: 0.12, px: 830, py: 548 },
-  { t: 0.16, px: 838, py: 544 },
-  { t: 0.18, px: 830, py: 538 },
-  { t: 0.22, px: 772, py: 526 },
-  { t: 0.28, px: 736, py: 514 },
-  { t: 0.33, px: 698, py: 502 },
-  { t: 0.41, px: 640, py: 488 },
+  { t: 0, px: 848, py: 588 },
+  { t: 0.12, px: 826, py: 554 },
+  { t: 0.18, px: 796, py: 530 },
+  { t: 0.22, px: 782, py: 520 },
+  { t: 0.28, px: 728, py: 508 },
+  { t: 0.32, px: 694, py: 510 },
+  { t: 0.41, px: 658, py: 518 },
+  { t: 0.55, px: 640, py: 496 },
+  { t: 0.72, px: 640, py: 488 },
   { t: 1, px: 640, py: 488 },
 ];
 
