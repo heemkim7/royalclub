@@ -118,6 +118,12 @@ test('chip push starts under the right fingers and ends on the hero bet line', (
   const early = chipPushPose(0.12);
   const earlyPlate = projectFeltToPlate(early.x, early.z);
   assert.ok(earlyPlate.x > 812 && earlyPlate.x < 848, `stack follows the lifted fingers at 0.12, x ${earlyPlate.x}`);
+  // At 0.16–0.18 the index tip is still near plate x 848. The stack must stay
+  // under that tip instead of sliding ahead onto the open felt.
+  const lag = projectFeltToPlate(chipPushPose(0.16).x, chipPushPose(0.16).z);
+  const lag2 = projectFeltToPlate(chipPushPose(0.18).x, chipPushPose(0.18).z);
+  assert.ok(lag.x > 824 && lag.x < 862, `stack stays with the fingers at 0.16, x ${lag.x}`);
+  assert.ok(lag2.x > 816 && lag2.x < 856, `stack stays with the fingers at 0.18, x ${lag2.x}`);
   const reach = chipPushPose(0.41);
   const reachPlate = projectFeltToPlate(reach.x, reach.z);
   // The stack follows the fingers forward, then parks on the bet line ahead of
