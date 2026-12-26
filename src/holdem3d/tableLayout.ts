@@ -151,35 +151,26 @@ export function holeCardsFaceUp(input: {
 
 /**
  * Left-hand cover in plate pixels. Times are clip progress (duration 3.042s).
- * px/py are the card-pair center. The live fist covers the felt below the
- * knuckle line, so the pair sits under the palm and the far corner hinges up
- * past that line on the same clock.
+ * px/py are the card-pair center. The pair stays under the cupped palm, and
+ * only the far corner hinges up past the fingertips.
  */
 const PEEK_PINCH: Array<{ t: number; px: number; py: number }> = [
   { t: 0, px: 616, py: 550 },
-  // Hold the rest seat until the approaching fist is close enough to cover it.
+  // Hold the frozen rest seat until the cupped hand is over the pair.
   { t: 0.28, px: 616, py: 550 },
-  // Slide under the fist as it arrives, so the pair is covered before the lift.
-  { t: 0.34, px: 586, py: 540 },
-  { t: 0.38, px: 540, py: 534 },
-  { t: 0.42, px: 508, py: 528 },
-  // Peak fist top is plate y 424. Raise the pair so the hinged far corner
-  // clears that knuckle line, while the bodies stay under the fist.
-  { t: 0.46, px: 504, py: 486 },
-  { t: 0.50, px: 500, py: 456 },
-  { t: 0.54, px: 498, py: 452 },
-  { t: 0.58, px: 498, py: 458 },
-  // The fist drops after the peak. Lower the pair with it so the faces do not
-  // stay exposed above the knuckles.
-  { t: 0.64, px: 500, py: 478 },
-  { t: 0.72, px: 492, py: 498 },
-  { t: 0.83, px: 476, py: 520 },
-  // The open hand narrows toward the rail. Keep the pair left of that edge
-  // until the hand comes back over the rest seat.
-  { t: 0.86, px: 466, py: 530 },
-  { t: 0.88, px: 460, py: 536 },
-  { t: 0.91, px: 468, py: 544 },
-  { t: 0.995, px: 484, py: 548 },
+  // Follow the left palm. The pair stays under the fingertips instead of
+  // sliding out onto the open felt toward the pot.
+  { t: 0.35, px: 470, py: 548 },
+  { t: 0.39, px: 436, py: 542 },
+  { t: 0.44, px: 424, py: 516 },
+  { t: 0.49, px: 422, py: 492 },
+  { t: 0.54, px: 420, py: 476 },
+  { t: 0.59, px: 418, py: 490 },
+  { t: 0.64, px: 418, py: 508 },
+  { t: 0.72, px: 424, py: 534 },
+  { t: 0.80, px: 438, py: 546 },
+  { t: 0.88, px: 448, py: 552 },
+  { t: 0.94, px: 520, py: 550 },
   { t: 1, px: 616, py: 550 },
 ];
 
