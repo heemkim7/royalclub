@@ -1,3 +1,4 @@
+import { CARD_LENGTH_M, CARD_WIDTH_M } from './cardPose.ts';
 import { PLATE_CAMERA, PLATE_HEIGHT, PLATE_WIDTH } from './plateCalibration.ts';
 
 const CARD_REST_Y = 0.00045;
@@ -69,17 +70,33 @@ function poseAt(px: number, py: number, yaw: number, peel = 0, y: number = CARD_
 }
 
 /**
- * Hero pair sits on the felt just in front of the resting left index tip.
- * Across all 17 idle frames the left index tip stays on the rail and the hand
- * barely moves, so the pair is a fixed seat. Plate y 555 puts the near edge on
- * the rail line (about plate y 585) with the fingertip resting on that edge.
- * The previous seat at y 593 buried the near half of each card behind the rail.
+ * Fixed hero seat. Across all 17 idle frames the left index tip stays at plate
+ * x 591, y 584 (the hand barely moves). The pair sits just in front of that
+ * tip, with the near edge on the fingertip. The rail matte is cleared under
+ * the cards so this seat stays fully visible.
  */
-export const HERO_REST_PLATE = { x: 625, y: 555 } as const;
+export const HERO_REST_PLATE = { x: 617, y: 571 } as const;
+
+/** Left index tip measured on every idle frame. Span is under 2 px. */
+export const IDLE_LEFT_INDEX_TIP = { x: 591, y: 584 } as const;
 
 export function heroHolePose(index: 0 | 1, _breathSec = 0): CardPose {
   const side = index === 0 ? -1 : 1;
   return poseAt(HERO_REST_PLATE.x + side * 14, HERO_REST_PLATE.y, side * 0.12);
+}
+
+/** Plate-space corners of a resting hero card, clockwise from the far-left edge. */
+export function heroCardPlateQuad(index: 0 | 1): Array<{ x: number; y: number }> {
+  const pose = heroHolePose(index);
+  const halfL = CARD_LENGTH_M / 2;
+  const halfW = CARD_WIDTH_M / 2;
+  const c = Math.cos(pose.yaw);
+  const s = Math.sin(pose.yaw);
+  return ([[-halfW, -halfL], [halfW, -halfL], [halfW, halfL], [-halfW, halfL]] as Array<[number, number]>).map(([lx, lz]) => {
+    const x = pose.x + lx * c + lz * s;
+    const z = pose.z - lx * s + lz * c;
+    return projectFeltToPlate(x, z, pose.y);
+  });
 }
 
 const OPPONENT_CARD_PLATE: Record<number, { x: number; y: number; yaw: number }> = {
@@ -120,10 +137,10 @@ export function holeCardsFaceUp(input: {
  * past that line on the same clock.
  */
 const PEEK_PINCH: Array<{ t: number; px: number; py: number }> = [
-  { t: 0, px: 625, py: 555 },
+  { t: 0, px: 617, py: 571 },
   // The fist does not cover the rest seat until about 0.41. Hold the pair there
   // so it does not slide out beside the approaching hand.
-  { t: 0.405, px: 625, py: 555 },
+  { t: 0.405, px: 617, py: 571 },
   // At 0.42 the fist top is plate y 479 across the card, and the right knuckle
   // drops to y 492. Seat the pair low enough that the far corner stays under it.
   { t: 0.42, px: 520, py: 536 },
@@ -148,7 +165,7 @@ const PEEK_PINCH: Array<{ t: number; px: number; py: number }> = [
   // The returning hand stays left of the rest seat through the end of the clip.
   // Hold the pair under it, then land on the rest seat as the idle hand returns.
   { t: 0.995, px: 500, py: 556 },
-  { t: 1, px: 625, py: 555 },
+  { t: 1, px: 617, py: 571 },
 ];
 
 /**

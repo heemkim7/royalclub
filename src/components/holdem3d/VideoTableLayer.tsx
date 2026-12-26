@@ -30,6 +30,8 @@ import {
   feltPrintAlpha,
 } from '../../holdem3d/feltLogo';
 import { differenceAlpha, suppressBurnCard, type MatteState } from '../../holdem3d/seatMatte';
+import { punchRailUnderHeroCards } from '../../holdem3d/handsMatte';
+import { heroCardPlateQuad } from '../../holdem3d/tableLayout';
 import { pickIdleVariant, pickTell } from '../../holdem3d/tellPicker';
 import type { VideoBus } from '../../holdem3d/videoBus';
 
@@ -594,6 +596,7 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
       if (!rgb || !alpha) return;
       assign(rgb, `/3d/hands/pov_hands_${mode}_rgb.mp4`);
       assign(alpha, `/3d/hands/pov_hands_${mode}_alpha.mp4`);
+      rgb.dataset.clip = mode;
     };
     playHands('idle');
     const unsub = bus.subscribe((request) => {
@@ -609,29 +612,48 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
     let raf = 0;
     const drawHands = () => {
       const canvas = handsCanvasRef.current;
+      const webm = handsVideoRef.current;
       const rgb = handsRgbRef.current;
       const alpha = handsAlphaRef.current;
-      if (canvas && rgb && alpha && !prefersAlphaWebm() && rgb.readyState >= 2 && alpha.readyState >= 2) {
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
+      const ctx = canvas?.getContext('2d', { willReadFrequently: true });
+      if (canvas && ctx) {
+        const useWebm = Boolean(webm && prefersAlphaWebm() && webm.readyState >= 2);
+        const usePair = Boolean(rgb && alpha && rgb.readyState >= 2 && alpha.readyState >= 2);
+        if (useWebm || usePair) {
           ctx.clearRect(0, 0, canvas.width, canvas.height);
-          ctx.drawImage(rgb, 0, 0, canvas.width, canvas.height);
+          if (useWebm && webm) ctx.drawImage(webm, 0, 0, canvas.width, canvas.height);
+          else if (rgb) ctx.drawImage(rgb, 0, 0, canvas.width, canvas.height);
           const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
-          const maskCanvas = document.createElement('canvas');
-          maskCanvas.width = canvas.width;
-          maskCanvas.height = canvas.height;
-          const maskCtx = maskCanvas.getContext('2d');
-          if (maskCtx) {
-            maskCtx.drawImage(alpha, 0, 0, canvas.width, canvas.height);
-            const mask = maskCtx.getImageData(0, 0, canvas.width, canvas.height);
-            for (let i = 0; i < frame.data.length; i += 4) frame.data[i + 3] = mask.data[i];
-            ctx.putImageData(frame, 0, 0);
+          if (!useWebm && alpha) {
+            const maskCanvas = document.createElement('canvas');
+            maskCanvas.width = canvas.width;
+            maskCanvas.height = canvas.height;
+            const maskCtx = maskCanvas.getContext('2d');
+            if (maskCtx) {
+              maskCtx.drawImage(alpha, 0, 0, canvas.width, canvas.height);
+              const mask = maskCtx.getImageData(0, 0, canvas.width, canvas.height);
+              for (let i = 0; i < frame.data.length; i += 4) frame.data[i + 3] = mask.data[i];
+            }
           }
+          const clip = (useWebm ? webm?.dataset.clip : rgb?.dataset.clip) || 'idle';
+          if (clip === 'idle') {
+            const quads = ([0, 1] as const).map((index) =>
+              heroCardPlateQuad(index).map((point) => ({ x: point.x, y: point.y - HANDS_BOX.y }))
+            );
+            // Rail top is plate y 578. Keep the left index so it still covers the near edge.
+            punchRailUnderHeroCards(frame.data, canvas.width, canvas.height, quads, 578 - HANDS_BOX.y, {
+              x0: 524,
+              y0: 580 - HANDS_BOX.y,
+              x1: 606,
+              y1: 628 - HANDS_BOX.y,
+            });
+          }
+          ctx.putImageData(frame, 0, 0);
         }
       }
       raf = requestAnimationFrame(drawHands);
     };
-    if (!prefersAlphaWebm()) raf = requestAnimationFrame(drawHands);
+    raf = requestAnimationFrame(drawHands);
     return () => {
       unsub();
       hands?.removeEventListener('ended', onEnded);
@@ -654,7 +676,7 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
           muted
           playsInline
           preload="auto"
-          style={{ ...boxStyle(HANDS_BOX, fit), zIndex: 4, maxWidth: 'none', maxHeight: 'none' }}
+          style={{ ...boxStyle(HANDS_BOX, fit), zIndex: 4, maxWidth: 'none', maxHeight: 'none', opacity: 0 }}
         />
         <video ref={handsRgbRef} data-hands-video="rgb" className="hidden" muted playsInline preload="auto" />
         <video ref={handsAlphaRef} className="hidden" muted playsInline preload="auto" />
@@ -663,7 +685,7 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
           width={HANDS_BOX.w}
           height={HANDS_BOX.h}
           data-plate-box={JSON.stringify(HANDS_BOX)}
-          style={{ ...boxStyle(HANDS_BOX, fit), zIndex: 4, display: prefersAlphaWebm() ? 'none' : 'block' }}
+          style={{ ...boxStyle(HANDS_BOX, fit), zIndex: 4, display: 'block' }}
         />
       </div>
     );
