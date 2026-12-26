@@ -54,8 +54,8 @@ test('felt height matches the photoreal plate plane', () => {
 
 test('hole cards and board cards follow the plate calibration anchors', () => {
   const local = holeCardAnchor(0);
-  // Hero pair sits between the POV hands, closer to the rail than the old split layout.
-  assert.ok(local[2] > 0.22 && local[2] < 0.28);
+  // Hero pair sits in the felt gap between the POV hands, just above the rail.
+  assert.ok(local[2] > 0.18 && local[2] < 0.23);
   assert.ok(Math.abs(local[1] - HOLDEM3D_CARD_REST_Y) < 1e-6);
   assert.ok(HOLDEM3D_CARD_REST_Y > HOLDEM3D_TABLE_FELT_Y);
   const marcus = holeCardAnchor(1);

@@ -68,13 +68,87 @@ function poseAt(px: number, py: number, yaw: number, peel = 0, y: number = CARD_
   return { x: felt.x, y, z: felt.z, yaw, peel };
 }
 
+/**
+ * Mid-breath the left index sweeps across the left card. Shift the pair right
+ * on those frames so the tip stays on the corner and the faces stay clear.
+ * Curl and the breath peak already meet the card at the rest seat.
+ */
+const BREATH_SHIFT: Array<{ t: number; dx: number; dy: number }> = [
+  { t: 0.0, dx: 0, dy: 0 },
+  { t: 0.5, dx: 0, dy: 0 },
+  // The index leaves the corner and sweeps right. Step the pair with the tip
+  // so the corner stays in contact and the faces stay uncovered.
+  { t: 0.54, dx: 4, dy: 0 },
+  { t: 0.58, dx: 4, dy: 0 },
+  { t: 0.62, dx: 16, dy: 0 },
+  { t: 0.67, dx: 30, dy: 0 },
+  { t: 0.71, dx: 40, dy: 0 },
+  { t: 0.75, dx: 54, dy: -2 },
+  { t: 0.79, dx: 52, dy: -2 },
+  { t: 0.83, dx: 54, dy: -2 },
+  { t: 0.88, dx: 52, dy: -2 },
+  { t: 0.92, dx: 50, dy: -2 },
+  { t: 0.96, dx: 50, dy: -1 },
+  { t: 1.0, dx: 52, dy: -1 },
+  { t: 1.04, dx: 50, dy: -1 },
+  { t: 1.08, dx: 50, dy: 0 },
+  { t: 1.12, dx: 49, dy: 0 },
+  { t: 1.17, dx: 48, dy: 0 },
+  { t: 1.21, dx: 48, dy: 0 },
+  { t: 1.25, dx: 50, dy: 0 },
+  { t: 1.29, dx: 48, dy: 0 },
+  { t: 1.33, dx: 40, dy: 0 },
+  { t: 1.37, dx: 28, dy: 0 },
+  { t: 1.42, dx: 16, dy: 0 },
+  { t: 1.46, dx: 6, dy: 0 },
+  { t: 1.52, dx: 0, dy: 0 },
+  { t: 2.46, dx: 0, dy: 0 },
+  { t: 2.5, dx: 4, dy: 0 },
+  { t: 2.54, dx: 4, dy: 0 },
+  { t: 2.58, dx: 16, dy: 0 },
+  { t: 2.63, dx: 30, dy: 0 },
+  { t: 2.67, dx: 40, dy: 0 },
+  { t: 2.71, dx: 54, dy: -2 },
+  { t: 2.75, dx: 52, dy: -2 },
+  { t: 2.79, dx: 54, dy: -2 },
+  { t: 2.84, dx: 52, dy: -2 },
+  { t: 2.88, dx: 50, dy: -2 },
+  { t: 2.92, dx: 50, dy: -1 },
+  { t: 2.96, dx: 52, dy: -1 },
+  { t: 3.0, dx: 50, dy: -1 },
+  { t: 3.04, dx: 50, dy: 0 },
+  { t: 3.08, dx: 49, dy: 0 },
+  { t: 3.13, dx: 48, dy: 0 },
+  { t: 3.17, dx: 48, dy: 0 },
+  { t: 3.21, dx: 50, dy: 0 },
+  { t: 3.25, dx: 48, dy: 0 },
+  { t: 3.29, dx: 42, dy: 0 },
+  { t: 3.33, dx: 24, dy: 0 },
+  { t: 3.38, dx: 16, dy: 0 },
+  { t: 3.42, dx: 6, dy: 0 },
+  { t: 3.48, dx: 0, dy: 0 },
+  { t: 4.0, dx: 0, dy: 0 },
+];
+
+function breathShift(timeSec: number): { dx: number; dy: number } {
+  const duration = 4;
+  const t = ((timeSec % duration) + duration) % duration;
+  let i = 0;
+  while (i < BREATH_SHIFT.length - 2 && BREATH_SHIFT[i + 1].t < t) i += 1;
+  const a = BREATH_SHIFT[i];
+  const b = BREATH_SHIFT[i + 1];
+  const u = (t - a.t) / Math.max(1e-6, b.t - a.t);
+  return { dx: a.dx + (b.dx - a.dx) * u, dy: a.dy + (b.dy - a.dy) * u };
+}
+
 /** Hero pair sits on the felt in the gap between the POV hands, slightly fanned. */
-export function heroHolePose(index: 0 | 1): CardPose {
+export function heroHolePose(index: 0 | 1, breathSec = 0): CardPose {
   const side = index === 0 ? -1 : 1;
-  // At the retracted breath the index tip ends near plate (575, 556). Seat the
-  // pair so that tip meets the left card corner, while the right card stays
-  // visible past the finger instead of disappearing under the palm.
-  return poseAt(532 + side * 14, 530, side * 0.12);
+  // Rest the pair just above the rail so the left index tip meets the left
+  // card corner. Mid-breath the index rises and sweeps right, and the pair
+  // steps ahead of it so the faces stay clear and the tip stays in contact.
+  const shift = breathShift(breathSec);
+  return poseAt(577 + shift.dx + side * 14, 546 + shift.dy, side * 0.12);
 }
 
 const OPPONENT_CARD_PLATE: Record<number, { x: number; y: number; yaw: number }> = {
@@ -115,8 +189,8 @@ export function holeCardsFaceUp(input: {
  * past that line on the same clock.
  */
 const PEEK_PINCH: Array<{ t: number; px: number; py: number }> = [
-  { t: 0, px: 532, py: 530 },
-  { t: 0.34, px: 532, py: 530 },
+  { t: 0, px: 577, py: 546 },
+  { t: 0.34, px: 577, py: 546 },
   // At 0.42 the fist top is still near plate y 493. Keep the pair under it.
   { t: 0.42, px: 500, py: 523 },
   // Fist rises through y 463 at 0.46 and y 437 at 0.50. Follow that knuckle line.
@@ -131,8 +205,8 @@ const PEEK_PINCH: Array<{ t: number; px: number; py: number }> = [
   { t: 0.64, px: 468, py: 486 },
   { t: 0.72, px: 486, py: 496 },
   { t: 0.83, px: 504, py: 503 },
-  { t: 0.92, px: 524, py: 532 },
-  { t: 1, px: 532, py: 530 },
+  { t: 0.92, px: 572, py: 544 },
+  { t: 1, px: 577, py: 546 },
 ];
 
 /**

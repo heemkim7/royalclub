@@ -126,6 +126,8 @@ interface CardView {
   faceUp: boolean;
   burn?: boolean;
   heroHole?: 0 | 1;
+  /** Hole-card flights finish while the dealer is still pitching. Breath can move those cards. */
+  settled?: boolean;
 }
 
 const CAMERA_POS = new THREE.Vector3(...PLATE_CAMERA.position);
@@ -166,6 +168,7 @@ export class Holdem3DWorld {
   private disposed = false;
   private squeezePeel = 0;
   private peekProgress = 0;
+  private idleBreathSec = 0;
   private chipPushProgress = -1;
   private peekRevealPending = false;
   private chipPushAmount = 0;
@@ -1251,7 +1254,7 @@ export class Holdem3DWorld {
   }
 
   private placeHeroHole(view: CardView, index: 0 | 1, squeezing: boolean, showFace: boolean): void {
-    const pose = squeezing ? peekHolePose(index, this.peekProgress) : heroHolePose(index);
+    const pose = squeezing ? peekHolePose(index, this.peekProgress) : heroHolePose(index, this.idleBreathSec);
     if (squeezing) {
       // Left hand covers the pair. The far corner hinges up with the fist,
       // and the printed face shows once that corner clears the knuckles.
@@ -1344,6 +1347,7 @@ export class Holdem3DWorld {
         );
         if (visual === 0 && !seat.folded && snapshot.street !== 'WAITING') {
           view.heroHole = i === 0 ? 0 : 1;
+          view.settled = true;
           this.placeHeroHole(view, i === 0 ? 0 : 1, squeezingPreview, showFace);
         } else {
           const pose = opponentHolePose(visual, i === 0 ? 0 : 1);
@@ -1723,9 +1727,37 @@ export class Holdem3DWorld {
       view.mesh.position.lerpVectors(start, end, e);
       view.mesh.position.y += Math.sin(e * Math.PI) * 0.03;
       view.shadow.position.set(view.mesh.position.x, HOLDEM3D_CARD_SHADOW_Y, view.mesh.position.z);
-      if (t < 1 && !this.disposed) requestAnimationFrame(tick);
+      if (t < 1 && !this.disposed) {
+        requestAnimationFrame(tick);
+        return;
+      }
+      view.settled = true;
+      // Land on the current breath pose. The pitch target is the rest seat, and
+      // the index may already be sweeping when the card arrives.
+      if (view.heroHole !== undefined && this.peekProgress <= 0.02) {
+        const pose = heroHolePose(view.heroHole, this.idleBreathSec);
+        this.placeCard(view, new THREE.Vector3(pose.x, pose.y, pose.z), view.faceUp, pose.yaw);
+      }
     };
     tick();
+  }
+
+  /**
+   * The dealer keeps pitching after the hero cards are down. A full relayout
+   * would snap cards that are still in the air, so breath only moves the pair
+   * that has already landed.
+   */
+  private syncHeroBreath(): void {
+    if (!this.snapshot) return;
+    if (!this.dealing && !this.pendingBoard) {
+      this.layoutCards(this.snapshot);
+      return;
+    }
+    if (this.peekProgress > 0.02) return;
+    for (const view of this.cards) {
+      if (view.heroHole === undefined || !view.settled) continue;
+      this.placeHeroHole(view, view.heroHole, false, view.faceUp);
+    }
   }
 
   private bindPointer(): void {
@@ -1823,6 +1855,15 @@ export class Holdem3DWorld {
     );
   }
 
+  /** Prefer the file that is actually loaded. The clip flag can lag the source. */
+  private handsClip(video: HTMLVideoElement | null): string {
+    const src = video?.currentSrc || video?.getAttribute('src') || '';
+    if (src.includes('pov_hands_peek')) return 'peek';
+    if (src.includes('pov_hands_chip_push')) return 'chip_push';
+    if (src.includes('pov_hands_idle')) return 'idle';
+    return video?.dataset.clip || 'idle';
+  }
+
   private finishPeekReveal(): void {
     this.peekRevealPending = false;
     this.squeezeRevealed = true;
@@ -1833,12 +1874,22 @@ export class Holdem3DWorld {
   /** Drive the 3D card bend and the pushed chip stack from the POV hand clip clock. */
   private syncHandClips(): void {
     const video = this.handsVideo();
-    const clip = video?.dataset.clip || 'idle';
+    const clip = this.handsClip(video);
     const duration = video && video.duration > 0 ? video.duration : 3.04;
     const progress = video ? Math.max(0, Math.min(1, video.currentTime / duration)) : 0;
     // Hands stay above the felt so the fist covers the peeked cards and the
     // pushing fingers stay in front of the chip stack.
     this.canvas.style.zIndex = '2';
+    if (clip === 'idle' && video) {
+      const breath = video.currentTime;
+      if (Math.abs(breath - this.idleBreathSec) > 0.015) {
+        this.idleBreathSec = breath;
+        this.syncHeroBreath();
+      }
+    } else if (this.idleBreathSec !== 0) {
+      this.idleBreathSec = 0;
+      this.syncHeroBreath();
+    }
     if (clip === 'peek') {
       if (Math.abs(progress - this.peekProgress) > 0.01) {
         this.peekProgress = progress;
