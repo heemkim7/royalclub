@@ -25,11 +25,11 @@ test('hero hole cards sit together in a slight fan between the POV hands', () =>
   assert.ok(left.yaw * right.yaw < 0);
   const mid = projectFeltToPlate((left.x + right.x) / 2, (left.z + right.z) / 2);
   const leftPlate = projectFeltToPlate(left.x, left.z);
-  // Idle index tip stays at plate x 594, y 588 across all 17 frames. The pair
+  // Idle index tip stays at plate x 575, y 564 across all 17 frames. The pair
   // stays just in front of that tip, with the tip resting on the near edge.
-  assert.ok(mid.x > 639 && mid.x < 647, `hero pair x ${mid.x}`);
-  assert.ok(mid.y > 568 && mid.y < 576, `hero pair y ${mid.y}`);
-  assert.ok(leftPlate.x > 625 && leftPlate.x < 633, `left card x ${leftPlate.x}`);
+  assert.ok(mid.x > 614 && mid.x < 622, `hero pair x ${mid.x}`);
+  assert.ok(mid.y > 552 && mid.y < 560, `hero pair y ${mid.y}`);
+  assert.ok(leftPlate.x > 600 && leftPlate.x < 608, `left card x ${leftPlate.x}`);
   const nearYs = [0, 1].flatMap((index) => {
     const pose = heroHolePose(index as 0 | 1);
     const halfL = CARD_LENGTH_M / 2;
@@ -43,8 +43,8 @@ test('hero hole cards sit together in a slight fan between the POV hands', () =>
     });
   });
   const near = Math.max(...nearYs);
-  // The index tip reaches plate y 590 beside the rail. The near edge meets that tip.
-  assert.ok(near > 593 && near < 602, `hero near edge y ${near}`);
+  // The index tip ends at plate y 564. The near edge meets that tip.
+  assert.ok(near > 576 && near < 586, `hero near edge y ${near}`);
   const later = projectFeltToPlate(heroHolePose(0, 0.917).x, heroHolePose(0, 0.917).z);
   // The trimmed idle hold does not move the pair.
   assert.ok(Math.abs(later.x - leftPlate.x) < 1, `held card x ${later.x}`);
@@ -108,8 +108,8 @@ test('peek lifts the hero pair into the left-hand pinch and bends with the clip'
   assert.ok(hingedFarPlateY(0, 0.42) > 490, `early far edge y ${hingedFarPlateY(0, 0.42)}`);
   const waiting = projectFeltToPlate(peekHolePose(0, 0.22).x, peekHolePose(0, 0.22).z);
   // The pair holds the fixed rest seat until the fist covers it.
-  assert.ok(waiting.x > 625 && waiting.x < 633, `rest card x ${waiting.x}`);
-  assert.ok(waiting.y > 567 && waiting.y < 575, `rest card y ${waiting.y}`);
+  assert.ok(waiting.x > 600 && waiting.x < 608, `rest card x ${waiting.x}`);
+  assert.ok(waiting.y > 552 && waiting.y < 560, `rest card y ${waiting.y}`);
   const back = projectFeltToPlate(peekHolePose(0, 1).x, peekHolePose(0, 1).z);
   const restPlate = projectFeltToPlate(rest.x, rest.z);
   assert.ok(Math.hypot(back.x - restPlate.x, back.y - restPlate.y) < 2, 'pair returns to the rest pose');
@@ -150,8 +150,7 @@ test('chip push starts under the right fingers and ends on the hero bet line', (
   const early = chipPushPose(0.12);
   const earlyPlate = projectFeltToPlate(early.x, early.z);
   assert.ok(earlyPlate.x > 812 && earlyPlate.x < 848, `stack follows the lifted fingers at 0.12, x ${earlyPlate.x}`);
-  // At 0.16–0.18 the index tip is still near plate x 848. The stack must stay
-  // under that tip instead of sliding ahead onto the open felt.
+  // The index tip leads left as the hand lifts. The stack stays under that tip.
   const lag = projectFeltToPlate(chipPushPose(0.16).x, chipPushPose(0.16).z);
   const lag2 = projectFeltToPlate(chipPushPose(0.18).x, chipPushPose(0.18).z);
   assert.ok(lag.x > 824 && lag.x < 862, `stack stays with the fingers at 0.16, x ${lag.x}`);
