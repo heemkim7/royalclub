@@ -125,29 +125,28 @@ const PEEK_PINCH: Array<{ t: number; px: number; py: number }> = [
   { t: 0.405, px: 594, py: 568 },
   // At 0.42 the fist top is plate y 479 across the card, and the right knuckle
   // drops to y 492. Seat the pair low enough that the far corner stays under it.
-  { t: 0.42, px: 496, py: 536 },
-  // Fist rises through y 463 at 0.46 and y 437 at 0.50. Follow that knuckle line.
-  { t: 0.46, px: 478, py: 495 },
-  { t: 0.50, px: 456, py: 473 },
-  // Peak knuckle line is plate y 424 across x 416–520. Seat the pair on that
-  // plateau so the hinged far corner clears the line and the bodies stay covered.
-  { t: 0.54, px: 452, py: 461 },
-  { t: 0.58, px: 452, py: 463 },
-  // The fist drops after the peak: y 453 at 0.64, y 464 at 0.72, y 471 at 0.83.
-  // Lower the pair with it so the faces do not stay exposed above the knuckles.
-  { t: 0.64, px: 468, py: 486 },
-  { t: 0.72, px: 486, py: 496 },
-  { t: 0.83, px: 500, py: 508 },
-  // The open hand covers plate x 396–565 through y 520. Keep the pair inside
-  // that span until the hand has come back over the rest seat.
-  { t: 0.86, px: 486, py: 516 },
-  { t: 0.88, px: 490, py: 522 },
-  // At 0.91 the hand top drops to plate y 510. Seat the pair low enough that
-  // the far edge stays under the fingers, and keep the right edge inside x 545.
-  { t: 0.91, px: 496, py: 556 },
+  { t: 0.42, px: 520, py: 536 },
+  // The peak fist sits to the right of the old seat. Keep the pair under that
+  // fist so the bodies stay covered and only the hinged far corner clears.
+  { t: 0.46, px: 512, py: 500 },
+  { t: 0.50, px: 508, py: 486 },
+  // Seat the pair high enough that the hinged far corner clears the knuckles,
+  // and low enough that the card bodies stay under the fist.
+  { t: 0.54, px: 506, py: 468 },
+  { t: 0.58, px: 506, py: 470 },
+  // The fist drops after the peak. Lower the pair with it so the faces do not
+  // stay exposed above the knuckles.
+  { t: 0.64, px: 508, py: 496 },
+  { t: 0.72, px: 510, py: 512 },
+  { t: 0.83, px: 500, py: 528 },
+  // The open hand has moved left. Keep the pair under that palm until the
+  // hand comes back over the rest seat.
+  { t: 0.86, px: 484, py: 536 },
+  { t: 0.88, px: 476, py: 542 },
+  { t: 0.91, px: 486, py: 552 },
   // The returning hand stays left of the rest seat through the end of the clip.
   // Hold the pair under it, then land on the rest seat as the idle hand returns.
-  { t: 0.995, px: 498, py: 556 },
+  { t: 0.995, px: 500, py: 556 },
   { t: 1, px: 594, py: 568 },
 ];
 
