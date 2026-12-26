@@ -38,6 +38,7 @@ import { holeCardsMayShowRank, nextHoleRevealState, resolveSqueezeRelease } from
 import { computeSlidePeel } from '../utils/tableUxLogic.ts';
 import { isHoldem3DDebugEnabled, logHoldem3DClip, logHoldem3DMixer } from './debug.ts';
 import { sweepFlightMs } from './releaseClock.ts';
+import { seatReactions } from './seatReaction.ts';
 import { CallbackCharacterLayer, type CharacterLayer } from './characterLayer.ts';
 import {
   DEALER_ACTION_RATE,
@@ -1365,24 +1366,20 @@ export class Holdem3DWorld {
       if (!this.dealing) void this.flushBoardDeal();
     }
 
-    snapshot.seats.forEach((seat, idx) => {
-      if (!seat || !seat.lastAction) return;
-      const prevSeat = prev?.seats[idx];
-      const changed =
-        !prevSeat ||
-        prevSeat.lastAction !== seat.lastAction ||
-        prevSeat.lastActionAmount !== seat.lastActionAmount;
-      if (!changed || !prev || snapshot.handNumber !== prev.handNumber) return;
-      if (this.dealing) return;
-      const visual = mapServerSeatToVisual(idx, snapshot.youSeatIndex, maxSeats);
-      if (seat.lastAction === 'CHECK') {
-        this.characterLayer.play(visual, visual === 0 ? 'idle' : 'check');
-      } else if (seat.lastAction === 'FOLD') {
-        this.characterLayer.play(visual, 'fold');
-      } else if (seat.lastAction === 'CALL' || seat.lastAction === 'BET' || seat.lastAction === 'RAISE' || seat.lastAction === 'ALL_IN') {
-        this.characterLayer.play(visual, visual === 0 ? 'chip_push' : 'call_raise');
-      }
-    });
+    const handChanged = !prev || snapshot.handNumber !== prev.handNumber;
+    for (const reaction of seatReactions({
+      dealing: this.dealing,
+      handChanged,
+      youSeatIndex: snapshot.youSeatIndex,
+      previous: (prev?.seats ?? []).map((seat) =>
+        seat ? { lastAction: seat.lastAction, lastActionAmount: seat.lastActionAmount } : null
+      ),
+      next: snapshot.seats.map((seat) =>
+        seat ? { lastAction: seat.lastAction, lastActionAmount: seat.lastActionAmount } : null
+      ),
+    })) {
+      this.characterLayer.play(reaction.visual, reaction.clip);
+    }
 
     if (snapshot.street === 'SHOWDOWN' && prev && prev.street !== 'SHOWDOWN') {
       this.squeezePeel = 0;
