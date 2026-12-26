@@ -143,8 +143,17 @@ export const Holdem3DHud: React.FC<Holdem3DHudProps> = ({
             } ${label.folded ? 'opacity-45' : ''}`}
             style={{ left: place.left, top: place.top, width: place.width, minHeight: place.height }}
           >
-            <div className="truncate text-[11px] font-extrabold leading-tight">{label.name}</div>
-            <div className="tabular-nums text-[10px] font-bold text-[#F5E0A3]">{label.chips.toLocaleString()}</div>
+            {place.height <= 20 ? (
+              <div className="flex items-baseline justify-between gap-1 truncate text-[10px] font-extrabold leading-none">
+                <span className="truncate">{label.name}</span>
+                <span className="tabular-nums text-[#F5E0A3]">{label.chips.toLocaleString()}</span>
+              </div>
+            ) : (
+              <>
+                <div className="truncate text-[11px] font-extrabold leading-tight">{label.name}</div>
+                <div className="tabular-nums text-[10px] font-bold text-[#F5E0A3]">{label.chips.toLocaleString()}</div>
+              </>
+            )}
           </div>
         );
       })}

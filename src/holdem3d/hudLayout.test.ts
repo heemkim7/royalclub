@@ -29,33 +29,24 @@ test('nameplates sit beside the face and stay inside the viewport', () => {
   assert.ok(portraitRight.left + portraitRight.width <= 382);
   assert.notEqual(Math.round(portraitLeft.left), Math.round(portraitRight.left));
 
-  // Above the hair on a tall view, and outside the head when the view is short.
+  // Above the hair on a tall view. A short landscape has no gap beside an
+  // inner head, so every plate parks in the side margin.
   const landscape = nameplatePlacement(157, 91, 844, 390, 'left', 120, 221);
-  assert.ok(landscape.left >= 8);
-  assert.ok(landscape.top >= 8);
-  assert.ok(landscape.top >= 120, `outer plate should sit under the chin, top ${landscape.top}`);
-  // 민준's head on the 844×390 contain-fit spans well past 36 px from the face center.
-  const landscapeFace = { x: 157 - 58, y: 91 - 42, w: 116, h: 86 };
-  const overlapsFace =
-    landscape.left < landscapeFace.x + landscapeFace.w &&
-    landscape.left + landscape.width > landscapeFace.x &&
-    landscape.top < landscapeFace.y + landscapeFace.h &&
-    landscape.top + landscape.height > landscapeFace.y;
-  assert.equal(overlapsFace, false);
+  assert.equal(landscape.left, 8);
+  assert.equal(landscape.top, 128);
   const jackLand = nameplatePlacement(688, 91, 844, 390, 'right');
-  assert.ok(jackLand.left + jackLand.width <= 836);
-  assert.ok(jackLand.top >= 120, `지우 plate top ${jackLand.top}`);
+  assert.equal(jackLand.left + jackLand.width, 836);
+  assert.equal(jackLand.top, 128);
   const doyun = nameplatePlacement(542, 106, 844, 390, 'right');
-  const doyunFace = { x: 542 - 52, y: 106 - 40, w: 104, h: 82 };
-  const doyunOverlap =
-    doyun.left < doyunFace.x + doyunFace.w &&
-    doyun.left + doyun.width > doyunFace.x &&
-    doyun.top < doyunFace.y + doyunFace.h &&
-    doyun.top + doyun.height > doyunFace.y;
-  assert.equal(doyunOverlap, false);
+  assert.equal(doyun.top, 50);
+  assert.equal(doyun.height, 18);
+  assert.ok(doyun.top + doyun.height <= 68, '도윤 plate stays above the hair');
+  assert.ok(Math.abs(doyun.left + doyun.width / 2 - 542) < 2);
   const seoyeon = nameplatePlacement(304, 102, 844, 390, 'left');
-  assert.ok(seoyeon.left + seoyeon.width <= 304 - 52, `서연 plate right ${seoyeon.left + seoyeon.width}`);
-  assert.ok(seoyeon.left + seoyeon.width < 360, '서연 plate stays off the dealer');
+  assert.equal(seoyeon.top, 50);
+  assert.equal(seoyeon.height, 18);
+  assert.ok(seoyeon.top + seoyeon.height <= 68, '서연 plate stays above the hair');
+  assert.ok(Math.abs(seoyeon.left + seoyeon.width / 2 - 304) < 2);
   const desktop = nameplatePlacement(150, 208, 1280, 800, 'left', 168, 448);
   assert.ok(desktop.top + desktop.height <= 208 - 48);
   assert.ok(Math.abs(desktop.left + desktop.width / 2 - 150) < 8);

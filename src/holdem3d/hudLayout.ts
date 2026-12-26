@@ -86,16 +86,27 @@ export function nameplatePlacement(
   // A tall view can drop the plate to just under the top chrome and still clear
   // the hair. A short view cannot, so park the plate beside the head.
   if (top < 56 && 56 + height <= hairTop) top = 56;
-  // Short views have no room between the top chrome and the hair, so the
-  // centered plate lands on the forehead. Park it beside the head instead.
+  // Short views have no room for a two-line plate above an inner head, and
+  // the gap beside that head is the neighboring player. Outer plates stay
+  // in the side margin. Inner plates become one line and sit in the band
+  // between the top chrome and the hair.
   const shortView = viewportH < 500;
-  if (shortView || top + height > hairTop - 2) {
+  let plateW = width;
+  let plateH = height;
+  if (shortView) {
+    const outer = faceX < viewportW * 0.28 || faceX > viewportW * 0.72;
+    if (outer) {
+      left = faceX < viewportW * 0.5 ? 8 : viewportW - width - 8;
+      top = 128;
+    } else {
+      plateW = 96;
+      plateH = 18;
+      left = faceX - plateW / 2;
+      top = 50;
+    }
+  } else if (top + height > hairTop - 2) {
     const outward = side === 'left' ? -1 : 1;
-    // Landscape heads are wider than the old 40 px half-width, so a short
-    // clearance parked the plate on the sunglasses and the cheek.
-    const headHalf = shortView
-      ? Math.max(62, Math.round(118 * scale))
-      : Math.max(40, Math.round(58 * scale));
+    const headHalf = Math.max(40, Math.round(58 * scale));
     left = faceX + outward * (headHalf + width / 2 + 8) - width / 2;
     const faceLeft = faceX - headHalf;
     const faceRight = faceX + headHalf;
@@ -105,20 +116,12 @@ export function nameplatePlacement(
     // Stay on the outward side. Flipping inward lands the plate on the dealer.
     left = Math.max(8, Math.min(viewportW - width - 8, left));
     top = Math.max(8, Math.min(faceY - height / 2, viewportH - height - 8));
-    // Outer landscape heads run into the screen edge, so a plate beside the
-    // cheek lands on the hair or the hat. Drop it under the chin, still outside
-    // the hole cards and the hands.
-    const outer = faceX < viewportW * 0.28 || faceX > viewportW * 0.72;
-    if (shortView && outer) {
-      left = faceX < viewportW * 0.5 ? 8 : viewportW - width - 8;
-      top = Math.min(viewportH - height - 72, faceY + Math.round(68 * scale));
-    }
   }
-  left = Math.max(8, Math.min(viewportW - width - 8, left));
-  top = Math.max(8, Math.min(viewportH - height - 8, top));
+  left = Math.max(8, Math.min(viewportW - plateW - 8, left));
+  top = Math.max(8, Math.min(viewportH - plateH - 8, top));
   void railX;
   void railY;
-  return { left, top, width, height };
+  return { left, top, width: plateW, height: plateH };
 }
 
 export type RaiseDrawerEvent = 'raise' | 'confirm' | 'cancel' | 'turn-end';
