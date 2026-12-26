@@ -76,7 +76,9 @@ function poseAt(px: number, py: number, yaw: number, peel = 0, y: number = CARD_
  */
 export function heroHolePose(index: 0 | 1, _breathSec = 0): CardPose {
   const side = index === 0 ? -1 : 1;
-  return poseAt(598 + side * 14, 556, side * 0.12);
+  // Lower and slightly left of the old seat so the resting index tip meets
+  // the left card's near edge. The trimmed idle loop keeps the palm left of this spot.
+  return poseAt(594 + side * 14, 568, side * 0.12);
 }
 
 const OPPONENT_CARD_PLATE: Record<number, { x: number; y: number; yaw: number }> = {
@@ -117,10 +119,10 @@ export function holeCardsFaceUp(input: {
  * past that line on the same clock.
  */
 const PEEK_PINCH: Array<{ t: number; px: number; py: number }> = [
-  { t: 0, px: 598, py: 556 },
+  { t: 0, px: 594, py: 568 },
   // The fist does not cover the rest seat until about 0.41. Hold the pair there
   // so it does not slide out beside the approaching hand.
-  { t: 0.405, px: 598, py: 556 },
+  { t: 0.405, px: 594, py: 568 },
   // At 0.42 the fist top is plate y 479 across the card, and the right knuckle
   // drops to y 492. Seat the pair low enough that the far corner stays under it.
   { t: 0.42, px: 496, py: 536 },
@@ -146,7 +148,7 @@ const PEEK_PINCH: Array<{ t: number; px: number; py: number }> = [
   // The returning hand stays left of the rest seat through the end of the clip.
   // Hold the pair under it, then land on the rest seat as the idle hand returns.
   { t: 0.995, px: 498, py: 556 },
-  { t: 1, px: 598, py: 556 },
+  { t: 1, px: 594, py: 568 },
 ];
 
 /**
