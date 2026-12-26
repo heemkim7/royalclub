@@ -69,82 +69,14 @@ function poseAt(px: number, py: number, yaw: number, peel = 0, y: number = CARD_
 }
 
 /**
- * Left index tip, plate x, measured on the idle clip. Rest sits near 570.
- * The pair steps with that tip so the corner stays in contact and the faces
- * stay clear, including the frames where the finger pulls back.
+ * Hero pair sits on the felt in the gap between the POV hands, slightly fanned.
+ * The idle clip is trimmed to the rest hold, so the pair stays put. The left
+ * index tip rests against the left card's near edge, and the palm stays left
+ * of the pair for the whole trimmed loop.
  */
-const BREATH_SHIFT: Array<{ t: number; dx: number; dy: number }> = [
-  { t: 0.0, dx: 0, dy: 0 },
-  { t: 0.5, dx: 1, dy: 0 },
-  { t: 0.54, dx: 9, dy: 0 },
-  { t: 0.58, dx: 10, dy: 0 },
-  { t: 0.63, dx: 12, dy: 0 },
-  { t: 0.67, dx: 18, dy: 0 },
-  { t: 0.71, dx: 20, dy: 0 },
-  { t: 0.75, dx: 20, dy: 0 },
-  { t: 0.79, dx: 19, dy: 0 },
-  { t: 0.83, dx: 3, dy: 0 },
-  { t: 0.88, dx: -5, dy: 0 },
-  { t: 0.92, dx: -10, dy: 0 },
-  { t: 0.96, dx: -12, dy: 0 },
-  { t: 1.0, dx: -11, dy: 0 },
-  { t: 1.04, dx: -6, dy: 0 },
-  { t: 1.08, dx: 14, dy: 0 },
-  { t: 1.13, dx: 14, dy: 0 },
-  { t: 1.17, dx: 18, dy: 0 },
-  { t: 1.25, dx: 18, dy: 0 },
-  { t: 1.33, dx: 16, dy: 0 },
-  { t: 1.42, dx: 15, dy: 0 },
-  { t: 1.46, dx: 5, dy: 0 },
-  { t: 1.5, dx: 5, dy: 0 },
-  { t: 1.58, dx: 3, dy: 0 },
-  { t: 1.67, dx: 1, dy: 0 },
-  { t: 2.0, dx: 1, dy: 0 },
-  { t: 2.46, dx: 5, dy: 0 },
-  { t: 2.5, dx: 5, dy: 0 },
-  { t: 2.54, dx: 14, dy: 0 },
-  { t: 2.58, dx: 16, dy: 0 },
-  { t: 2.67, dx: 18, dy: 0 },
-  { t: 2.75, dx: 18, dy: 0 },
-  { t: 2.83, dx: 14, dy: 0 },
-  { t: 2.88, dx: 14, dy: 0 },
-  { t: 2.92, dx: -6, dy: 0 },
-  { t: 2.96, dx: -11, dy: 0 },
-  { t: 3.0, dx: -12, dy: 0 },
-  { t: 3.04, dx: -11, dy: 0 },
-  { t: 3.08, dx: -4, dy: 0 },
-  { t: 3.13, dx: 4, dy: 0 },
-  { t: 3.17, dx: 19, dy: 0 },
-  { t: 3.21, dx: 20, dy: 0 },
-  { t: 3.25, dx: 20, dy: 0 },
-  { t: 3.29, dx: 18, dy: 0 },
-  { t: 3.33, dx: 12, dy: 0 },
-  { t: 3.38, dx: 10, dy: 0 },
-  { t: 3.42, dx: 9, dy: 0 },
-  { t: 3.46, dx: 1, dy: 0 },
-  { t: 3.5, dx: 1, dy: 0 },
-  { t: 4.0, dx: 0, dy: 0 },
-];
-
-function breathShift(timeSec: number): { dx: number; dy: number } {
-  const duration = 4;
-  const t = ((timeSec % duration) + duration) % duration;
-  let i = 0;
-  while (i < BREATH_SHIFT.length - 2 && BREATH_SHIFT[i + 1].t < t) i += 1;
-  const a = BREATH_SHIFT[i];
-  const b = BREATH_SHIFT[i + 1];
-  const u = (t - a.t) / Math.max(1e-6, b.t - a.t);
-  return { dx: a.dx + (b.dx - a.dx) * u, dy: a.dy + (b.dy - a.dy) * u };
-}
-
-/** Hero pair sits on the felt in the gap between the POV hands, slightly fanned. */
-export function heroHolePose(index: 0 | 1, breathSec = 0): CardPose {
+export function heroHolePose(index: 0 | 1, _breathSec = 0): CardPose {
   const side = index === 0 ? -1 : 1;
-  // Rest the pair just above the rail so the left index tip meets the left
-  // card corner near plate x 570. Mid-breath the index sweeps and pulls back,
-  // and the pair follows so the faces stay clear and the tip stays in contact.
-  const shift = breathShift(breathSec);
-  return poseAt(588 + shift.dx + side * 14, 546 + shift.dy, side * 0.12);
+  return poseAt(598 + side * 14, 556, side * 0.12);
 }
 
 const OPPONENT_CARD_PLATE: Record<number, { x: number; y: number; yaw: number }> = {
@@ -185,10 +117,13 @@ export function holeCardsFaceUp(input: {
  * past that line on the same clock.
  */
 const PEEK_PINCH: Array<{ t: number; px: number; py: number }> = [
-  { t: 0, px: 588, py: 546 },
-  { t: 0.34, px: 588, py: 546 },
-  // At 0.42 the fist top is still near plate y 493. Keep the pair under it.
-  { t: 0.42, px: 500, py: 523 },
+  { t: 0, px: 598, py: 556 },
+  // The fist does not cover the rest seat until about 0.41. Hold the pair there
+  // so it does not slide out beside the approaching hand.
+  { t: 0.405, px: 598, py: 556 },
+  // At 0.42 the fist top is plate y 479 across the card, and the right knuckle
+  // drops to y 492. Seat the pair low enough that the far corner stays under it.
+  { t: 0.42, px: 496, py: 536 },
   // Fist rises through y 463 at 0.46 and y 437 at 0.50. Follow that knuckle line.
   { t: 0.46, px: 478, py: 495 },
   { t: 0.50, px: 456, py: 473 },
@@ -200,9 +135,18 @@ const PEEK_PINCH: Array<{ t: number; px: number; py: number }> = [
   // Lower the pair with it so the faces do not stay exposed above the knuckles.
   { t: 0.64, px: 468, py: 486 },
   { t: 0.72, px: 486, py: 496 },
-  { t: 0.83, px: 504, py: 503 },
-  { t: 0.92, px: 583, py: 544 },
-  { t: 1, px: 588, py: 546 },
+  { t: 0.83, px: 500, py: 508 },
+  // The open hand covers plate x 396–565 through y 520. Keep the pair inside
+  // that span until the hand has come back over the rest seat.
+  { t: 0.86, px: 486, py: 516 },
+  { t: 0.88, px: 490, py: 522 },
+  // At 0.91 the hand top drops to plate y 510. Seat the pair low enough that
+  // the far edge stays under the fingers, and keep the right edge inside x 545.
+  { t: 0.91, px: 496, py: 556 },
+  // The returning hand stays left of the rest seat through the end of the clip.
+  // Hold the pair under it, then land on the rest seat as the idle hand returns.
+  { t: 0.995, px: 498, py: 556 },
+  { t: 1, px: 598, py: 556 },
 ];
 
 /**
@@ -214,6 +158,7 @@ export function peekBend(progress: number): number {
   const t = Math.max(0, Math.min(1, progress));
   const keys: Array<[number, number]> = [
     [0, 0],
+    [0.405, 0],
     [0.42, 0.22],
     [0.46, 0.5],
     [0.5, 0.82],
@@ -251,7 +196,7 @@ function samplePath(path: Array<{ t: number; px: number; py: number }>, progress
 export function peekHolePose(index: 0 | 1, progress: number): CardPose {
   const t = Math.max(0, Math.min(1, progress));
   const rest = heroHolePose(index);
-  if (t <= 0.34 || t >= 1) return rest;
+  if (t <= 0.405 || t >= 1) return rest;
   const pinch = samplePath(PEEK_PINCH, t);
   // Pair stays together under the left palm. A tight fan keeps both cards
   // inside the fist while the hinged far corner clears the knuckle line.

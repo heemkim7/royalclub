@@ -25,22 +25,15 @@ test('hero hole cards sit together in a slight fan between the POV hands', () =>
   assert.ok(left.yaw * right.yaw < 0);
   const mid = projectFeltToPlate((left.x + right.x) / 2, (left.z + right.z) / 2);
   const leftPlate = projectFeltToPlate(left.x, left.z);
-  // Resting left index tip sits near plate x 570. The left card corner meets
-  // that tip, so the left card centre sits just to the right of it and both
-  // faces stay clear of the palm.
-  assert.ok(mid.x > 580 && mid.x < 598, `hero pair x ${mid.x}`);
-  assert.ok(mid.y > 538 && mid.y < 554, `hero pair y ${mid.y}`);
-  assert.ok(leftPlate.x > 566 && leftPlate.x < 582, `left card x ${leftPlate.x}`);
-  const swept = projectFeltToPlate(heroHolePose(0, 0.74).x, heroHolePose(0, 0.74).z);
-  // Mid-breath the index sweeps right to about plate x 590. The pair steps
-  // with it so the tip stays on the corner and the faces stay uncovered.
-  assert.ok(swept.x > leftPlate.x + 12, `swept card x ${swept.x}`);
-  const retracted = projectFeltToPlate(heroHolePose(0, 1.0).x, heroHolePose(0, 1.0).z);
-  // The index pulls back to about plate x 559. The pair follows so the tip
-  // does not leave a gap at the corner.
-  assert.ok(retracted.x < leftPlate.x - 6, `retracted card x ${retracted.x}`);
-  const peak = projectFeltToPlate(heroHolePose(0, 2.0).x, heroHolePose(0, 2.0).z);
-  assert.ok(Math.abs(peak.x - leftPlate.x) < 3, `settled card x ${peak.x}`);
+  // The trimmed idle hold keeps the left index tip on the left card's near
+  // edge, with the pair in the gap between the hands.
+  assert.ok(mid.x > 590 && mid.x < 606, `hero pair x ${mid.x}`);
+  assert.ok(mid.y > 548 && mid.y < 564, `hero pair y ${mid.y}`);
+  assert.ok(leftPlate.x > 576 && leftPlate.x < 592, `left card x ${leftPlate.x}`);
+  const later = projectFeltToPlate(heroHolePose(0, 0.917).x, heroHolePose(0, 0.917).z);
+  // The trimmed idle hold does not move the pair.
+  assert.ok(Math.abs(later.x - leftPlate.x) < 1, `held card x ${later.x}`);
+  assert.ok(Math.abs(later.y - leftPlate.y) < 1, `held card y ${later.y}`);
 });
 
 test('opponent hole cards rest together just in front of the rail, overlapped and angled', () => {
@@ -94,17 +87,20 @@ test('peek lifts the hero pair into the left-hand pinch and bends with the clip'
   assert.ok(pinch.y > 448 && pinch.y < 476, `peek card y ${pinch.y}`);
   assert.ok(hingedFarPlateY(0, 0.55) > 404 && hingedFarPlateY(0, 0.55) < 420, `far corner y ${hingedFarPlateY(0, 0.55)}`);
   assert.ok(hingedFarPlateY(1, 0.55) > 404 && hingedFarPlateY(1, 0.55) < 422, `second far corner y ${hingedFarPlateY(1, 0.55)}`);
-  // At 0.42 the fist top is still near y 493. The far edge must stay below that
-  // line instead of sitting uncovered on the felt above the knuckles.
+  // At 0.42 the fist top is plate y 479 and the right knuckle is y 492. The far
+  // edge stays below that knuckle so the card body is not left on the felt.
   const early = projectFeltToPlate(peekHolePose(0, 0.42).x, peekHolePose(0, 0.42).z);
-  assert.ok(early.x > 470 && early.x < 520, `early peek x ${early.x}`);
-  assert.ok(hingedFarPlateY(0, 0.42) > 490, `early far edge y ${hingedFarPlateY(0, 0.42)}`);
+  assert.ok(early.x > 460 && early.x < 510, `early peek x ${early.x}`);
+  assert.ok(hingedFarPlateY(0, 0.42) > 500, `early far edge y ${hingedFarPlateY(0, 0.42)}`);
   const waiting = projectFeltToPlate(peekHolePose(0, 0.22).x, peekHolePose(0, 0.22).z);
-  assert.ok(waiting.x > 566 && waiting.x < 582, `rest card x ${waiting.x}`);
-  assert.ok(waiting.y > 538 && waiting.y < 554, `rest card y ${waiting.y}`);
+  assert.ok(waiting.x > 576 && waiting.x < 592, `rest card x ${waiting.x}`);
+  assert.ok(waiting.y > 548 && waiting.y < 564, `rest card y ${waiting.y}`);
   const back = projectFeltToPlate(peekHolePose(0, 1).x, peekHolePose(0, 1).z);
   const restPlate = projectFeltToPlate(rest.x, rest.z);
   assert.ok(Math.hypot(back.x - restPlate.x, back.y - restPlate.y) < 2, 'pair returns to the rest pose');
+  const approach = projectFeltToPlate(peekHolePose(0, 0.38).x, peekHolePose(0, 0.38).z);
+  assert.ok(Math.abs(approach.x - restPlate.x) < 2, `approach holds the rest seat ${approach.x}`);
+  assert.ok(peekHolePose(0, 0.38).peel < 0.05, 'cards stay flat until the fist covers them');
   // After the peak the fist drops. The far corner follows the knuckles down
   // instead of staying lifted above a lowered hand.
   const lowered = projectFeltToPlate(peekHolePose(0, 0.64).x, peekHolePose(0, 0.64).z);
@@ -112,9 +108,17 @@ test('peek lifts the hero pair into the left-hand pinch and bends with the clip'
   assert.ok(hingedFarPlateY(0, 0.64) > 436 && hingedFarPlateY(0, 0.64) < 452, `lowered far corner ${hingedFarPlateY(0, 0.64)}`);
   assert.ok(peekHolePose(0, 0.64).peel < 0.8, 'bend eases as the fist drops');
   const settling = projectFeltToPlate(peekHolePose(0, 0.84).x, peekHolePose(0, 0.84).z);
-  assert.ok(settling.x > 480 && settling.x < 530, `settling peek x ${settling.x}`);
-  assert.ok(hingedFarPlateY(0, 0.84) > 458 && hingedFarPlateY(0, 0.84) < 478, `settling far corner ${hingedFarPlateY(0, 0.84)}`);
+  assert.ok(settling.x > 450 && settling.x < 510, `settling peek x ${settling.x}`);
+  assert.ok(hingedFarPlateY(0, 0.84) > 468 && hingedFarPlateY(0, 0.84) < 510, `settling far corner ${hingedFarPlateY(0, 0.84)}`);
   assert.ok(peekHolePose(0, 0.84).peel < 0.55, 'corner settles with the fist');
+  const held = projectFeltToPlate(peekHolePose(1, 0.88).x, peekHolePose(1, 0.88).z);
+  assert.ok(held.x < 520, `held card stays under the open hand ${held.x}`);
+  // At 0.91 the hand top is plate y 510. The far edge stays below that line.
+  assert.ok(hingedFarPlateY(0, 0.91) > 524, `return far edge ${hingedFarPlateY(0, 0.91)}`);
+  const returning = projectFeltToPlate(peekHolePose(1, 0.91).x, peekHolePose(1, 0.91).z);
+  assert.ok(returning.x < 530, `return card stays left of the hand edge ${returning.x}`);
+  const heldLate = projectFeltToPlate(peekHolePose(1, 0.96).x, peekHolePose(1, 0.96).z);
+  assert.ok(heldLate.x < 530, `late return stays under the hand ${heldLate.x}`);
 });
 
 test('chip push starts under the right fingers and ends on the hero bet line', () => {
