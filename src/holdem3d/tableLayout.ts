@@ -234,7 +234,7 @@ export function peekHolePose(index: 0 | 1, progress: number): CardPose {
  * Right index tip on the paused push frames:
  * rest (808, 568), 0.12 (782, 532), 0.22 (758, 500), 0.32 (682, 492), 0.41 (642, 512).
  * The stack felt center sits just under that tip. After the hand turns back the
- * stack stays on the bet line.
+ * stack stays on the bet line right of the hero pair, clear of the board.
  */
 const PUSH_PATH: Array<{ t: number; px: number; py: number }> = [
   { t: 0, px: 848, py: 588 },
@@ -244,9 +244,11 @@ const PUSH_PATH: Array<{ t: number; px: number; py: number }> = [
   { t: 0.28, px: 728, py: 508 },
   { t: 0.32, px: 694, py: 510 },
   { t: 0.41, px: 658, py: 518 },
-  { t: 0.55, px: 640, py: 496 },
-  { t: 0.72, px: 640, py: 488 },
-  { t: 1, px: 640, py: 488 },
+  // The flop occupies plate y 455–490 across the middle. The settled stack parks
+  // on the open felt right of the hero pair and below that board line.
+  { t: 0.55, px: 710, py: 536 },
+  { t: 0.72, px: 748, py: 546 },
+  { t: 1, px: 748, py: 546 },
 ];
 
 /** Chip stack follows the right-hand push and stops on the hero bet line. */
@@ -267,18 +269,23 @@ export function heroBetAnchor(): { x: number; z: number } {
 
 export function opponentBetPlate(visual: number): { x: number; y: number } {
   const bets: Record<number, { x: number; y: number }> = {
-    1: { x: 318, y: 452 },
-    2: { x: 548, y: 448 },
-    3: { x: 742, y: 448 },
-    4: { x: 962, y: 452 },
+    // Street bets sit in the open lanes beside the board. The five community
+    // cards span plate x 457–822, so the inner seats park outside that span
+    // and below their own hole cards.
+    1: { x: 310, y: 452 },
+    2: { x: 404, y: 452 },
+    3: { x: 876, y: 452 },
+    4: { x: 970, y: 452 },
   };
   return bets[visual] ?? { x: 640, y: 400 };
 }
 
 export function stackedChipCount(amount: number): number {
   if (amount <= 0) return 0;
-  if (amount < 100) return 4;
-  if (amount < 500) return 6;
-  if (amount < 2000) return 8;
-  return 10;
+  // Tall stacks climb into the board. Keep the pile short enough that a
+  // settled bet stays on the felt below the community cards.
+  if (amount < 100) return 3;
+  if (amount < 500) return 4;
+  if (amount < 2000) return 5;
+  return 6;
 }

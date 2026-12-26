@@ -65,7 +65,8 @@ export const PLATE_ANCHORS = {
   ] as Array<[number, number, number]>,
   pot: [0.0, 0.0, -0.1199] as [number, number, number],
   burn: [-0.1267, 0.0, -0.1797] as [number, number, number],
-  button: [-0.336, 0.0, -0.0616] as [number, number, number],
+  // Open felt above seat 1's bet and left of seat 2's lane, clear of the muck.
+  button: [-0.4298, 0.0, -0.1616] as [number, number, number],
   myHoleL: [-0.0631, 0.0, 0.2215] as [number, number, number],
   myHoleR: [0.0631, 0.0, 0.2215] as [number, number, number],
   myChips: [0.393, 0.0, 0.2016] as [number, number, number],

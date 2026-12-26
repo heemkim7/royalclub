@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CARD_LENGTH_M, CARD_WIDTH_M, squeezeHingePose, squeezeRevealPose } from './cardPose.ts';
+import { PLATE_ANCHORS } from './plateCalibration.ts';
 import { fitPlate } from './plateLayout.ts';
 import {
   CHIP_DISPLAY_SCALE,
@@ -8,11 +9,13 @@ import {
   heroHolePose,
   holeCardsFaceUp,
   muckPose,
+  opponentBetPlate,
   opponentHolePose,
   peekBend,
   peekHolePose,
   platePixelToFelt,
   projectFeltToPlate,
+  stackedChipCount,
 } from './tableLayout.ts';
 
 test('hero hole cards sit together in a slight fan between the POV hands', () => {
@@ -182,12 +185,81 @@ test('chip push starts under the right fingers and ends on the hero bet line', (
   // the hole cards so the chips do not cover the pair.
   assert.ok(reachPlate.x > 642 && reachPlate.x < 674, `push reach x ${reachPlate.x}`);
   assert.ok(reachPlate.y > 506 && reachPlate.y < 530, `push reach y ${reachPlate.y}`);
-  assert.ok(endPlate.x > 620 && endPlate.x < 660 && endPlate.y > 472 && endPlate.y < 504, `push end ${endPlate.x},${endPlate.y}`);
-  const hero = projectFeltToPlate(heroHolePose(0).x, heroHolePose(0).z);
-  assert.ok(hero.y - endPlate.y > 36, `bet line must sit ahead of the hero cards, gap ${hero.y - endPlate.y}`);
+  // Board cards end at plate y 490. A centered stack on that line covers the flop,
+  // and the gap down to the hero pair is shorter than the stack. Park to the right
+  // of the pair, below the board, and inside the 390 portrait crop (plate x <= 806).
+  assert.ok(endPlate.x > 732 && endPlate.x < 764, `push end x ${endPlate.x}`);
+  assert.ok(endPlate.y > 536 && endPlate.y < 556, `push end y ${endPlate.y}`);
+  // A short stack still rises ~36 plate px above its felt center. Board cards
+  // end at plate y 490, so the center has to sit low enough to clear them.
+  assert.ok(endPlate.y - 36 > 490, `bet stack top must clear the board, y ${endPlate.y}`);
+  assert.ok(endPlate.x - 50 > 663, `bet stack must clear the hero pair, x ${endPlate.x}`);
+  assert.ok(endPlate.x + 50 < 806, `bet stack must stay inside the portrait crop, x ${endPlate.x}`);
   assert.ok(Math.hypot(heldPlate.x - endPlate.x, heldPlate.y - endPlate.y) < 2, 'stack stays on the bet line after the hand returns');
   assert.ok(Math.hypot(mid.x - start.x, mid.z - start.z) > 0.04);
   assert.ok(CHIP_DISPLAY_SCALE >= 2.6);
+  assert.ok(stackedChipCount(1000) <= 5, `tall bets stay short, count ${stackedChipCount(1000)}`);
+});
+
+function chipRadiusPx(px: number, py: number): number {
+  const felt = platePixelToFelt(px, py);
+  const edge = projectFeltToPlate(felt.x + 0.02 * CHIP_DISPLAY_SCALE, felt.z);
+  return Math.abs(edge.x - px);
+}
+
+function boardBoxes(): Array<{ left: number; right: number; top: number; bottom: number }> {
+  return PLATE_ANCHORS.board.map(([x, , z]) => {
+    const corners = ([[-CARD_WIDTH_M / 2, -CARD_LENGTH_M / 2], [CARD_WIDTH_M / 2, -CARD_LENGTH_M / 2], [CARD_WIDTH_M / 2, CARD_LENGTH_M / 2], [-CARD_WIDTH_M / 2, CARD_LENGTH_M / 2]] as Array<[number, number]>).map(([lx, lz]) =>
+      projectFeltToPlate(x + lx, z + lz)
+    );
+    const xs = corners.map((p) => p.x);
+    const ys = corners.map((p) => p.y);
+    return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+  });
+}
+
+test('opponent bets stay off the board, the hole cards, and each other', () => {
+  const boards = boardBoxes();
+  const boardLeft = Math.min(...boards.map((b) => b.left));
+  const boardRight = Math.max(...boards.map((b) => b.right));
+  const boardTop = Math.min(...boards.map((b) => b.top));
+  const pot = projectFeltToPlate(PLATE_ANCHORS.pot[0], PLATE_ANCHORS.pot[2]);
+  const button = projectFeltToPlate(PLATE_ANCHORS.button[0], PLATE_ANCHORS.button[2]);
+  const bets = [1, 2, 3, 4].map((visual) => {
+    const plate = opponentBetPlate(visual);
+    return { visual, ...plate, radius: chipRadiusPx(plate.x, plate.y) };
+  });
+
+  for (const bet of bets) {
+    const clearOfBoard =
+      bet.x + bet.radius < boardLeft - 6 ||
+      bet.x - bet.radius > boardRight + 6 ||
+      bet.y + 8 < boardTop - 6;
+    assert.ok(clearOfBoard, `seat ${bet.visual} bet ${bet.x},${bet.y} covers the board`);
+    const card = projectFeltToPlate(
+      (opponentHolePose(bet.visual, 0).x + opponentHolePose(bet.visual, 1).x) / 2,
+      (opponentHolePose(bet.visual, 0).z + opponentHolePose(bet.visual, 1).z) / 2
+    );
+    assert.ok(
+      Math.hypot(bet.x - card.x, bet.y - card.y) > bet.radius + 28,
+      `seat ${bet.visual} bet covers that seat's cards`
+    );
+    assert.ok(Math.hypot(bet.x - pot.x, bet.y - pot.y) > bet.radius + 42, `seat ${bet.visual} bet hits the pot`);
+    assert.ok(Math.hypot(bet.x - button.x, bet.y - button.y) > bet.radius + 16, `seat ${bet.visual} bet hits the button`);
+  }
+
+  for (let i = 0; i < bets.length; i++) {
+    for (let j = i + 1; j < bets.length; j++) {
+      const gap = Math.hypot(bets[i].x - bets[j].x, bets[i].y - bets[j].y);
+      assert.ok(gap > bets[i].radius + bets[j].radius + 6, `seat ${bets[i].visual} and ${bets[j].visual} bets overlap`);
+    }
+  }
+
+  // The settled hero stack parks right of the pair and below the board.
+  const hero = projectFeltToPlate(chipPushPose(1).x, chipPushPose(1).z);
+  const heroRadius = chipRadiusPx(hero.x, hero.y);
+  assert.ok(hero.y - 36 > boardTop + 8, `hero bet climbs into the board, y ${hero.y}`);
+  assert.ok(hero.x - heroRadius > 665 + 8, `hero bet covers the pair, x ${hero.x}`);
 });
 
 test('portrait cover-fills the screen and keeps the dealer in the middle', () => {
