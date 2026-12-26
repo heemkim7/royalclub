@@ -96,8 +96,10 @@ export function nameplatePlacement(
   if (shortView) {
     const outer = faceX < viewportW * 0.28 || faceX > viewportW * 0.72;
     if (outer) {
+      // The outer heads fill the side edges at face height. Park the plate in
+      // the margin above the cheek, below the top chrome, so it stays off the face.
       left = faceX < viewportW * 0.5 ? 8 : viewportW - width - 8;
-      top = 128;
+      top = 68;
     } else {
       plateW = 96;
       plateH = 18;

@@ -33,10 +33,12 @@ test('nameplates sit beside the face and stay inside the viewport', () => {
   // inner head, so every plate parks in the side margin.
   const landscape = nameplatePlacement(157, 91, 844, 390, 'left', 120, 221);
   assert.equal(landscape.left, 8);
-  assert.equal(landscape.top, 128);
+  assert.equal(landscape.top, 68);
+  assert.ok(landscape.top + landscape.height <= 110, 'outer plate stays above the cheek');
   const jackLand = nameplatePlacement(688, 91, 844, 390, 'right');
   assert.equal(jackLand.left + jackLand.width, 836);
-  assert.equal(jackLand.top, 128);
+  assert.equal(jackLand.top, 68);
+  assert.ok(jackLand.top + jackLand.height <= 110, 'right outer plate stays above the cheek');
   const doyun = nameplatePlacement(542, 106, 844, 390, 'right');
   assert.equal(doyun.top, 50);
   assert.equal(doyun.height, 18);
