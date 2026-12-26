@@ -218,13 +218,13 @@ test('chip push starts under the right fingers and ends on the hero bet line', (
   assert.ok(endPlate.x + 50 < 806, `bet stack must stay inside the portrait crop, x ${endPlate.x}`);
   assert.ok(Math.hypot(heldPlate.x - endPlate.x, heldPlate.y - endPlate.y) < 2, 'stack stays on the bet line after the hand returns');
   assert.ok(Math.hypot(mid.x - start.x, mid.z - start.z) > 0.04);
-  assert.ok(CHIP_DISPLAY_SCALE >= 2.6);
-  assert.ok(stackedChipCount(1000) <= 5, `tall bets stay short, count ${stackedChipCount(1000)}`);
+  assert.ok(CHIP_DISPLAY_SCALE < 1.05);
+  assert.ok(stackedChipCount(1000) >= 10, `a large bet stays a real stack, count ${stackedChipCount(1000)}`);
 });
 
 function chipRadiusPx(px: number, py: number): number {
   const felt = platePixelToFelt(px, py);
-  const edge = projectFeltToPlate(felt.x + 0.02 * CHIP_DISPLAY_SCALE, felt.z);
+  const edge = projectFeltToPlate(felt.x + 0.0195, felt.z);
   return Math.abs(edge.x - px);
 }
 
@@ -281,6 +281,25 @@ test('opponent bets stay off the board, the hole cards, and each other', () => {
   const heroRadius = chipRadiusPx(hero.x, hero.y);
   assert.ok(hero.y - 36 > boardTop + 8, `hero bet climbs into the board, y ${hero.y}`);
   assert.ok(hero.x - heroRadius > 665 + 8, `hero bet covers the pair, x ${hero.x}`);
+});
+
+test('chips stay true casino size beside the cards', () => {
+  // Real chip is 39 mm across and about 3.3 mm thick. A card is 63.5 mm wide,
+  // so the chip is about 0.62 of a card width. The old 2.75 display scale made
+  // a $100 stack wider than the card beside it.
+  const felt = platePixelToFelt(640, 520);
+  const radius = 0.0205 * CHIP_DISPLAY_SCALE;
+  const left = projectFeltToPlate(felt.x - radius, felt.z);
+  const right = projectFeltToPlate(felt.x + radius, felt.z);
+  const chipPx = Math.abs(right.x - left.x);
+  const cardLeft = projectFeltToPlate(felt.x - CARD_WIDTH_M / 2, felt.z);
+  const cardRight = projectFeltToPlate(felt.x + CARD_WIDTH_M / 2, felt.z);
+  const cardPx = Math.abs(cardRight.x - cardLeft.x);
+  const ratio = chipPx / cardPx;
+  assert.ok(ratio > 0.58 && ratio < 0.66, `chip/card width ratio ${ratio.toFixed(3)}`);
+  assert.ok(CHIP_DISPLAY_SCALE < 1.05, `display scale ${CHIP_DISPLAY_SCALE}`);
+  assert.ok(stackedChipCount(100) >= 8, `a $100 stack stays a real pile, count ${stackedChipCount(100)}`);
+  assert.ok(stackedChipCount(100) <= 16, `a $100 stack stays a real pile, count ${stackedChipCount(100)}`);
 });
 
 test('portrait cover-fills the screen and keeps the dealer in the middle', () => {

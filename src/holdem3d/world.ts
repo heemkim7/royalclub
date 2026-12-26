@@ -54,6 +54,8 @@ import {
 import { clampPlatePan, fitPlate, getPlatePanX, platePointToView, setPlatePanX } from './plateLayout.ts';
 import {
   CHIP_DISPLAY_SCALE,
+  CHIP_DIAMETER_M,
+  CHIP_STACK_STEP_M,
   chipPushPose,
   heroHolePose,
   holeCardsFaceUp,
@@ -61,6 +63,7 @@ import {
   opponentHolePose,
   peekBend,
   peekHolePose,
+  potStackLayout,
   stackedChipCount,
 } from './tableLayout.ts';
 import type { VideoBus } from './videoBus.ts';
@@ -1149,11 +1152,11 @@ export class Holdem3DWorld {
     const count = stackedChipCount(amount);
     for (let i = 0; i < count; i++) {
       const chip = tmpl ? tmpl.clone(true) : new THREE.Mesh(
-        new THREE.CylinderGeometry(0.02, 0.02, 0.0035, 20),
+        new THREE.CylinderGeometry(CHIP_DIAMETER_M / 2, CHIP_DIAMETER_M / 2, CHIP_STACK_STEP_M, 20),
         new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.4, roughness: 0.35 })
       );
-      chip.scale.multiplyScalar(CHIP_DISPLAY_SCALE);
-      chip.position.set(pos.x, HOLDEM3D_TABLE_FELT_Y + i * 0.0036 * CHIP_DISPLAY_SCALE, pos.z);
+      if (tmpl) chip.scale.multiplyScalar(CHIP_DISPLAY_SCALE);
+      chip.position.set(pos.x, HOLDEM3D_TABLE_FELT_Y + i * CHIP_STACK_STEP_M, pos.z);
       chip.visible = true;
       chip.userData.stack = true;
       this.dressChip(chip);
@@ -1162,7 +1165,7 @@ export class Holdem3DWorld {
     }
     if (this.quality.contactShadows) {
       const blob = new THREE.Mesh(
-        new THREE.CircleGeometry(0.028 * CHIP_DISPLAY_SCALE, 16),
+        new THREE.CircleGeometry(CHIP_DIAMETER_M * 0.62, 16),
         new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.34, depthWrite: false })
       );
       blob.rotation.x = -Math.PI / 2;
@@ -1398,10 +1401,9 @@ export class Holdem3DWorld {
     });
     if (snapshot.totalPot > 0) {
       const pot = PLATE_ANCHORS.pot;
-      const spread = 0.034 * CHIP_DISPLAY_SCALE;
-      this.spawnChipStack(Math.ceil(snapshot.totalPot * 0.5), new THREE.Vector3(pot[0] - spread, HOLDEM3D_TABLE_FELT_Y, pot[2]));
-      this.spawnChipStack(Math.ceil(snapshot.totalPot * 0.3), new THREE.Vector3(pot[0] + spread, HOLDEM3D_TABLE_FELT_Y, pot[2] + 0.01));
-      this.spawnChipStack(Math.max(25, Math.ceil(snapshot.totalPot * 0.2)), new THREE.Vector3(pot[0], HOLDEM3D_TABLE_FELT_Y, pot[2] - spread));
+      for (const stack of potStackLayout(snapshot.totalPot)) {
+        this.spawnChipStack(stack.amount, new THREE.Vector3(pot[0] + stack.dx, HOLDEM3D_TABLE_FELT_Y, pot[2] + stack.dz));
+      }
     }
     if (this.buttonTemplate) {
       if (this.buttonMesh) this.scene.remove(this.buttonMesh);

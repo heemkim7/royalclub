@@ -3,7 +3,14 @@ import { PLATE_CAMERA, PLATE_HEIGHT, PLATE_WIDTH } from './plateCalibration.ts';
 
 const CARD_REST_Y = 0.00045;
 
-export const CHIP_DISPLAY_SCALE = 2.75;
+/** Chip_Template radius in props.glb. */
+export const CHIP_TEMPLATE_RADIUS_M = 0.0205;
+/** Real casino chip: 39 mm across, about 3.3 mm thick. */
+export const CHIP_DIAMETER_M = 0.039;
+export const CHIP_THICKNESS_M = 0.0033;
+/** Scale the 41 mm template down to a 39 mm chip, about 0.62 of a card width. */
+export const CHIP_DISPLAY_SCALE = CHIP_DIAMETER_M / (CHIP_TEMPLATE_RADIUS_M * 2);
+export const CHIP_STACK_STEP_M = CHIP_THICKNESS_M;
 
 export interface CardPose {
   x: number;
@@ -283,10 +290,31 @@ export function opponentBetPlate(visual: number): { x: number; y: number } {
 
 export function stackedChipCount(amount: number): number {
   if (amount <= 0) return 0;
-  // Tall stacks climb into the board. Keep the pile short enough that a
-  // settled bet stays on the felt below the community cards.
-  if (amount < 100) return 3;
-  if (amount < 500) return 4;
-  if (amount < 2000) return 5;
-  return 6;
+  // True-size chips are 3.3 mm thick, so a readable stack is a real pile
+  // rather than a few giant cylinders.
+  if (amount < 100) return 6;
+  if (amount < 500) return 10;
+  if (amount < 2000) return 14;
+  return 18;
+}
+
+/** Pot sits as a tight cluster of smaller stacks, spaced by one chip diameter. */
+export function potStackLayout(totalPot: number): Array<{ amount: number; dx: number; dz: number }> {
+  if (totalPot <= 0) return [];
+  const step = CHIP_DIAMETER_M * 1.15;
+  const slices = [
+    Math.ceil(totalPot * 0.28),
+    Math.ceil(totalPot * 0.22),
+    Math.ceil(totalPot * 0.2),
+    Math.ceil(totalPot * 0.16),
+    Math.max(25, Math.ceil(totalPot * 0.14)),
+  ];
+  const spots: Array<[number, number]> = [
+    [-step, 0],
+    [step, 0.004],
+    [0, -step],
+    [-step * 0.55, step * 0.85],
+    [step * 0.55, step * 0.85],
+  ];
+  return slices.map((amount, i) => ({ amount, dx: spots[i][0], dz: spots[i][1] }));
 }
