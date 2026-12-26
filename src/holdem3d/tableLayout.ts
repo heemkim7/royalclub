@@ -75,7 +75,7 @@ function poseAt(px: number, py: number, yaw: number, peel = 0, y: number = CARD_
  * front of the tip: the near edge meets the fingertip, and the faces stay
  * clear of the palm for the whole loop.
  */
-export const HERO_REST_PLATE = { x: 624, y: 560 } as const;
+export const HERO_REST_PLATE = { x: 624, y: 566 } as const;
 
 /** Left index tip measured on every idle frame. The trimmed loop does not move it. */
 export const IDLE_LEFT_INDEX_TIP = { x: 576, y: 582 } as const;
@@ -137,9 +137,9 @@ export function holeCardsFaceUp(input: {
  * past that line on the same clock.
  */
 const PEEK_PINCH: Array<{ t: number; px: number; py: number }> = [
-  { t: 0, px: 624, py: 560 },
+  { t: 0, px: 624, py: 566 },
   // Hold the rest seat until the approaching fist is close enough to cover it.
-  { t: 0.28, px: 624, py: 560 },
+  { t: 0.28, px: 624, py: 566 },
   // Slide under the fist as it arrives, so the pair is covered before the lift.
   { t: 0.34, px: 586, py: 540 },
   { t: 0.38, px: 540, py: 534 },
@@ -161,7 +161,7 @@ const PEEK_PINCH: Array<{ t: number; px: number; py: number }> = [
   { t: 0.88, px: 460, py: 536 },
   { t: 0.91, px: 468, py: 544 },
   { t: 0.995, px: 484, py: 548 },
-  { t: 1, px: 624, py: 560 },
+  { t: 1, px: 624, py: 566 },
 ];
 
 /**

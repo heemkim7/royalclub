@@ -28,7 +28,7 @@ test('hero hole cards sit together in a slight fan between the POV hands', () =>
   // Idle index tip stays at plate x 576, y 582 across all 17 frames. The pair
   // stays just in front of that tip, with the tip resting on the near edge.
   assert.ok(mid.x > 620 && mid.x < 628, `hero pair x ${mid.x}`);
-  assert.ok(mid.y > 556 && mid.y < 564, `hero pair y ${mid.y}`);
+  assert.ok(mid.y > 562 && mid.y < 570, `hero pair y ${mid.y}`);
   assert.ok(leftPlate.x > 606 && leftPlate.x < 614, `left card x ${leftPlate.x}`);
   const nearYs = [0, 1].flatMap((index) => {
     const pose = heroHolePose(index as 0 | 1);
@@ -44,7 +44,7 @@ test('hero hole cards sit together in a slight fan between the POV hands', () =>
   });
   const near = Math.max(...nearYs);
   // The index tip top is plate y 582. The near edge meets that tip.
-  assert.ok(near > 580 && near < 590, `hero near edge y ${near}`);
+  assert.ok(near > 586 && near < 596, `hero near edge y ${near}`);
   const later = projectFeltToPlate(heroHolePose(0, 0.917).x, heroHolePose(0, 0.917).z);
   // The trimmed idle hold does not move the pair.
   assert.ok(Math.abs(later.x - leftPlate.x) < 1, `held card x ${later.x}`);
@@ -110,7 +110,7 @@ test('peek lifts the hero pair into the left-hand pinch and bends with the clip'
   const waiting = projectFeltToPlate(peekHolePose(0, 0.22).x, peekHolePose(0, 0.22).z);
   // The pair holds the fixed rest seat until the fist covers it.
   assert.ok(waiting.x > 606 && waiting.x < 614, `rest card x ${waiting.x}`);
-  assert.ok(waiting.y > 556 && waiting.y < 564, `rest card y ${waiting.y}`);
+  assert.ok(waiting.y > 562 && waiting.y < 570, `rest card y ${waiting.y}`);
   const back = projectFeltToPlate(peekHolePose(0, 1).x, peekHolePose(0, 1).z);
   const restPlate = projectFeltToPlate(rest.x, rest.z);
   assert.ok(Math.hypot(back.x - restPlate.x, back.y - restPlate.y) < 2, 'pair returns to the rest pose');
