@@ -71,9 +71,9 @@ function poseAt(px: number, py: number, yaw: number, peel = 0, y: number = CARD_
 /** Hero pair sits on the felt in the gap between the POV hands, slightly fanned. */
 export function heroHolePose(index: 0 | 1): CardPose {
   const side = index === 0 ? -1 : 1;
-  // Left edge meets the left fingertips. A real hold keeps the pair against
-  // that hand instead of leaving a strip of felt between finger and card.
-  return poseAt(584 + side * 14, 552, side * 0.12);
+  // The idle loop pulls the left index back to about plate x 527. Seat the
+  // pair so that retracted fingertip still meets the left card edge.
+  return poseAt(560 + side * 14, 552, side * 0.12);
 }
 
 const OPPONENT_CARD_PLATE: Record<number, { x: number; y: number; yaw: number }> = {
@@ -114,8 +114,8 @@ export function holeCardsFaceUp(input: {
  * past that line on the same clock.
  */
 const PEEK_PINCH: Array<{ t: number; px: number; py: number }> = [
-  { t: 0, px: 584, py: 552 },
-  { t: 0.34, px: 584, py: 552 },
+  { t: 0, px: 560, py: 552 },
+  { t: 0.34, px: 560, py: 552 },
   // At 0.42 the fist is still low. Keep the pair under those fingers.
   { t: 0.42, px: 500, py: 534 },
   // Peak fist covers plate y 425–530. Seat the pair under the palm so the
@@ -128,7 +128,7 @@ const PEEK_PINCH: Array<{ t: number; px: number; py: number }> = [
   { t: 0.64, px: 456, py: 500 },
   { t: 0.74, px: 530, py: 532 },
   { t: 0.86, px: 600, py: 546 },
-  { t: 1, px: 584, py: 552 },
+  { t: 1, px: 560, py: 552 },
 ];
 
 /**

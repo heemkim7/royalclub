@@ -24,7 +24,7 @@ test('hero hole cards sit together in a slight fan between the POV hands', () =>
   assert.ok(Math.abs(left.yaw) > 0.04 && Math.abs(right.yaw) > 0.04);
   assert.ok(left.yaw * right.yaw < 0);
   const mid = projectFeltToPlate((left.x + right.x) / 2, (left.z + right.z) / 2);
-  assert.ok(mid.x > 566 && mid.x < 606, `hero pair x ${mid.x}`);
+  assert.ok(mid.x > 548 && mid.x < 572, `hero pair x ${mid.x}`);
   assert.ok(mid.y > 536 && mid.y < 568, `hero pair y ${mid.y}`);
 });
 
@@ -85,7 +85,7 @@ test('peek lifts the hero pair into the left-hand pinch and bends with the clip'
   assert.ok(early.x > 430 && early.x < 540, `early peek x ${early.x}`);
   assert.ok(hingedFarPlateY(0, 0.42) > 508, `early far edge y ${hingedFarPlateY(0, 0.42)}`);
   const waiting = projectFeltToPlate(peekHolePose(0, 0.22).x, peekHolePose(0, 0.22).z);
-  assert.ok(waiting.x > 546 && waiting.x < 606, `rest card x ${waiting.x}`);
+  assert.ok(waiting.x > 530 && waiting.x < 560, `rest card x ${waiting.x}`);
   assert.ok(waiting.y > 536 && waiting.y < 568, `rest card y ${waiting.y}`);
   const back = projectFeltToPlate(peekHolePose(0, 1).x, peekHolePose(0, 1).z);
   const restPlate = projectFeltToPlate(rest.x, rest.z);
