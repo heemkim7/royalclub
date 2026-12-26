@@ -70,14 +70,16 @@ function poseAt(px: number, py: number, yaw: number, peel = 0, y: number = CARD_
 
 /**
  * Hero pair sits on the felt just in front of the resting left index tip.
- * The idle clip is a 0.71s hold and the left hand barely moves. At 1280×800 the
- * left index tip stays near screen (600, 640), just below the rail. The pair is
- * fixed on the felt with its near edge on the rail, directly in front of that
- * tip. The rail keeps the palm off the faces for the whole loop.
+ * Across all 17 idle frames the left index tip stays on the rail and the hand
+ * barely moves, so the pair is a fixed seat. Plate y 555 puts the near edge on
+ * the rail line (about plate y 585) with the fingertip resting on that edge.
+ * The previous seat at y 593 buried the near half of each card behind the rail.
  */
+export const HERO_REST_PLATE = { x: 625, y: 555 } as const;
+
 export function heroHolePose(index: 0 | 1, _breathSec = 0): CardPose {
   const side = index === 0 ? -1 : 1;
-  return poseAt(625 + side * 14, 593, side * 0.12);
+  return poseAt(HERO_REST_PLATE.x + side * 14, HERO_REST_PLATE.y, side * 0.12);
 }
 
 const OPPONENT_CARD_PLATE: Record<number, { x: number; y: number; yaw: number }> = {
@@ -118,10 +120,10 @@ export function holeCardsFaceUp(input: {
  * past that line on the same clock.
  */
 const PEEK_PINCH: Array<{ t: number; px: number; py: number }> = [
-  { t: 0, px: 625, py: 593 },
+  { t: 0, px: 625, py: 555 },
   // The fist does not cover the rest seat until about 0.41. Hold the pair there
   // so it does not slide out beside the approaching hand.
-  { t: 0.405, px: 625, py: 593 },
+  { t: 0.405, px: 625, py: 555 },
   // At 0.42 the fist top is plate y 479 across the card, and the right knuckle
   // drops to y 492. Seat the pair low enough that the far corner stays under it.
   { t: 0.42, px: 520, py: 536 },
@@ -146,7 +148,7 @@ const PEEK_PINCH: Array<{ t: number; px: number; py: number }> = [
   // The returning hand stays left of the rest seat through the end of the clip.
   // Hold the pair under it, then land on the rest seat as the idle hand returns.
   { t: 0.995, px: 500, py: 556 },
-  { t: 1, px: 625, py: 593 },
+  { t: 1, px: 625, py: 555 },
 ];
 
 /**

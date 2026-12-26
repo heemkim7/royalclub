@@ -28,8 +28,23 @@ test('hero hole cards sit together in a slight fan between the POV hands', () =>
   // Trimmed idle hold: left index tip stays at plate x 600, y 608. The pair
   // stays just in front of that tip, with the tip on the left card's near edge.
   assert.ok(mid.x > 621 && mid.x < 629, `hero pair x ${mid.x}`);
-  assert.ok(mid.y > 589 && mid.y < 597, `hero pair y ${mid.y}`);
+  assert.ok(mid.y > 551 && mid.y < 559, `hero pair y ${mid.y}`);
   assert.ok(leftPlate.x > 607 && leftPlate.x < 615, `left card x ${leftPlate.x}`);
+  // Near edge sits on the rail line so the faces stay readable above it.
+  const nearYs = [0, 1].flatMap((index) => {
+    const pose = heroHolePose(index as 0 | 1);
+    const halfL = CARD_LENGTH_M / 2;
+    const halfW = CARD_WIDTH_M / 2;
+    const c = Math.cos(pose.yaw);
+    const s = Math.sin(pose.yaw);
+    return [[-halfW, halfL], [halfW, halfL]].map(([lx, lz]) => {
+      const x = pose.x + lx * c + lz * s;
+      const z = pose.z - lx * s + lz * c;
+      return projectFeltToPlate(x, z, pose.y).y;
+    });
+  });
+  const near = Math.max(...nearYs);
+  assert.ok(near > 578 && near < 592, `hero near edge y ${near}`);
   const later = projectFeltToPlate(heroHolePose(0, 0.917).x, heroHolePose(0, 0.917).z);
   // The trimmed idle hold does not move the pair.
   assert.ok(Math.abs(later.x - leftPlate.x) < 1, `held card x ${later.x}`);
@@ -93,7 +108,7 @@ test('peek lifts the hero pair into the left-hand pinch and bends with the clip'
   assert.ok(hingedFarPlateY(0, 0.42) > 490, `early far edge y ${hingedFarPlateY(0, 0.42)}`);
   const waiting = projectFeltToPlate(peekHolePose(0, 0.22).x, peekHolePose(0, 0.22).z);
   assert.ok(waiting.x > 607 && waiting.x < 615, `rest card x ${waiting.x}`);
-  assert.ok(waiting.y > 589 && waiting.y < 597, `rest card y ${waiting.y}`);
+  assert.ok(waiting.y > 551 && waiting.y < 559, `rest card y ${waiting.y}`);
   const back = projectFeltToPlate(peekHolePose(0, 1).x, peekHolePose(0, 1).z);
   const restPlate = projectFeltToPlate(rest.x, rest.z);
   assert.ok(Math.hypot(back.x - restPlate.x, back.y - restPlate.y) < 2, 'pair returns to the rest pose');
