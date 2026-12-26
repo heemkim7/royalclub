@@ -29,19 +29,46 @@ test('nameplates sit beside the face and stay inside the viewport', () => {
   assert.ok(portraitRight.left + portraitRight.width <= 382);
   assert.notEqual(Math.round(portraitLeft.left), Math.round(portraitRight.left));
 
-  // Beside the head, clear of the face, the rail cards, and the hands.
+  // Above the hair on a tall view, and outside the head when the view is short.
   const landscape = nameplatePlacement(157, 91, 844, 390, 'left', 120, 221);
-  assert.ok(landscape.left + landscape.width <= 157 - 20);
   assert.ok(landscape.left >= 8);
-  assert.ok(landscape.top + landscape.height < 180);
+  assert.ok(landscape.top >= 8);
+  assert.ok(landscape.top >= 120, `outer plate should sit under the chin, top ${landscape.top}`);
+  // 민준's head on the 844×390 contain-fit spans well past 36 px from the face center.
+  const landscapeFace = { x: 157 - 58, y: 91 - 42, w: 116, h: 86 };
+  const overlapsFace =
+    landscape.left < landscapeFace.x + landscapeFace.w &&
+    landscape.left + landscape.width > landscapeFace.x &&
+    landscape.top < landscapeFace.y + landscapeFace.h &&
+    landscape.top + landscape.height > landscapeFace.y;
+  assert.equal(overlapsFace, false);
+  const jackLand = nameplatePlacement(688, 91, 844, 390, 'right');
+  assert.ok(jackLand.left + jackLand.width <= 836);
+  assert.ok(jackLand.top >= 120, `지우 plate top ${jackLand.top}`);
+  const doyun = nameplatePlacement(542, 106, 844, 390, 'right');
+  const doyunFace = { x: 542 - 52, y: 106 - 40, w: 104, h: 82 };
+  const doyunOverlap =
+    doyun.left < doyunFace.x + doyunFace.w &&
+    doyun.left + doyun.width > doyunFace.x &&
+    doyun.top < doyunFace.y + doyunFace.h &&
+    doyun.top + doyun.height > doyunFace.y;
+  assert.equal(doyunOverlap, false);
+  const seoyeon = nameplatePlacement(304, 102, 844, 390, 'left');
+  assert.ok(seoyeon.left + seoyeon.width <= 304 - 52, `서연 plate right ${seoyeon.left + seoyeon.width}`);
+  assert.ok(seoyeon.left + seoyeon.width < 360, '서연 plate stays off the dealer');
   const desktop = nameplatePlacement(150, 208, 1280, 800, 'left', 168, 448);
-  assert.ok(desktop.left + desktop.width <= 150 - 20);
-  assert.ok(desktop.top < 208 + 20);
+  assert.ok(desktop.top + desktop.height <= 208 - 48);
+  assert.ok(Math.abs(desktop.left + desktop.width / 2 - 150) < 8);
   const right = nameplatePlacement(1132, 208, 1280, 800, 'right', 1112, 448);
-  assert.ok(right.left >= 1132 + 20);
+  assert.ok(right.top + right.height <= 208 - 48);
   assert.ok(right.left + right.width <= 1272);
+  // A hat brim sits well above the face center. Keep the plate over the head, not on the brim.
+  const jack = nameplatePlacement(1132, 168, 1280, 720, 'right');
+  assert.ok(Math.abs(jack.left + jack.width / 2 - 1132) < 12, `jack plate left ${jack.left}`);
+  assert.ok(jack.top >= 56);
+  assert.ok(jack.top + jack.height <= 168 - 24);
   const elena = nameplatePlacement(422, 228, 1280, 800, 'left', 430, 458);
-  assert.ok(elena.left + elena.width <= 422 - 20);
+  assert.ok(elena.top + elena.height <= 228 - 48);
 });
 
 test('raise drawer opens only from the raise control and closes after the turn', () => {

@@ -49,6 +49,8 @@ function boxStyle(box: PlateBox, fit: ReturnType<typeof fitPlate>): React.CSSPro
     top: `${fit.top + box.y * fit.scale}px`,
     width: `${box.w * fit.scale}px`,
     height: `${box.h * fit.scale}px`,
+    maxWidth: 'none',
+    maxHeight: 'none',
     objectFit: 'fill',
     pointerEvents: 'none',
     WebkitMaskImage:
@@ -652,7 +654,7 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
           muted
           playsInline
           preload="auto"
-          style={{ ...boxStyle(HANDS_BOX, fit), zIndex: 4 }}
+          style={{ ...boxStyle(HANDS_BOX, fit), zIndex: 4, maxWidth: 'none', maxHeight: 'none' }}
         />
         <video ref={handsRgbRef} data-hands-video="rgb" className="hidden" muted playsInline preload="auto" />
         <video ref={handsAlphaRef} className="hidden" muted playsInline preload="auto" />
@@ -677,7 +679,7 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
           event.currentTarget.src = PLATE_SRC_FALLBACK;
         }}
         className="absolute"
-        style={{ left: fit.left, top: fit.top, width: fit.width, height: fit.height }}
+        style={{ left: fit.left, top: fit.top, width: fit.width, height: fit.height, maxWidth: 'none', maxHeight: 'none' }}
       />
       <canvas
         ref={logoCanvasRef}

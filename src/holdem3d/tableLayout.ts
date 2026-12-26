@@ -2,7 +2,7 @@ import { PLATE_CAMERA, PLATE_HEIGHT, PLATE_WIDTH } from './plateCalibration.ts';
 
 const CARD_REST_Y = 0.00045;
 
-export const CHIP_DISPLAY_SCALE = 2.15;
+export const CHIP_DISPLAY_SCALE = 2.75;
 
 export interface CardPose {
   x: number;
@@ -68,24 +68,27 @@ function poseAt(px: number, py: number, yaw: number, peel = 0, y: number = CARD_
   return { x: felt.x, y, z: felt.z, yaw, peel };
 }
 
-/** Hero pair sits in the gap between the POV hands, slightly fanned and overlapped. */
+/** Hero pair sits on the felt in the gap between the POV hands, slightly fanned. */
 export function heroHolePose(index: 0 | 1): CardPose {
   const side = index === 0 ? -1 : 1;
-  return poseAt(640 + side * 16, 578, side * 0.12);
+  // Shifted toward the left hand so the near card edge meets the fingers.
+  return poseAt(618 + side * 14, 552, side * 0.12);
 }
 
 const OPPONENT_CARD_PLATE: Record<number, { x: number; y: number; yaw: number }> = {
-  1: { x: 214, y: 428, yaw: 0.42 },
-  2: { x: 468, y: 436, yaw: 0.22 },
-  3: { x: 812, y: 436, yaw: -0.22 },
-  4: { x: 1066, y: 428, yaw: -0.42 },
+  // Hands end near plate y 350–370. Cards sit immediately in front of those
+  // fingers, still on the felt, with the bet stack just toward the pot.
+  1: { x: 198, y: 396, yaw: 0.42 },
+  2: { x: 438, y: 376, yaw: 0.2 },
+  3: { x: 842, y: 376, yaw: -0.2 },
+  4: { x: 1082, y: 396, yaw: -0.42 },
 };
 
 /** Two cards together just in front of that seat's hands, overlapped and angled toward the player. */
 export function opponentHolePose(visual: number, index: 0 | 1): CardPose {
   const seat = OPPONENT_CARD_PLATE[visual] ?? { x: 640, y: 430, yaw: 0 };
   const side = index === 0 ? -1 : 1;
-  return poseAt(seat.x + side * 11, seat.y + side * 3, seat.yaw + side * 0.08);
+  return poseAt(seat.x + side * 8, seat.y + side * 2, seat.yaw + side * 0.08);
 }
 
 export function muckPose(index: number): CardPose {
@@ -104,25 +107,88 @@ export function holeCardsFaceUp(input: {
 }
 
 /**
- * Peek progress 0..1 follows the POV clip. The pair rises into the left-hand
- * pinch and the corner peel tracks the same progress.
+ * Left-hand cover in plate pixels. Times are clip progress (duration 3.042s).
+ * px/py are the card-pair center. The live fist covers the felt below the
+ * knuckle line, so the pair sits under the palm and the far corner hinges up
+ * past that line on the same clock.
+ */
+const PEEK_PINCH: Array<{ t: number; px: number; py: number }> = [
+  { t: 0, px: 618, py: 552 },
+  { t: 0.34, px: 618, py: 552 },
+  // At 0.42 the fist has not reached its peak. Keep the pair low so the far
+  // edge stays under the knuckles instead of showing as a red sliver.
+  { t: 0.42, px: 500, py: 534 },
+  { t: 0.48, px: 456, py: 472 },
+  { t: 0.54, px: 434, py: 450 },
+  { t: 0.58, px: 436, py: 452 },
+  { t: 0.64, px: 468, py: 492 },
+  { t: 0.74, px: 530, py: 528 },
+  { t: 0.86, px: 600, py: 546 },
+  { t: 1, px: 640, py: 552 },
+];
+
+/**
+ * Corner bend follows the left fist, not the raw clip clock. The fist is highest
+ * around progress 0.53–0.58, so the card corner peaks there and settles as the
+ * hand comes back down.
+ */
+export function peekBend(progress: number): number {
+  const t = Math.max(0, Math.min(1, progress));
+  const keys: Array<[number, number]> = [
+    [0, 0],
+    [0.46, 0],
+    [0.5, 0.4],
+    [0.54, 1],
+    [0.58, 1],
+    [0.64, 0.34],
+    [0.72, 0.06],
+    [1, 0],
+  ];
+  let i = 0;
+  while (i < keys.length - 2 && keys[i + 1][0] < t) i += 1;
+  const a = keys[i];
+  const b = keys[i + 1];
+  const u = (t - a[0]) / Math.max(1e-6, b[0] - a[0]);
+  return a[1] + (b[1] - a[1]) * u;
+}
+
+function samplePath(path: Array<{ t: number; px: number; py: number }>, progress: number): { px: number; py: number } {
+  const t = Math.max(0, Math.min(1, progress));
+  let i = 0;
+  while (i < path.length - 2 && path[i + 1].t < t) i += 1;
+  const a = path[i];
+  const b = path[i + 1];
+  const u = (t - a.t) / Math.max(1e-6, b.t - a.t);
+  return { px: a.px + (b.px - a.px) * u, py: a.py + (b.py - a.py) * u };
+}
+
+/**
+ * Peek progress 0..1 follows the POV clip. The pair slides under the left-hand
+ * pinch, stays covered by that hand, and the corner peel tracks the same clock.
  */
 export function peekHolePose(index: 0 | 1, progress: number): CardPose {
   const t = Math.max(0, Math.min(1, progress));
   const rest = heroHolePose(index);
-  if (t <= 0.02) return rest;
-  const pinchX = 468 + (index === 0 ? -10 : 12);
-  const pinchY = 500 - t * 46;
-  const lifted = poseAt(pinchX, pinchY, (index === 0 ? -1 : 1) * 0.08, t, CARD_REST_Y + t * 0.028);
-  return lifted;
+  if (t <= 0.34 || t >= 1) return rest;
+  const pinch = samplePath(PEEK_PINCH, t);
+  // Pair stays together under the left palm. A tight fan keeps both cards
+  // inside the fist while the hinged far corner clears the knuckle line.
+  const side = index === 0 ? -1 : 1;
+  return poseAt(pinch.px + side * 8, pinch.py + side * 1, side * 0.05, peekBend(t), CARD_REST_Y);
 }
 
+/** Right fingertips lead the stack; after the hand turns back the stack stays on the bet line. */
 const PUSH_PATH: Array<{ t: number; px: number; py: number }> = [
-  { t: 0, px: 868, py: 500 },
-  { t: 0.28, px: 850, py: 448 },
-  { t: 0.5, px: 812, py: 408 },
-  { t: 0.72, px: 792, py: 396 },
-  { t: 1, px: 786, py: 392 },
+  // Fingertip lead measured from pov_hands_chip_push RGB. The stack center
+  // sits just ahead of that lead so the chips stay under the fingers, then
+  // parks on the bet line after the hand releases near progress 0.41.
+  { t: 0, px: 848, py: 572 },
+  { t: 0.08, px: 812, py: 556 },
+  { t: 0.16, px: 786, py: 540 },
+  { t: 0.25, px: 748, py: 508 },
+  { t: 0.33, px: 656, py: 506 },
+  { t: 0.41, px: 640, py: 488 },
+  { t: 1, px: 640, py: 488 },
 ];
 
 /** Chip stack follows the right-hand push and stops on the hero bet line. */
@@ -142,16 +208,19 @@ export function heroBetAnchor(): { x: number; z: number } {
 }
 
 export function opponentBetPlate(visual: number): { x: number; y: number } {
-  const seat = OPPONENT_CARD_PLATE[visual];
-  if (!seat) return { x: 640, y: 400 };
-  const inward = visual <= 2 ? 36 : -36;
-  return { x: seat.x + inward, y: seat.y - 8 };
+  const bets: Record<number, { x: number; y: number }> = {
+    1: { x: 318, y: 452 },
+    2: { x: 548, y: 448 },
+    3: { x: 742, y: 448 },
+    4: { x: 962, y: 452 },
+  };
+  return bets[visual] ?? { x: 640, y: 400 };
 }
 
 export function stackedChipCount(amount: number): number {
   if (amount <= 0) return 0;
-  if (amount < 100) return 3;
-  if (amount < 500) return 5;
-  if (amount < 2000) return 7;
-  return 9;
+  if (amount < 100) return 4;
+  if (amount < 500) return 6;
+  if (amount < 2000) return 8;
+  return 10;
 }

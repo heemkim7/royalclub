@@ -53,15 +53,15 @@ test('squeeze turns the face toward the camera while the far edge stays lifted',
   assert.equal(rest.rotationX, 0);
   assert.equal(mid.faceUp, true);
   assert.equal(full.faceUp, true);
-  // Face-up base is PI; hinging the far edge subtracts at most 45 degrees
-  // so the printed face stays toward the camera.
-  assert.ok(full.rotationX <= Math.PI - (35 * Math.PI) / 180);
-  assert.ok(full.rotationX >= Math.PI - (45 * Math.PI) / 180);
-  assert.ok(mid.rotationX < Math.PI && mid.rotationX > full.rotationX);
+  // Face-up base is PI; hinging adds at most 45 degrees so the printed face
+  // tilts toward the seated camera instead of turning edge-on.
+  assert.ok(full.rotationX >= Math.PI + (35 * Math.PI) / 180);
+  assert.ok(full.rotationX <= Math.PI + (45 * Math.PI) / 180);
+  assert.ok(mid.rotationX > Math.PI && mid.rotationX < full.rotationX);
   assert.ok(full.y > rest.y);
   // Near edge stays planted: centre rises by half the lifted span.
   const half = CARD_LENGTH_M / 2;
-  const nearY = full.y - Math.sin(Math.PI - full.rotationX) * half;
+  const nearY = full.y - Math.sin(full.rotationX - Math.PI) * half;
   assert.ok(Math.abs(nearY - 0.0004) < 1e-6);
 });
 

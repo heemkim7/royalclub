@@ -49,8 +49,9 @@ export function squeezeHingePose(
  * Squeeze keeps the near edge planted and lifts the far edge, then turns the
  * face toward the camera so the corner index can be read.
  *
- * Face-up rest is rotation.x = PI. Adding the hinge angle lifts the far (−Z)
- * edge; the matching centre offset keeps the near (+Z) edge on the felt.
+ * Face-up rest is rotation.x = PI. Adding the hinge angle lifts the far
+ * edge toward the seated camera; the matching centre offset keeps the near
+ * edge on the felt.
  * The card stays within 45° of the felt, so it never stands up like a billboard.
  */
 export function squeezeRevealPose(
@@ -62,11 +63,12 @@ export function squeezeRevealPose(
   if (peel <= 0.02) {
     return { rotationX: 0, y: feltY + 0.0004, z: restZ, faceUp: false };
   }
-  // Face-up rest is PI. Subtract the hinge so the far edge lifts while the
-  // printed face stays toward the seated camera. Adding the hinge continues
-  // the flip and shows the back.
+  // Face-up rest is PI, which points the printed face straight up. The seated
+  // camera looks from +Z, so the lifted face has to tilt toward +Z as well.
+  // Subtracting the hinge turns the face away and the card disappears edge-on.
+  // Adding the hinge keeps the face toward the camera while the far edge rises.
   return {
-    rotationX: Math.PI - hinge.rotationX,
+    rotationX: Math.PI + hinge.rotationX,
     y: hinge.y,
     z: hinge.z,
     faceUp: true,

@@ -130,7 +130,7 @@ export const Holdem3DHud: React.FC<Holdem3DHudProps> = ({
 
   return (
     <div className="holdem3d-hud pointer-events-none absolute inset-0 z-20 text-[#F5F2EB]">
-      {labels.map((label) => {
+      {labels.filter((label) => label.x > -24 && label.x < viewport.w + 24).map((label) => {
         const place = nameplatePlacement(label.x, label.y, viewport.w, viewport.h, label.side, label.railX, label.railY);
         return (
           <div
@@ -200,7 +200,11 @@ export const Holdem3DHud: React.FC<Holdem3DHudProps> = ({
         </div>
       </div>
 
-      <div className="pointer-events-auto absolute bottom-2 right-2 flex flex-col items-end gap-1.5">
+      <div
+        className={`pointer-events-auto absolute right-2 flex flex-col items-end gap-1.5 ${
+          viewport.h > viewport.w ? 'bottom-2' : 'bottom-2'
+        }`}
+      >
         {hero && hero.chips <= 0 && (snapshot.street === 'WAITING' || snapshot.street === 'SHOWDOWN' || hero.folded) && (
           <button
             type="button"
@@ -302,7 +306,10 @@ export const Holdem3DHud: React.FC<Holdem3DHudProps> = ({
         )}
 
         {valid ? (
-          <div data-hud-actions="true" className="grid grid-cols-2 gap-1.5">
+          <div
+            data-hud-actions="true"
+            className={viewport.h > viewport.w ? 'flex flex-row gap-1.5' : 'grid grid-cols-2 gap-1.5'}
+          >
             <button
               type="button"
               data-action="fold"

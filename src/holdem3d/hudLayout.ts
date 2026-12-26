@@ -1,7 +1,8 @@
 export const HUD_TAP_MIN_PX = 44;
 export const HUD_TOAST_MS = 2600;
 export const HUD_NAMEPLATE_WIDTH = 78;
-export const HUD_NAMEPLATE_HEIGHT = 28;
+/** Two text lines plus padding. Placement uses this so the plate cannot cover a face. */
+export const HUD_NAMEPLATE_HEIGHT = 36;
 
 export interface HudRect {
   x: number;
@@ -59,6 +60,13 @@ export function nameplateSize(viewportW: number, viewportH: number): { width: nu
   return { width: compact ? 56 : HUD_NAMEPLATE_WIDTH, height: HUD_NAMEPLATE_HEIGHT };
 }
 
+function plateViewScale(viewportW: number, viewportH: number): number {
+  // Match fitPlate: portrait cover-crops, landscape contains the 16:9 plate.
+  return viewportH > viewportW
+    ? Math.max(viewportW / 1280, viewportH / 720)
+    : Math.min(viewportW / 1280, viewportH / 720);
+}
+
 export function nameplatePlacement(
   faceX: number,
   faceY: number,
@@ -69,12 +77,45 @@ export function nameplatePlacement(
   railY = faceY
 ): { left: number; top: number; width: number; height: number } {
   const { width, height } = nameplateSize(viewportW, viewportH);
-  // Compact chips sit beside the head, outside the face, and above the hole
-  // cards, chips, and hands that rest on the rail.
-  const outward = side === 'left' ? -1 : 1;
-  const beside = faceX + outward * (width / 2 + 46);
-  const left = Math.max(8, Math.min(viewportW - width - 8, beside - width / 2));
-  const top = Math.max(8, Math.min(viewportH - height - 8, faceY - height / 2));
+  // Sit above the hair, centered on the head, so the plate never covers a face,
+  // torso, hole card, chip stack, or hand.
+  const scale = Math.max(0.4, plateViewScale(viewportW, viewportH));
+  const hairTop = faceY - Math.round(74 * scale);
+  let left = faceX - width / 2;
+  let top = hairTop - height - Math.round(6 * scale);
+  // A tall view can drop the plate to just under the top chrome and still clear
+  // the hair. A short view cannot, so park the plate beside the head.
+  if (top < 56 && 56 + height <= hairTop) top = 56;
+  // Short views have no room between the top chrome and the hair, so the
+  // centered plate lands on the forehead. Park it beside the head instead.
+  const shortView = viewportH < 500;
+  if (shortView || top + height > hairTop - 2) {
+    const outward = side === 'left' ? -1 : 1;
+    // Landscape heads are wider than the old 40 px half-width, so a short
+    // clearance parked the plate on the sunglasses and the cheek.
+    const headHalf = shortView
+      ? Math.max(62, Math.round(118 * scale))
+      : Math.max(40, Math.round(58 * scale));
+    left = faceX + outward * (headHalf + width / 2 + 8) - width / 2;
+    const faceLeft = faceX - headHalf;
+    const faceRight = faceX + headHalf;
+    if (left < faceRight && left + width > faceLeft) {
+      left = outward < 0 ? faceLeft - width - 6 : faceRight + 6;
+    }
+    // Stay on the outward side. Flipping inward lands the plate on the dealer.
+    left = Math.max(8, Math.min(viewportW - width - 8, left));
+    top = Math.max(8, Math.min(faceY - height / 2, viewportH - height - 8));
+    // Outer landscape heads run into the screen edge, so a plate beside the
+    // cheek lands on the hair or the hat. Drop it under the chin, still outside
+    // the hole cards and the hands.
+    const outer = faceX < viewportW * 0.28 || faceX > viewportW * 0.72;
+    if (shortView && outer) {
+      left = faceX < viewportW * 0.5 ? 8 : viewportW - width - 8;
+      top = Math.min(viewportH - height - 72, faceY + Math.round(68 * scale));
+    }
+  }
+  left = Math.max(8, Math.min(viewportW - width - 8, left));
+  top = Math.max(8, Math.min(viewportH - height - 8, top));
   void railX;
   void railY;
   return { left, top, width, height };

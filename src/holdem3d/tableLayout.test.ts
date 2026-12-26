@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CARD_WIDTH_M } from './cardPose.ts';
+import { CARD_LENGTH_M, CARD_WIDTH_M, squeezeHingePose, squeezeRevealPose } from './cardPose.ts';
 import { fitPlate } from './plateLayout.ts';
 import {
   CHIP_DISPLAY_SCALE,
@@ -9,6 +9,7 @@ import {
   holeCardsFaceUp,
   muckPose,
   opponentHolePose,
+  peekBend,
   peekHolePose,
   platePixelToFelt,
   projectFeltToPlate,
@@ -23,8 +24,8 @@ test('hero hole cards sit together in a slight fan between the POV hands', () =>
   assert.ok(Math.abs(left.yaw) > 0.04 && Math.abs(right.yaw) > 0.04);
   assert.ok(left.yaw * right.yaw < 0);
   const mid = projectFeltToPlate((left.x + right.x) / 2, (left.z + right.z) / 2);
-  assert.ok(mid.x > 560 && mid.x < 720, `hero pair x ${mid.x}`);
-  assert.ok(mid.y > 520 && mid.y < 640, `hero pair y ${mid.y}`);
+  assert.ok(mid.x > 590 && mid.x < 650, `hero pair x ${mid.x}`);
+  assert.ok(mid.y > 536 && mid.y < 568, `hero pair y ${mid.y}`);
 });
 
 test('opponent hole cards rest together just in front of the rail, overlapped and angled', () => {
@@ -35,8 +36,10 @@ test('opponent hole cards rest together just in front of the rail, overlapped an
     assert.ok(gap < CARD_WIDTH_M * 0.72, `seat ${visual} cards gap ${gap.toFixed(3)}`);
     assert.ok(Math.abs(a.yaw) > 0.08);
     const plate = projectFeltToPlate((a.x + b.x) / 2, (a.z + b.z) / 2);
-    const railY = visual === 1 || visual === 4 ? 408 : 418;
-    assert.ok(plate.y > railY - 8 && plate.y < railY + 36, `seat ${visual} card y ${plate.y} rail ${railY}`);
+    // Hands end near plate y 350–370. Cards sit immediately in front of those
+    // fingers, not halfway down the felt.
+    const fingerY = visual === 1 || visual === 4 ? 372 : 362;
+    assert.ok(plate.y > fingerY + 8 && plate.y < fingerY + 48, `seat ${visual} card y ${plate.y} fingers ${fingerY}`);
   }
   const marcus = projectFeltToPlate(opponentHolePose(1, 0).x, opponentHolePose(1, 0).z);
   const jack = projectFeltToPlate(opponentHolePose(4, 0).x, opponentHolePose(4, 0).z);
@@ -53,26 +56,65 @@ test('folded hands go to the muck and showdown turns every live hand face up', (
   assert.equal(holeCardsFaceUp({ visual: 2, folded: false, street: 'FLOP', hasHoleCards: false }), false);
 });
 
+function hingedFarPlateY(index: 0 | 1, progress: number): number {
+  const pose = peekHolePose(index, progress);
+  const hinge = pose.peel > 0.45 ? squeezeRevealPose(pose.peel, pose.z, 0) : squeezeHingePose(pose.peel, pose.z, 0);
+  const angle = hinge.rotationX > Math.PI ? hinge.rotationX - Math.PI : hinge.rotationX;
+  const half = CARD_LENGTH_M / 2;
+  const far = projectFeltToPlate(pose.x, hinge.z - Math.cos(angle) * half, hinge.y + Math.sin(angle) * half);
+  return far.y;
+}
+
 test('peek lifts the hero pair into the left-hand pinch and bends with the clip', () => {
   const rest = peekHolePose(0, 0);
-  const lifted = peekHolePose(0, 0.7);
-  assert.ok(lifted.y > rest.y + 0.01);
-  assert.ok(lifted.peel > 0.5);
+  const lifted = peekHolePose(0, 0.55);
+  assert.ok(lifted.peel > 0.9, `lift bend ${lifted.peel}`);
+  assert.ok(peekHolePose(0, 0.2).peel < 0.05, 'cards stay flat while the hands are still at rest');
+  assert.ok(peekHolePose(0, 1).peel < 0.05, 'bend returns flat when the hand settles');
+  assert.ok(Math.hypot(lifted.x - rest.x, lifted.z - rest.z) > 0.04);
   const pinch = projectFeltToPlate(lifted.x, lifted.z);
-  assert.ok(pinch.x > 420 && pinch.x < 560, `peek card x ${pinch.x}`);
-  assert.ok(pinch.y > 430 && pinch.y < 540, `peek card y ${pinch.y}`);
+  // Peak fist covers plate x 307–559. Knuckle line sits near y 426, so the
+  // hinged far corner has to clear that line while the pair stays under the palm.
+  assert.ok(pinch.x > 400 && pinch.x < 470, `peek card x ${pinch.x}`);
+  assert.ok(pinch.y > 438 && pinch.y < 468, `peek card y ${pinch.y}`);
+  assert.ok(hingedFarPlateY(0, 0.55) < 408, `far corner y ${hingedFarPlateY(0, 0.55)}`);
+  assert.ok(hingedFarPlateY(1, 0.55) < 410, `second far corner y ${hingedFarPlateY(1, 0.55)}`);
+  // At 0.42 the fist top is still near y 484. A flat card must stay below that
+  // line instead of sitting uncovered on the felt above the knuckles.
+  const early = projectFeltToPlate(peekHolePose(0, 0.42).x, peekHolePose(0, 0.42).z);
+  assert.ok(early.x > 430 && early.x < 540, `early peek x ${early.x}`);
+  assert.ok(hingedFarPlateY(0, 0.42) > 508, `early far edge y ${hingedFarPlateY(0, 0.42)}`);
+  const waiting = projectFeltToPlate(peekHolePose(0, 0.22).x, peekHolePose(0, 0.22).z);
+  assert.ok(waiting.x > 580 && waiting.x < 660, `rest card x ${waiting.x}`);
+  assert.ok(waiting.y > 536 && waiting.y < 568, `rest card y ${waiting.y}`);
+  const back = projectFeltToPlate(peekHolePose(0, 1).x, peekHolePose(0, 1).z);
+  const restPlate = projectFeltToPlate(rest.x, rest.z);
+  assert.ok(Math.hypot(back.x - restPlate.x, back.y - restPlate.y) < 2, 'pair returns to the rest pose');
 });
 
 test('chip push starts under the right fingers and ends on the hero bet line', () => {
   const start = chipPushPose(0);
-  const mid = chipPushPose(0.45);
+  const mid = chipPushPose(0.3);
   const end = chipPushPose(1);
+  const held = chipPushPose(0.8);
   const startPlate = projectFeltToPlate(start.x, start.z);
   const endPlate = projectFeltToPlate(end.x, end.z);
-  assert.ok(startPlate.x > 780 && startPlate.y > 470, `push start ${startPlate.x},${startPlate.y}`);
-  assert.ok(endPlate.y < startPlate.y - 20, 'chips slide forward onto the felt');
+  const heldPlate = projectFeltToPlate(held.x, held.z);
+  // Resting right fingertips lead near plate (800, 536). The stack starts under
+  // those fingers, not back under the palm.
+  assert.ok(startPlate.x > 820 && startPlate.x < 880 && startPlate.y > 556 && startPlate.y < 590, `push start ${startPlate.x},${startPlate.y}`);
+  const reach = chipPushPose(0.41);
+  const reachPlate = projectFeltToPlate(reach.x, reach.z);
+  // The stack follows the fingers forward, then parks on the bet line ahead of
+  // the hole cards so the chips do not cover the pair.
+  assert.ok(reachPlate.x > 620 && reachPlate.x < 660, `push reach x ${reachPlate.x}`);
+  assert.ok(reachPlate.y > 472 && reachPlate.y < 504, `push reach y ${reachPlate.y}`);
+  assert.ok(endPlate.x > 620 && endPlate.x < 660 && endPlate.y > 472 && endPlate.y < 504, `push end ${endPlate.x},${endPlate.y}`);
+  const hero = projectFeltToPlate(heroHolePose(0).x, heroHolePose(0).z);
+  assert.ok(hero.y - endPlate.y > 36, `bet line must sit ahead of the hero cards, gap ${hero.y - endPlate.y}`);
+  assert.ok(Math.hypot(heldPlate.x - endPlate.x, heldPlate.y - endPlate.y) < 2, 'stack stays on the bet line after the hand returns');
   assert.ok(Math.hypot(mid.x - start.x, mid.z - start.z) > 0.04);
-  assert.ok(CHIP_DISPLAY_SCALE >= 1.8);
+  assert.ok(CHIP_DISPLAY_SCALE >= 2.6);
 });
 
 test('portrait cover-fills the screen and keeps the dealer in the middle', () => {
