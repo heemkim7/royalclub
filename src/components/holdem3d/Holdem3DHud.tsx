@@ -235,8 +235,13 @@ export const Holdem3DHud: React.FC<Holdem3DHudProps> = ({
         )}
 
         {raiseOpen && valid?.canRaise && (
-          <div data-raise-drawer="true" className={`w-[min(18.5rem,calc(100vw-1rem))] rounded-2xl p-2 ${glass}`}>
-            <div className="mb-1.5 flex flex-wrap gap-1">
+          <div
+            data-raise-drawer="true"
+            className={`w-[min(18.5rem,calc(100vw-1rem))] rounded-2xl ${
+              viewport.h > viewport.w ? 'p-1' : 'p-2'
+            } ${glass}`}
+          >
+            <div className={`${viewport.h > viewport.w ? 'mb-0.5' : 'mb-1.5'} flex flex-wrap gap-1`}>
               {[
                 { label: `+${bb}`, delta: bb },
                 { label: `+${bb * 3}`, delta: bb * 3 },

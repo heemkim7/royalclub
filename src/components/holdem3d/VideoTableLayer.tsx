@@ -31,6 +31,7 @@ import {
 } from '../../holdem3d/feltLogo';
 import { differenceAlpha, suppressBurnCard, type MatteState } from '../../holdem3d/seatMatte';
 import { punchRailUnderHeroCards } from '../../holdem3d/handsMatte';
+import { extendPlateFooter } from '../../holdem3d/plateFooter';
 import { heroCardPlateQuad } from '../../holdem3d/tableLayout';
 import { pickIdleVariant, pickTell } from '../../holdem3d/tellPicker';
 import type { VideoBus } from '../../holdem3d/videoBus';
@@ -41,6 +42,21 @@ interface VideoTableLayerProps {
   facingBet: boolean;
   active: boolean;
   slice?: 'backdrop' | 'hands';
+}
+
+function fillPlateFooter(img: HTMLImageElement): void {
+  if (img.dataset.footerFilled === 'true' || img.naturalWidth === 0) return;
+  const canvas = document.createElement('canvas');
+  canvas.width = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return;
+  ctx.drawImage(img, 0, 0);
+  const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  img.dataset.footerFilled = 'true';
+  if (!extendPlateFooter(frame.data, canvas.width, canvas.height)) return;
+  ctx.putImageData(frame, 0, 0);
+  img.src = canvas.toDataURL('image/png');
 }
 
 function boxStyle(box: PlateBox, fit: ReturnType<typeof fitPlate>): React.CSSProperties {
@@ -698,6 +714,12 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
         data-plate-image="true"
         src={PLATE_SRC}
         alt=""
+        ref={(node) => {
+          if (node?.complete) fillPlateFooter(node);
+        }}
+        onLoad={(event) => {
+          fillPlateFooter(event.currentTarget);
+        }}
         onError={(event) => {
           event.currentTarget.src = PLATE_SRC_FALLBACK;
         }}
