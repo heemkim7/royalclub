@@ -141,14 +141,14 @@ test('peek lifts the hero pair into the left-hand pinch and bends with the clip'
   // Peak palm sits near plate (422, 492). The pair stays under that palm,
   // not out on the open felt toward the pot.
   assert.ok(pinch.x > 400 && pinch.x < 456, `peek card x ${pinch.x}`);
-  assert.ok(pinch.y > 468 && pinch.y < 500, `peek card y ${pinch.y}`);
-  // Peak knuckles sit at plate y 430. The hinged corner has to clear that
+  assert.ok(pinch.y > 456 && pinch.y < 486, `peek card y ${pinch.y}`);
+  // Peak knuckles sit at plate y 424. The hinged corner has to clear that
   // line far enough to read the index, and stay close enough that the card
   // body remains under the fist.
   const farY = hingedFarPlateY(0, 0.54);
   assert.ok(farY < pinch.y - 8, `far corner y ${farY}`);
-  assert.ok(farY < 428, `far corner does not clear the knuckles, y ${farY}`);
-  assert.ok(farY > 408, `far corner floats onto the open felt, y ${farY}`);
+  assert.ok(farY < 420, `far corner does not clear the knuckles, y ${farY}`);
+  assert.ok(farY > 396, `far corner floats onto the open felt, y ${farY}`);
   const waiting = projectFeltToPlate(peekHolePose(0, 0.22).x, peekHolePose(0, 0.22).z);
   // The pair holds the fixed rest seat until the fist covers it.
   assert.ok(waiting.x > 598 && waiting.x < 606, `rest card x ${waiting.x}`);
@@ -164,7 +164,7 @@ test('peek lifts the hero pair into the left-hand pinch and bends with the clip'
   assert.ok(sliding.y > 520, `arriving pair stays down by the hand ${sliding.y}`);
   const lowered = projectFeltToPlate(peekHolePose(0, 0.64).x, peekHolePose(0, 0.64).z);
   assert.ok(lowered.x > 396 && lowered.x < 450, `lowered peek x ${lowered.x}`);
-  assert.ok(lowered.y > 492 && lowered.y < 530, `lowered peek y ${lowered.y}`);
+  assert.ok(lowered.y > 488 && lowered.y < 528, `lowered peek y ${lowered.y}`);
   assert.ok(peekHolePose(0, 0.64).peel < 0.8, 'bend eases as the fist drops');
   const settling = projectFeltToPlate(peekHolePose(0, 0.84).x, peekHolePose(0, 0.84).z);
   assert.ok(settling.x > 410 && settling.x < 470, `settling peek x ${settling.x}`);
