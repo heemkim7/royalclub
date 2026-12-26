@@ -4,6 +4,7 @@ import type { HoldemSnapshot } from '../../games/snapshotTypes';
 import { INTRO_LAST_SRC, INTRO_POSTER_SRC, pickIntroVideoSrc, resolveIntroPlayback, stageAfterIntroFade } from '../../holdem3d/introLogic';
 import { preloadHoldem3DAssets } from '../../holdem3d/preload';
 import { Holdem3DWorld, type Holdem3DLabel } from '../../holdem3d/world';
+import { isFriendTellRoom, tableFacingBet } from '../../holdem3d/tellPicker';
 import { VideoBus } from '../../holdem3d/videoBus';
 import { VideoTableLayer } from './VideoTableLayer';
 import { pokerSound } from '../../utils/sound';
@@ -56,6 +57,9 @@ export const Holdem3DMode: React.FC<Holdem3DModeProps> = ({
   const [loadRatio, setLoadRatio] = useState(0);
   const [labels, setLabels] = useState<Holdem3DLabel[]>([]);
   const [fps, setFps] = useState(0);
+  const [presented, setPresented] = useState<HoldemSnapshot | null>(null);
+  const snapshotQueueRef = useRef<HoldemSnapshot[]>([]);
+  const presentedRef = useRef<HoldemSnapshot | null>(null);
   const [holeRevealed, setHoleRevealed] = useState(false);
   const [joinCode, setJoinCode] = useState('');
   const [portraitHint, setPortraitHint] = useState(false);
@@ -158,6 +162,7 @@ export const Holdem3DMode: React.FC<Holdem3DModeProps> = ({
       },
       onLabels: setLabels,
       onFps: setFps,
+      onVisualIdle: () => pumpPresentedRef.current(),
     });
     worldRef.current = world;
     const onReveal = () => setHoleRevealed(true);
@@ -173,6 +178,7 @@ export const Holdem3DMode: React.FC<Holdem3DModeProps> = ({
         join();
       }
       world.startSitDown();
+      pumpPresentedRef.current();
       setStage('sitting');
       window.setTimeout(() => setStage('playing'), 1600);
     });
@@ -184,25 +190,37 @@ export const Holdem3DMode: React.FC<Holdem3DModeProps> = ({
     };
   }, [canvasActive]);
 
-  useEffect(() => {
-    if (!snapshot) return;
-    if (snapshot.youSeatIndex < 0) onSitDown(0);
-    const handChanged = snapshot.handNumber !== lastHandRef.current;
+  const pumpPresentedRef = useRef<() => void>(() => undefined);
+  pumpPresentedRef.current = () => {
+    const world = worldRef.current;
+    if (!world || world.isVisualBusy()) return;
+    const next = snapshotQueueRef.current.shift();
+    if (!next) return;
+    presentedRef.current = next;
+    setPresented(next);
+    if (next.youSeatIndex < 0) onSitDown(0);
+    const handChanged = next.handNumber !== lastHandRef.current;
     if (handChanged) {
-      lastHandRef.current = snapshot.handNumber;
+      lastHandRef.current = next.handNumber;
       setHoleRevealed(false);
     }
     const revealed = handChanged ? false : holeRevealed;
-    worldRef.current?.setSnapshot(snapshot, revealed);
-    worldRef.current?.setHoleRevealed(revealed);
-
-    snapshot.seats.forEach((seat) => {
+    world.setSnapshot(next, revealed);
+    world.setHoleRevealed(revealed);
+    next.seats.forEach((seat) => {
       if (!seat?.lastAction) return;
-      const key = `${snapshot.handNumber}:${seat.playerId}:${seat.lastAction}:${seat.lastActionAmount}`;
+      const key = `${next.handNumber}:${seat.playerId}:${seat.lastAction}:${seat.lastActionAmount}`;
       if (lastActionKeyRef.current === key) return;
       lastActionKeyRef.current = key;
-      pokerSound.playBettingAction(seat.lastAction, seat.lastActionAmount >= snapshot.settings.bigBlind * 4);
+      pokerSound.playBettingAction(seat.lastAction, seat.lastActionAmount >= next.settings.bigBlind * 4);
     });
+    if (!world.isVisualBusy()) window.setTimeout(() => pumpPresentedRef.current(), 0);
+  };
+
+  useEffect(() => {
+    if (!snapshot) return;
+    snapshotQueueRef.current.push(snapshot);
+    pumpPresentedRef.current();
   }, [snapshot, holeRevealed, onSitDown]);
 
   const finishIntro = () => {
@@ -394,8 +412,8 @@ export const Holdem3DMode: React.FC<Holdem3DModeProps> = ({
     <div className="holdem3d-root relative h-[100dvh] w-full overflow-hidden bg-black font-[Pretendard,sans-serif]">
       <VideoTableLayer
         bus={videoBusRef.current}
-        friendRoom={Boolean(snapshot?.roomId && !String(snapshot.roomId).startsWith('practice'))}
-        facingBet={Boolean(snapshot?.validActions && (snapshot.validActions.callAmount ?? 0) > 0)}
+        friendRoom={isFriendTellRoom(snapshot?.seats)}
+        facingBet={tableFacingBet(snapshot?.street, snapshot?.currentBet)}
         active={stage === 'sitting' || stage === 'playing'}
         slice="backdrop"
       />
@@ -423,9 +441,9 @@ export const Holdem3DMode: React.FC<Holdem3DModeProps> = ({
           가로 화면을 권장합니다
         </div>
       )}
-      {snapshot && (stage === 'playing' || stage === 'sitting') && (
+      {presented && (stage === 'playing' || stage === 'sitting') && (
         <Holdem3DHud
-          snapshot={snapshot}
+          snapshot={presented}
           labels={labels}
           muted={muted}
           holeRevealed={holeRevealed}

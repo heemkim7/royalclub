@@ -20,10 +20,15 @@ export class ActionQueue {
   }
 
   request(seat: number, clip: string): QueuedAction | null {
+    // A second pitch of the same clip must restart. Returning null left the
+    // card waiting on a release that never came, then the fallback spawned it late.
+    if (seat < 0) {
+      this.queue = this.queue.filter((item) => item.seat >= 0);
+      this.active = { seat, clip };
+      return this.active;
+    }
     if (this.active && this.active.seat === seat && this.active.clip === clip) return null;
-    // Dealer pitches must start on time so cards leave the fingers at the release frame.
-    if (seat < 0) this.queue.unshift({ seat, clip });
-    else this.queue.push({ seat, clip });
+    this.queue.push({ seat, clip });
     return this.pump();
   }
 

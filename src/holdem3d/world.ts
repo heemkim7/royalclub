@@ -37,10 +37,13 @@ import { CARD_ATLAS_SRC } from './cardAtlas.ts';
 import { holeCardsMayShowRank, nextHoleRevealState, resolveSqueezeRelease } from './squeeze3d.ts';
 import { computeSlidePeel } from '../utils/tableUxLogic.ts';
 import { isHoldem3DDebugEnabled, logHoldem3DClip, logHoldem3DMixer } from './debug.ts';
+import { sweepFlightMs } from './releaseClock.ts';
 import { CallbackCharacterLayer, type CharacterLayer } from './characterLayer.ts';
 import {
+  DEALER_ACTION_RATE,
   DEALER_RELEASES,
   PLATE_ANCHORS,
+  SEAT_RAILS,
   PLATE_CAMERA,
   PLATE_SRC,
   SEAT_MASKS,
@@ -72,10 +75,13 @@ export interface Holdem3DLabel {
   id: string;
   x: number;
   y: number;
+  railX: number;
+  railY: number;
   name: string;
   chips: number;
   active: boolean;
   folded: boolean;
+  side: 'left' | 'right';
 }
 
 export interface Holdem3DWorldOptions {
@@ -84,6 +90,7 @@ export interface Holdem3DWorldOptions {
   onProgress?: (ratio: number, label: string) => void;
   onLabels?: (labels: Holdem3DLabel[]) => void;
   onFps?: (fps: number) => void;
+  onVisualIdle?: () => void;
 }
 
 interface Actor {
@@ -105,6 +112,7 @@ interface CardView {
   backMat: THREE.MeshStandardMaterial;
   card: Card | null;
   faceUp: boolean;
+  burn?: boolean;
 }
 
 const CAMERA_POS = new THREE.Vector3(...PLATE_CAMERA.position);
@@ -133,6 +141,7 @@ export class Holdem3DWorld {
   private chipTemplates = new Map<number, THREE.Object3D>();
   private buttonTemplate: THREE.Object3D | null = null;
   private cards: CardView[] = [];
+  private burnCount = 0;
   private chips: THREE.Object3D[] = [];
   private buttonMesh: THREE.Object3D | null = null;
   private atlas: THREE.Texture | null = null;
@@ -159,9 +168,12 @@ export class Holdem3DWorld {
   private pixelRatio = 1;
   private onLabels?: (labels: Holdem3DLabel[]) => void;
   private onFps?: (fps: number) => void;
+  private onVisualIdle?: () => void;
   private onProgress?: (ratio: number, label: string) => void;
   private dealQueue: Array<() => void> = [];
   private dealing = false;
+  private dealGen = 0;
+  private dealtCommunity = 0;
   private holeRevealed = false;
   private debugMixerAt = 0;
   private secondaryLoaded = false;
@@ -186,6 +198,7 @@ export class Holdem3DWorld {
     this.canvas = opts.canvas;
     this.onLabels = opts.onLabels;
     this.onFps = opts.onFps;
+    this.onVisualIdle = opts.onVisualIdle;
     this.onProgress = opts.onProgress;
     this.videoBus = opts.videoBus ?? null;
     this.videoBus?.onRelease((clip) => {
@@ -308,7 +321,6 @@ export class Holdem3DWorld {
 
     const critical: Array<[string, string]> = [['props', '/3d/glb/props.glb']];
     await this.loadCharacterBatch(critical, felt, bump, lightmap, backdrop, 0.12, 0.7);
-
     // Transparent plate pass: the composer clears opaque and would hide the video table.
     this.composer = null;
     this.secondaryLoaded = true;
@@ -417,46 +429,17 @@ export class Holdem3DWorld {
     }
   }
 
-  private addFeltLogo(): void {
-    const loader = new THREE.TextureLoader();
-    loader.load('/3d/textures/felt_albedo.webp', (tex) => {
-      const image = tex.image as CanvasImageSource & { width: number; height: number };
-      const canvas = document.createElement('canvas');
-      canvas.width = image.width;
-      canvas.height = image.height;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      ctx.translate(canvas.width, 0);
-      ctx.scale(-1, 1);
-      ctx.drawImage(image, 0, 0);
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      for (let i = 0; i < pixels.data.length; i += 4) {
-        const r = pixels.data[i];
-        const g = pixels.data[i + 1];
-        const b = pixels.data[i + 2];
-        const gold = r > 110 && g > 80 && r >= g && g > b + 8;
-        pixels.data[i + 3] = gold ? 200 : 0;
-      }
-      ctx.putImageData(pixels, 0, 0);
-      const logo = new THREE.CanvasTexture(canvas);
-      logo.colorSpace = THREE.SRGBColorSpace;
-      logo.anisotropy = 4;
-      const mesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.78, 0.34),
-        new THREE.MeshBasicMaterial({ map: logo, transparent: true, depthWrite: false })
-      );
-      mesh.rotation.x = -Math.PI / 2;
-      mesh.position.set(0, 0.0014, -0.04);
-      mesh.renderOrder = 1;
-      this.scene.add(mesh);
-      tex.dispose();
-    });
-  }
-
   startSitDown(): void {
     this.sitting = true;
     this.sitT = 0;
+  }
+
+  isVisualBusy(): boolean {
+    return this.dealing || this.dealQueue.length > 0 || Boolean(this.pendingBoard) || Boolean(this.pendingRelease);
+  }
+
+  private markVisualIdle(): void {
+    if (!this.isVisualBusy()) this.onVisualIdle?.();
   }
 
   setSnapshot(snapshot: TableSnapshot | null, holeRevealed: boolean): void {
@@ -1241,15 +1224,20 @@ export class Holdem3DWorld {
         resolve();
       };
       this.pendingRelease = { clip, resolve: finish };
-      window.setTimeout(finish, fallbackMs);
+      // The video clock owns the release. A short timeout used to spawn the card
+      // before the fingertip frame, so the card was already on the felt at release.
+      window.setTimeout(finish, Math.max(fallbackMs, 6000));
     });
   }
 
   private layoutCards(snapshot: TableSnapshot): void {
+    // Resize and squeeze relayouts must not snap cards onto the felt mid-pitch.
+    if (this.dealing || this.pendingBoard) return;
     this.clearCards();
     const maxSeats = snapshot.seats.length;
     const you = snapshot.youSeatIndex;
     snapshot.communityCards.forEach((card, i) => {
+      if (i >= this.dealtCommunity && this.dealing) return;
       const view = this.makeCard(card, true);
       const [x, y, z] = communityCardAnchor(i);
       this.placeCard(view, new THREE.Vector3(x, y, z), true, 0);
@@ -1314,6 +1302,13 @@ export class Holdem3DWorld {
         this.cards.push(view);
       }
     });
+    for (let i = 0; i < this.burnCount; i++) {
+      const view = this.makeCard(null, false);
+      view.burn = true;
+      const [x, , z] = PLATE_ANCHORS.burn;
+      this.placeCard(view, new THREE.Vector3(x - i * 0.012, HOLDEM3D_CARD_REST_Y, z + i * 0.008), false, 0.2);
+      this.cards.push(view);
+    }
   }
 
   private layoutChips(snapshot: TableSnapshot): void {
@@ -1360,6 +1355,7 @@ export class Holdem3DWorld {
       this.squeezePeel = 0;
       this.squeezeRevealed = false;
       this.dealtKeys.clear();
+      this.dealtCommunity = 0;
       this.enqueueDeal(snapshot);
     } else if (snapshot.communityCards.length > prev.communityCards.length) {
       this.pendingBoard = {
@@ -1401,14 +1397,20 @@ export class Holdem3DWorld {
       });
     }
 
-    if (!this.dealing) {
+    if (!this.dealing && !this.pendingBoard) {
       this.layoutCards(snapshot);
       this.layoutChips(snapshot);
     }
   }
 
   private enqueueDeal(snapshot: TableSnapshot): void {
+    this.dealGen += 1;
+    this.dealQueue = [];
+    this.pendingBoard = null;
+    this.pendingRelease?.resolve();
+    this.pendingRelease = null;
     this.dealing = true;
+    this.burnCount = 0;
     this.clearCards();
     const order: number[] = [];
     snapshot.seats.forEach((seat, idx) => {
@@ -1437,19 +1439,49 @@ export class Holdem3DWorld {
         this.layoutCards(this.snapshot);
         this.layoutChips(this.snapshot);
       }
+      this.markVisualIdle();
       return;
     }
     next();
   }
 
   private async dealOneHoleCard(visual: number, round: number): Promise<void> {
+    const gen = this.dealGen;
     const clip = dealerClipForVisual(visual);
     const release = DEALER_RELEASES[clip];
     this.characterLayer.play(-1, clip);
     await this.waitForRelease(clip, Math.round((release?.releaseTime ?? 1.4) * 1000) + 400);
-    if (this.disposed) return;
+    if (this.disposed || gen !== this.dealGen) return;
+    this.noteSpawn(clip, release?.releasePoint ?? [0, 0, -0.31]);
     this.flyCardToSeat(visual, round, release?.releasePoint ?? [0, 0, -0.31]);
-    window.setTimeout(() => this.pumpDeal(), Math.round(((release?.duration ?? 3) - (release?.releaseTime ?? 1.4)) * 1000) + 80);
+    // Count only unheld time so a QA freeze cannot start the next pitch mid-flight.
+    await this.waitUnheld(this.flightMs(480));
+    if (this.disposed || gen !== this.dealGen) return;
+    void this.advanceDeal(gen);
+  }
+
+  private async advanceDeal(gen: number): Promise<void> {
+    await this.waitWhileFlightHeld();
+    if (this.disposed || gen !== this.dealGen) return;
+    this.pumpDeal();
+  }
+
+  private async waitWhileFlightHeld(): Promise<void> {
+    while (this.flightClock().held && !this.disposed) {
+      await new Promise((resolve) => window.setTimeout(resolve, 32));
+    }
+  }
+
+  /** Wall time that ignores intervals while the QA flight clock is frozen. */
+  private async waitUnheld(ms: number): Promise<void> {
+    let left = ms;
+    let last = performance.now();
+    while (left > 0 && !this.disposed) {
+      await new Promise((resolve) => window.setTimeout(resolve, 16));
+      const now = performance.now();
+      if (!this.flightClock().held) left -= now - last;
+      last = now;
+    }
   }
 
   private pendingBoard: { from: number; to: number } | null = null;
@@ -1462,53 +1494,111 @@ export class Holdem3DWorld {
   }
 
   private async dealBoardCards(from: number, to: number): Promise<void> {
+    const gen = this.dealGen;
     this.dealing = true;
     this.characterLayer.play(-1, 'burn');
     const burn = DEALER_RELEASES.burn;
     await this.waitForRelease('burn', Math.round(burn.releaseTime * 1000) + 400);
+    if (this.disposed || gen !== this.dealGen) return;
+    this.noteSpawn('burn', burn.releasePoint);
     this.flyBurnCard(burn.releasePoint);
-    await new Promise((resolve) => window.setTimeout(resolve, Math.round((burn.duration - burn.releaseTime) * 1000)));
+    await this.waitUnheld(this.flightMs(sweepFlightMs(burn, DEALER_ACTION_RATE) + 80));
     for (let index = from; index < to; index++) {
+      if (gen !== this.dealGen) return;
+      await this.waitWhileFlightHeld();
       const board = DEALER_RELEASES.deal_board;
       this.characterLayer.play(-1, 'deal_board');
       await this.waitForRelease('deal_board', Math.round(board.releaseTime * 1000) + 500);
+      if (this.disposed || gen !== this.dealGen) return;
+      this.noteSpawn('deal_board', board.releasePoint);
       this.flyBoardCard(index, board.releasePoint);
-      await new Promise((resolve) => window.setTimeout(resolve, Math.round((board.duration - board.releaseTime) * 1000)));
+      this.dealtCommunity = index + 1;
+      await this.waitUnheld(this.flightMs(sweepFlightMs(board, DEALER_ACTION_RATE) + 80));
     }
+    if (gen !== this.dealGen) return;
     this.dealing = false;
+    if (this.pendingBoard) {
+      void this.flushBoardDeal();
+      return;
+    }
     if (this.snapshot) {
       this.layoutCards(this.snapshot);
       this.layoutChips(this.snapshot);
     }
+    this.markVisualIdle();
   }
 
   private flyBurnCard(startPoint: [number, number, number]): void {
     const view = this.makeCard(null, false);
+    view.burn = true;
+    this.burnCount += 1;
     this.cards.push(view);
     const start = new THREE.Vector3(startPoint[0], 0.012, startPoint[2]);
-    const end = new THREE.Vector3(PLATE_ANCHORS.burn[0], HOLDEM3D_CARD_REST_Y, PLATE_ANCHORS.burn[2]);
-    this.animateFlight(view, start, end, 320);
+    view.mesh.position.copy(start);
+    view.shadow.position.set(start.x, HOLDEM3D_CARD_SHADOW_Y, start.z);
+    const sweep = (DEALER_RELEASES.burn.sweep ?? []).filter(
+      (point) => point.time > DEALER_RELEASES.burn.releaseTime
+    );
+    const path = [
+      start,
+      ...sweep.map((point) => new THREE.Vector3(point.point[0], 0.012, point.point[2])),
+      new THREE.Vector3(PLATE_ANCHORS.burn[0], HOLDEM3D_CARD_REST_Y, PLATE_ANCHORS.burn[2]),
+    ];
+    this.animatePath(view, path, this.flightMs(sweepFlightMs(DEALER_RELEASES.burn, DEALER_ACTION_RATE)));
   }
 
   private flyBoardCard(index: number, startPoint: [number, number, number]): void {
     const view = this.makeCard(null, false);
     this.cards.push(view);
     const start = new THREE.Vector3(startPoint[0], 0.012, startPoint[2]);
-    const sweep = DEALER_RELEASES.deal_board.sweep ?? [];
-    const after = sweep.filter((point) => point.time > DEALER_RELEASES.deal_board.releaseTime);
+    view.mesh.position.copy(start);
+    view.shadow.position.set(start.x, HOLDEM3D_CARD_SHADOW_Y, start.z);
+    const board = DEALER_RELEASES.deal_board;
     const [x, y, z] = communityCardAnchor(index);
+    const target = new THREE.Vector3(x, y, z);
+    // The deal_board clip always sweeps toward the first community slot. Later
+    // cards still leave the same fingertip, then travel to their own slot.
+    const after =
+      index === 0
+        ? (board.sweep ?? []).filter((point) => point.time > board.releaseTime)
+        : [];
     const path = [
       start,
       ...after.map((point) => new THREE.Vector3(point.point[0], 0.012, point.point[2])),
-      new THREE.Vector3(x, y, z),
+      target,
     ];
-    this.animatePath(view, path, 520);
+    this.animatePath(view, path, this.flightMs(sweepFlightMs(board, DEALER_ACTION_RATE)));
+  }
+
+  /** QA release proofs stretch the pitch so a slow headless frame can catch mid-flight. */
+  private flightMs(ms: number): number {
+    const proof = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('qaRelease') === '1';
+    return proof ? ms * 3 : ms;
+  }
+
+  private flightClock(): { held: boolean; now: number } {
+    const qa = window as unknown as { __holdem3dQa?: { holdFlight?: boolean } };
+    return { held: Boolean(qa.__holdem3dQa?.holdFlight), now: performance.now() };
   }
 
   private animatePath(view: CardView, path: THREE.Vector3[], dur: number): void {
     const t0 = performance.now();
+    let heldMs = 0;
+    let holdStarted = 0;
     const tick = () => {
-      const t = Math.min(1, (performance.now() - t0) / dur);
+      const clock = this.flightClock();
+      if (clock.held) {
+        if (!holdStarted) holdStarted = clock.now;
+        // Freeze wherever the card is. Snapping back to the release point hid mid-flight proof.
+        view.shadow.position.set(view.mesh.position.x, HOLDEM3D_CARD_SHADOW_Y, view.mesh.position.z);
+        if (!this.disposed) requestAnimationFrame(tick);
+        return;
+      }
+      if (holdStarted) {
+        heldMs += clock.now - holdStarted;
+        holdStarted = 0;
+      }
+      const t = Math.min(1, (clock.now - t0 - heldMs) / dur);
       const scaled = t * (path.length - 1);
       const i = Math.min(path.length - 2, Math.floor(scaled));
       const local = scaled - i;
@@ -1518,6 +1608,15 @@ export class Holdem3DWorld {
       if (t < 1 && !this.disposed) requestAnimationFrame(tick);
     };
     tick();
+  }
+
+  private noteSpawn(clip: string, point: [number, number, number]): void {
+    const qa = window as unknown as {
+      __holdem3dQa?: { spawns: Array<{ clip: string; x: number; y: number; z: number; at: number }> };
+    };
+    qa.__holdem3dQa ??= { spawns: [] };
+    qa.__holdem3dQa.spawns ??= [];
+    qa.__holdem3dQa.spawns.push({ clip, x: point[0], y: 0.012, z: point[2], at: performance.now() });
   }
 
   private flyCardToSeat(visual: number, round: number, startPoint: [number, number, number]): void {
@@ -1532,14 +1631,28 @@ export class Holdem3DWorld {
             const [x, y, z] = this.characterLayer.anchor(visual).cards;
             return new THREE.Vector3(x + (round - 0.5) * 0.03, y, z);
           })();
-    this.animateFlight(view, start, end, 380);
+    this.animateFlight(view, start, end, this.flightMs(380));
   }
 
   private animateFlight(view: CardView, start: THREE.Vector3, end: THREE.Vector3, dur: number): void {
     view.mesh.position.copy(start);
     const t0 = performance.now();
+    let heldMs = 0;
+    let holdStarted = 0;
     const tick = () => {
-      const t = Math.min(1, (performance.now() - t0) / dur);
+      const clock = this.flightClock();
+      if (clock.held) {
+        if (!holdStarted) holdStarted = clock.now;
+        // Freeze wherever the card is. Snapping back to the release point hid mid-flight proof.
+        view.shadow.position.set(view.mesh.position.x, HOLDEM3D_CARD_SHADOW_Y, view.mesh.position.z);
+        if (!this.disposed) requestAnimationFrame(tick);
+        return;
+      }
+      if (holdStarted) {
+        heldMs += clock.now - holdStarted;
+        holdStarted = 0;
+      }
+      const t = Math.min(1, (clock.now - t0 - heldMs) / dur);
       const e = easeInOut(t);
       view.mesh.position.lerpVectors(start, end, e);
       view.mesh.position.y += Math.sin(e * Math.PI) * 0.03;
@@ -1642,19 +1755,41 @@ export class Holdem3DWorld {
       const visual = mapServerSeatToVisual(idx, this.snapshot!.youSeatIndex, this.snapshot!.seats.length);
       if (visual <= 0 || visual > 4) return;
       const mask = SEAT_MASKS.find((item) => item.visualIndex === visual);
-      const face = mask?.face ?? [640, 200];
+      const face = mask ? mask.face : ([640, 180] as [number, number]);
       const point = platePointToView(face[0], face[1], fit);
+      const rail = SEAT_RAILS[visual] ?? face;
+      const railPoint = platePointToView(rail[0], rail[1], fit);
       labels.push({
         id: seat.playerId,
         x: point.x,
         y: point.y,
+        railX: railPoint.x,
+        railY: railPoint.y,
         name: seat.name,
         chips: seat.chips,
         active: seat.isTurn,
         folded: seat.folded,
+        side: visual <= 2 ? 'left' : 'right',
       });
     });
     this.onLabels(labels);
+    const qa = window as unknown as {
+      __holdem3dQa?: {
+        cards?: Array<{ x: number; y: number; z: number }>;
+        activeCard?: { x: number; y: number; z: number } | null;
+      };
+    };
+    if (qa.__holdem3dQa) {
+      qa.__holdem3dQa.cards = this.cards.map((view) => ({
+        x: view.mesh.position.x,
+        y: view.mesh.position.y,
+        z: view.mesh.position.z,
+      }));
+      const live = this.cards[this.cards.length - 1];
+      qa.__holdem3dQa.activeCard = live
+        ? { x: live.mesh.position.x, y: live.mesh.position.y, z: live.mesh.position.z }
+        : null;
+    }
   }
 
   private loop = (): void => {

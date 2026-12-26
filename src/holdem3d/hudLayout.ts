@@ -54,14 +54,21 @@ export function idleHudCoverage(width: number, height: number, myTurn: boolean):
   return area(idleHudRects(width, height, myTurn)) / screen;
 }
 
+export function nameplateSize(viewportW: number, viewportH: number): { width: number; height: number } {
+  const compact = viewportW < 900 || viewportH < 540;
+  return { width: compact ? 56 : HUD_NAMEPLATE_WIDTH, height: HUD_NAMEPLATE_HEIGHT };
+}
+
 export function nameplatePlacement(
   faceX: number,
   faceY: number,
   viewportW: number,
-  viewportH: number
+  viewportH: number,
+  side: 'left' | 'right' = 'left',
+  railX = faceX,
+  railY = faceY
 ): { left: number; top: number; width: number; height: number } {
-  const width = HUD_NAMEPLATE_WIDTH;
-  const height = HUD_NAMEPLATE_HEIGHT;
+  const { width, height } = nameplateSize(viewportW, viewportH);
   // Portrait letterboxes the 16:9 plate. Park plates in the band under the table
   // so they stay tied to each seat without covering faces or hole cards.
   if (viewportH > viewportW) {
@@ -71,9 +78,12 @@ export function nameplatePlacement(
     const top = Math.min(viewportH - height - 72, plateTop + plateH + 8);
     return { left, top, width, height };
   }
-  const outward = faceX < viewportW * 0.5 ? faceX - width - 18 : faceX + 18;
-  const left = Math.max(8, Math.min(viewportW - width - 8, outward));
-  const top = Math.max(58, Math.min(viewportH - height - 72, faceY + 72));
+  // Beside-the-head chips ran out of room and landed on shoulders. Anchor each
+  // chip on the felt edge under that seat, clear of the face, torso, and hands.
+  void side;
+  const left = Math.max(8, Math.min(viewportW - width - 8, railX - width / 2));
+  const minTop = faceY + 36;
+  const top = Math.max(minTop, Math.min(viewportH - height - 8, railY - height / 2));
   return { left, top, width, height };
 }
 

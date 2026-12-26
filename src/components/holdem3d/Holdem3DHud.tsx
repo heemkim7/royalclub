@@ -131,7 +131,7 @@ export const Holdem3DHud: React.FC<Holdem3DHudProps> = ({
   return (
     <div className="holdem3d-hud pointer-events-none absolute inset-0 z-20 text-[#F5F2EB]">
       {labels.map((label) => {
-        const place = nameplatePlacement(label.x, label.y, viewport.w, viewport.h);
+        const place = nameplatePlacement(label.x, label.y, viewport.w, viewport.h, label.side, label.railX, label.railY);
         return (
           <div
             key={label.id}
@@ -182,7 +182,8 @@ export const Holdem3DHud: React.FC<Holdem3DHudProps> = ({
       {toast && (
         <div
           data-hud-toast="true"
-          className={`absolute left-2 top-[3.6rem] max-w-[12rem] rounded-full px-3 py-1 text-[11px] font-extrabold text-[#F5E0A3] ${glass}`}
+          className={`absolute left-1/2 max-w-[16rem] -translate-x-1/2 rounded-full px-3 py-1 text-center text-[11px] font-extrabold text-[#F5E0A3] ${glass}`}
+          style={{ bottom: viewport.h > viewport.w ? 78 : 58 }}
         >
           {toast}
         </div>

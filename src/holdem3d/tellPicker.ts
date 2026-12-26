@@ -8,6 +8,20 @@ export interface TellContext {
   rng?: () => number;
 }
 
+/** Practice tables use random room codes, so a second human is the friend-room signal. */
+export function isFriendTellRoom(
+  seats: Array<{ isBot?: boolean } | null> | undefined
+): boolean {
+  const humans = (seats ?? []).filter((seat) => seat && !seat.isBot);
+  return humans.length > 1;
+}
+
+/** True while a live street still has chips to call. Uses the table bet, not the hero's buttons. */
+export function tableFacingBet(street: string | undefined, currentBet: number | undefined): boolean {
+  if (!street || street === 'WAITING' || street === 'SHOWDOWN') return false;
+  return (currentBet ?? 0) > 0;
+}
+
 /** Public-state tells only. Never reads hole cards, hand strength, or bluff flags. */
 export function pickTell(ctx: TellContext): string {
   const rng = ctx.rng ?? Math.random;

@@ -10,9 +10,9 @@ import {
   normalizeSeatClip,
   seatClipUrl,
 } from './plateCalibration.ts';
-import { fitPlate, platePointToView } from './plateLayout.ts';
+import { fitPlate, plateBoxForSeatElement, platePointToView, plateSourceRect } from './plateLayout.ts';
 import { ActionQueue } from './actionQueue.ts';
-import { pickTell } from './tellPicker.ts';
+import { isFriendTellRoom, pickTell, tableFacingBet } from './tellPicker.ts';
 
 test('plate camera matches the seated calibration', () => {
   assert.deepEqual(PLATE_CAMERA.position, [0, 0.56, 1.08]);
@@ -21,12 +21,35 @@ test('plate camera matches the seated calibration', () => {
   assert.deepEqual(PLATE_ANCHORS.board[0], [-0.1903, 0, 0.0575]);
 });
 
+test('dealer matte canvas keeps the action box across label re-renders', () => {
+  const idle = { x: 544, y: 50, w: 196, h: 410 };
+  const action = { x: 460, y: 50, w: 360, h: 410 };
+  assert.equal(plateBoxForSeatElement(null, 'dealer', idle, action).w, 360);
+  assert.equal(plateBoxForSeatElement('dealer', null, idle, action).w, 360);
+  assert.equal(plateBoxForSeatElement(null, 'seat_1_marcus', idle, action).w, 196);
+});
+
 test('dealer actions use the wide action box and measured release times', () => {
   assert.equal(DEALER_ACTION_BOX.x, 460);
   assert.equal(DEALER_ACTION_BOX.w, 360);
   assert.equal(DEALER_RELEASES.deal_left.releaseTime, 1.375);
+  // 1.167s is the frame where the burn card is already on the felt and the
+  // fingers are still above it. Contact is the later frame where the hand covers the card.
+  assert.equal(DEALER_RELEASES.burn.releaseTime, 1.583);
+  assert.deepEqual(DEALER_RELEASES.burn.releasePoint, [0.0047, 0, -0.2487]);
+  const burnSweep = DEALER_RELEASES.burn.sweep ?? [];
+  assert.ok(burnSweep.length >= 2);
+  assert.ok(burnSweep.every((point) => point.time > DEALER_RELEASES.burn.releaseTime));
   assert.deepEqual(DEALER_RELEASES.deal_player.releasePoint, [-0.0031, 0, -0.2609]);
-  assert.equal(DEALER_RELEASES.deal_board.sweep?.length, 3);
+  const board = DEALER_RELEASES.deal_board;
+  const boardAfter = (board.sweep ?? []).filter((point) => point.time > board.releaseTime);
+  assert.ok(boardAfter.length >= 1);
+  // A waypoint behind the release point sends the card back toward the dealer
+  // rail instead of toward the community slots.
+  assert.ok(boardAfter.every((point) => point.point[2] > board.releasePoint[2]));
+  assert.ok((board.placeTime ?? 0) > board.releaseTime);
+  assert.ok((DEALER_RELEASES.burn.placeTime ?? 0) > DEALER_RELEASES.burn.releaseTime);
+  assert.ok((DEALER_RELEASES.burn.placeTime ?? 0) <= 2.1);
   assert.equal(dealerClipForVisual(0), 'deal_player');
   assert.equal(dealerClipForVisual(2), 'deal_left');
   assert.equal(dealerClipForVisual(4), 'deal_right');
@@ -50,20 +73,40 @@ test('plate fit letterboxes and keeps mask points aligned', () => {
   assert.equal(mid.y, 360);
 });
 
+test('matte samples scale 1280 plate boxes onto a 1920 plate image', () => {
+  const source = plateSourceRect({ x: 544, y: 50, w: 196, h: 410 }, 1920, 1080);
+  assert.deepEqual(source, { sx: 816, sy: 75, sw: 294, sh: 615 });
+});
+
+test('dealer can restart the same pitch clip', () => {
+  const queue = new ActionQueue();
+  assert.deepEqual(queue.request(-1, 'deal_left'), { seat: -1, clip: 'deal_left' });
+  assert.deepEqual(queue.request(-1, 'deal_left'), { seat: -1, clip: 'deal_left' });
+});
+
 test('action queue never starts a second overlapping clip', () => {
   const queue = new ActionQueue();
   const first = queue.request(2, 'fold');
   const dealer = queue.request(-1, 'deal_left');
   assert.equal(first?.clip, 'fold');
-  assert.equal(dealer, null);
-  assert.equal(queue.pending, 1);
-  const next = queue.finish(2, 'fold');
-  assert.equal(next?.seat, -1);
-  assert.equal(next?.clip, 'deal_left');
+  assert.equal(dealer?.clip, 'deal_left');
+  assert.equal(queue.current?.clip, 'deal_left');
 });
 
 test('friend-room tells stay on idle or neutral', () => {
   assert.equal(pickTell({ friendRoom: true, facingBet: true, rng: () => 0.9 }), 'neutral');
   const bot = pickTell({ friendRoom: false, facingBet: true, rng: () => 0 });
   assert.equal(bot, 'tank');
+});
+
+test('practice tables with one human still play opponent tells', () => {
+  assert.equal(isFriendTellRoom([{ isBot: false }, { isBot: true }, { isBot: true }]), false);
+  assert.equal(isFriendTellRoom([{ isBot: false }, { isBot: false }]), true);
+});
+
+test('opponent tells treat a live table bet as facing a bet', () => {
+  assert.equal(tableFacingBet('PREFLOP', 100), true);
+  assert.equal(tableFacingBet('FLOP', 0), false);
+  assert.equal(tableFacingBet('SHOWDOWN', 200), false);
+  assert.equal(tableFacingBet('WAITING', 50), false);
 });

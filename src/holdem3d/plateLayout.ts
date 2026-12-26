@@ -32,3 +32,33 @@ export function platePointToView(
     y: fit.top + (py / PLATE_HEIGHT) * fit.height,
   };
 }
+
+/**
+ * Seat boxes are authored in 1280×720 plate pixels. The shipped webp is larger,
+ * so a matte sample has to scale those boxes into the image's natural pixels.
+ */
+/** Dealer video and its matte canvas share the live idle/action box. */
+export function plateBoxForSeatElement<T extends { w: number }>(
+  seatVideo: string | null,
+  seatMatte: string | null,
+  raw: T,
+  dealerBox: T
+): T {
+  if (seatVideo === 'dealer' || seatMatte === 'dealer') return dealerBox;
+  return raw;
+}
+
+export function plateSourceRect(
+  box: { x: number; y: number; w: number; h: number },
+  naturalWidth: number,
+  naturalHeight: number
+): { sx: number; sy: number; sw: number; sh: number } {
+  const sx = naturalWidth / PLATE_WIDTH;
+  const sy = naturalHeight / PLATE_HEIGHT;
+  return {
+    sx: box.x * sx,
+    sy: box.y * sy,
+    sw: box.w * sx,
+    sh: box.h * sy,
+  };
+}

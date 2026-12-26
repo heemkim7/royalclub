@@ -11,6 +11,9 @@ export const PLATE_CAMERA = {
   fovVerticalDeg: 42.554,
 };
 
+/** Dealer action clips play faster than realtime so a practice street can finish. */
+export const DEALER_ACTION_RATE = 2.4;
+
 export interface PlateBox {
   x: number;
   y: number;
@@ -44,6 +47,14 @@ export const SEAT_MASKS: SeatMask[] = [
   { id: 'seat_4_jack', visualIndex: 4, x: 984, y: 80, w: 296, h: 370, feather: 14, face: [1132, 168] },
 ];
 
+/** Felt edge just in front of each seat, below the hands and above the hole cards. */
+export const SEAT_RAILS: Record<number, [number, number]> = {
+  1: [168, 408],
+  2: [430, 418],
+  3: [850, 418],
+  4: [1112, 408],
+};
+
 export const PLATE_ANCHORS = {
   board: [
     [-0.1903, 0.0, 0.0575],
@@ -71,6 +82,8 @@ export interface DealerRelease {
   file: string;
   duration: number;
   releaseTime: number;
+  /** Clip time when the hand leaves the card at its destination. */
+  placeTime?: number;
   releasePoint: [number, number, number];
   sweep?: Array<{ time: number; point: [number, number, number] }>;
 }
@@ -102,11 +115,16 @@ export const DEALER_RELEASES: Record<string, DealerRelease> = {
     file: '/3d/seats/dealer/dealer_deal_board_v1.mp4',
     duration: 4.04,
     releaseTime: 2.208,
+    // 2.75s is the frame where the hand lifts off the community slot.
+    placeTime: 2.75,
     releasePoint: [-0.0133, 0.0, -0.1651],
+    // Pre-release frames stay on the dealer rail. After contact the hand
+    // carries the card toward the community line, closer to the player.
     sweep: [
       { time: 1.292, point: [-0.1945, 0.0, -0.2328] },
       { time: 1.958, point: [0.0931, 0.0, -0.1907] },
-      { time: 2.583, point: [-0.1652, 0.0, -0.2328] },
+      { time: 2.4, point: [-0.08, 0.0, -0.08] },
+      { time: 2.7, point: [-0.17, 0.0, 0.03] },
     ],
   },
   push_pot: {
@@ -120,8 +138,17 @@ export const DEALER_RELEASES: Record<string, DealerRelease> = {
     clip: 'burn',
     file: '/3d/seats/dealer/dealer_burn_v1.mp4',
     duration: 3.04,
-    releaseTime: 1.167,
+    // 1.167s shows the card already on the felt with the fingers still above it.
+    // 1.583s is the frame where the hand covers the card.
+    releaseTime: 1.583,
+    // 2.05s is the frame where the hand has left the card at the burn pile.
+    placeTime: 2.05,
     releasePoint: [0.0047, 0.0, -0.2487],
+    // After contact the hand sweeps the card to the burn pile.
+    sweep: [
+      { time: 1.9, point: [-0.04, 0.0, -0.22] },
+      { time: 2.05, point: [-0.1267, 0.0, -0.1797] },
+    ],
   },
 };
 

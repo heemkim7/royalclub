@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { ActionQueue } from '../../holdem3d/actionQueue';
 import {
   DEALER_ACTION_BOX,
+  DEALER_ACTION_RATE,
   DEALER_IDLE_BOX,
   DEALER_RELEASES,
   HANDS_BOX,
@@ -18,8 +19,16 @@ import {
   type PlateBox,
   type SeatVideoId,
 } from '../../holdem3d/plateCalibration';
-import { fitPlate } from '../../holdem3d/plateLayout';
-import { differenceAlpha, type MatteState } from '../../holdem3d/seatMatte';
+import { fitPlate, plateBoxForSeatElement, plateSourceRect } from '../../holdem3d/plateLayout';
+import { msUntilRelease, releaseDue } from '../../holdem3d/releaseClock';
+import {
+  FELT_LOGO_PLATE,
+  FELT_LOGO_SOURCE,
+  FELT_LOGO_FLIP_Y,
+  FELT_PRINT_MULTIPLY,
+  feltPrintAlpha,
+} from '../../holdem3d/feltLogo';
+import { differenceAlpha, suppressBurnCard, type MatteState } from '../../holdem3d/seatMatte';
 import { pickIdleVariant, pickTell } from '../../holdem3d/tellPicker';
 import type { VideoBus } from '../../holdem3d/videoBus';
 
@@ -73,12 +82,14 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
   const seatVideoRef = useRef<Partial<Record<SeatVideoId, HTMLVideoElement>>>({});
   const seatCanvasRef = useRef<Partial<Record<SeatVideoId, HTMLCanvasElement>>>({});
   const plateImageRef = useRef<HTMLImageElement | null>(null);
+  const logoCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const matteStateRef = useRef<Partial<Record<SeatVideoId, MatteState>>>({});
   const handsVideoRef = useRef<HTMLVideoElement | null>(null);
   const handsCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const handsRgbRef = useRef<HTMLVideoElement | null>(null);
   const handsAlphaRef = useRef<HTMLVideoElement | null>(null);
   const releasedRef = useRef<string>('');
+  const releaseGenRef = useRef(0);
   const dealerBoxRef = useRef<PlateBox>(DEALER_IDLE_BOX);
   const facingBetRef = useRef(facingBet);
   const friendRoomRef = useRef(friendRoom);
@@ -94,7 +105,12 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
       root.querySelectorAll<HTMLElement>('[data-plate-box]').forEach((el) => {
         const raw = el.dataset.plateBox;
         if (!raw) return;
-        const box = JSON.parse(raw) as PlateBox;
+        const box = plateBoxForSeatElement(
+          el.getAttribute('data-seat-video'),
+          el.getAttribute('data-seat-matte'),
+          JSON.parse(raw) as PlateBox,
+          dealerBoxRef.current
+        );
         Object.assign(el.style, boxStyle(box, fit));
       });
       const plate = root.querySelector<HTMLElement>('[data-plate-image]');
@@ -103,6 +119,11 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
         plate.style.top = `${fit.top}px`;
         plate.style.width = `${fit.width}px`;
         plate.style.height = `${fit.height}px`;
+      }
+      const logo = root.querySelector<HTMLElement>('[data-felt-logo]');
+      if (logo) {
+        Object.assign(logo.style, boxStyle({ ...FELT_LOGO_PLATE, feather: 0 }, fit));
+        logo.style.mixBlendMode = 'multiply';
       }
     };
     applyFit();
@@ -120,13 +141,80 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
     root.querySelectorAll<HTMLElement>('[data-plate-box]').forEach((el) => {
       const raw = el.dataset.plateBox;
       if (!raw) return;
-      const box = el.getAttribute('data-seat-video') === 'dealer' ? dealerBoxRef.current : (JSON.parse(raw) as PlateBox);
+      const box = plateBoxForSeatElement(
+        el.getAttribute('data-seat-video'),
+        el.getAttribute('data-seat-matte'),
+        JSON.parse(raw) as PlateBox,
+        dealerBoxRef.current
+      );
       Object.assign(el.style, boxStyle(box, fit));
     });
+    const logo = root.querySelector<HTMLElement>('[data-felt-logo]');
+    if (logo) logo.style.mixBlendMode = 'multiply';
   });
 
   useEffect(() => {
     if (!active || slice !== 'backdrop') return;
+    const canvas = logoCanvasRef.current;
+    const plate = plateImageRef.current;
+    if (!canvas || !plate) return;
+    let cancelled = false;
+    const albedo = new Image();
+    albedo.src = '/3d/textures/felt_albedo.webp';
+    const paint = () => {
+      if (cancelled || !plate.complete || plate.naturalWidth === 0 || !albedo.complete || albedo.naturalWidth === 0) return;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return;
+      const ink = document.createElement('canvas');
+      ink.width = canvas.width;
+      ink.height = canvas.height;
+      const inkCtx = ink.getContext('2d', { willReadFrequently: true });
+      if (!inkCtx) return;
+      inkCtx.save();
+      if (FELT_LOGO_FLIP_Y) {
+        inkCtx.translate(0, ink.height);
+        inkCtx.scale(1, -1);
+      }
+      inkCtx.drawImage(
+        albedo,
+        FELT_LOGO_SOURCE.x,
+        FELT_LOGO_SOURCE.y,
+        FELT_LOGO_SOURCE.w,
+        FELT_LOGO_SOURCE.h,
+        0,
+        0,
+        ink.width,
+        ink.height
+      );
+      inkCtx.restore();
+      const inkPx = inkCtx.getImageData(0, 0, ink.width, ink.height);
+      const printPx = ctx.createImageData(canvas.width, canvas.height);
+      for (let i = 0; i < inkPx.data.length; i += 4) {
+        const alpha = feltPrintAlpha(inkPx.data[i], inkPx.data[i + 1], inkPx.data[i + 2]);
+        printPx.data[i] = FELT_PRINT_MULTIPLY[0];
+        printPx.data[i + 1] = FELT_PRINT_MULTIPLY[1];
+        printPx.data[i + 2] = FELT_PRINT_MULTIPLY[2];
+        printPx.data[i + 3] = alpha;
+      }
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.putImageData(printPx, 0, 0);
+      canvas.dataset.logoReady = 'true';
+    };
+    plate.addEventListener('load', paint);
+    albedo.addEventListener('load', paint);
+    paint();
+    return () => {
+      cancelled = true;
+      plate.removeEventListener('load', paint);
+      albedo.removeEventListener('load', paint);
+    };
+  }, [active, slice]);
+
+  useEffect(() => {
+    if (!active || slice !== 'backdrop') return;
+    const qa = window as unknown as { __holdem3dQa?: { play?: (seat: number, clip: string) => void } };
+    qa.__holdem3dQa ??= {};
+    qa.__holdem3dQa.play = (seat, clip) => bus.play(seat, clip);
     const queue = queueRef.current;
     let tellTimer = 0;
     let handsMode: 'idle' | 'peek' | 'chip_push' = 'idle';
@@ -147,6 +235,7 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
       if (!video) return;
       const variant = pickIdleVariant();
       playVideo(video, seatClipUrl(seatId, 'idle', variant), true);
+      video.playbackRate = 1;
       video.dataset.clip = 'idle';
       if (seatId === 'dealer') {
         dealerBoxRef.current = DEALER_IDLE_BOX;
@@ -170,6 +259,10 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
         video.dataset.clip = normalized;
         return;
       }
+      // A real action replaces an ambient tell immediately so the pitch is not queued behind it.
+      if ((!queue.current || queue.current.seat === seat) && !isLoopClip(video.dataset.clip || 'idle')) {
+        video.pause();
+      }
       const started = queue.request(seat, normalized);
       if (!started || started.seat !== seat || started.clip !== normalized) return;
       playQueued(seat, normalized);
@@ -181,12 +274,23 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
       const video = seatVideoRef.current[seatId];
       if (!video) return;
       releasedRef.current = '';
+      releaseGenRef.current += 1;
+      video.dataset.releaseGen = String(releaseGenRef.current);
+      video.dataset.armed = normalized;
+      video.currentTime = 0;
       if (seatId === 'dealer' && isDealerAction(normalized)) {
         dealerBoxRef.current = DEALER_ACTION_BOX;
         Object.assign(video.style, boxStyle(DEALER_ACTION_BOX, fitRef.current));
       }
       playVideo(video, seatClipUrl(seatId, normalized, 'v1'), false);
+      // Practice streets advance faster than a 3s pitch. Keep release on the
+      // measured frame, but play the dealer clip quickly enough to finish the deal.
+      video.playbackRate = seatId === 'dealer' && isDealerAction(normalized) ? DEALER_ACTION_RATE : 1;
       video.dataset.clip = normalized;
+      if (seatId === 'dealer' && DEALER_RELEASES[normalized]) scheduleRelease(video, normalized);
+      const qa = window as unknown as { __holdem3dClips?: string[] };
+      qa.__holdem3dClips ??= [];
+      qa.__holdem3dClips.push(`${seatId}:${normalized}`);
     };
 
     const playHands = (mode: 'idle' | 'peek' | 'chip_push') => {
@@ -195,6 +299,9 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
       if (webm && prefersAlphaWebm()) {
         playVideo(webm, `/3d/hands/pov_hands_${mode}.webm`, loop);
         webm.dataset.clip = mode;
+        const qa = window as unknown as { __holdem3dClips?: string[] };
+        qa.__holdem3dClips ??= [];
+        qa.__holdem3dClips.push(`hands:${mode}`);
         return;
       }
       const rgb = handsRgbRef.current;
@@ -213,10 +320,55 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
       const clip = video.dataset.clip || '';
       const release = DEALER_RELEASES[clip];
       if (!release) return;
-      if (video.currentTime + 0.01 >= release.releaseTime && releasedRef.current !== clip) {
-        releasedRef.current = clip;
+      // Arm at clip start. Waiting to observe currentTime < 0.25 missed the first
+      // pitch whenever the matte loop began after that window, and the card then
+      // spawned on the fallback after the dealer had already finished.
+      const gen = video.dataset.releaseGen || '';
+      if (releaseDue(video.currentTime, release.releaseTime) && releasedRef.current !== gen) {
+        releasedRef.current = gen;
+        const qa = window as unknown as {
+          __holdem3dQa?: { spawns: unknown[]; release?: { clip: string; t: number }; holdFlight?: boolean };
+        };
+        qa.__holdem3dQa ??= { spawns: [] };
+        qa.__holdem3dQa.spawns ??= [];
+        const proof = new URLSearchParams(window.location.search).get('qaRelease') === '1';
+        if (proof) {
+          // Freeze the flight before the card exists, then snap the dealer frame.
+          qa.__holdem3dQa.holdFlight = true;
+          video.pause();
+          if (Math.abs(video.currentTime - release.releaseTime) > 0.02) {
+            video.currentTime = release.releaseTime;
+          }
+        }
+        qa.__holdem3dQa.release = { clip, t: video.currentTime };
         bus.notifyRelease(clip);
       }
+    };
+
+    let releaseTimer = 0;
+    let releaseRaf = 0;
+    const scheduleRelease = (video: HTMLVideoElement, clip: string) => {
+      const release = DEALER_RELEASES[clip];
+      if (!release) return;
+      window.clearTimeout(releaseTimer);
+      cancelAnimationFrame(releaseRaf);
+      const arm = () => {
+        if (video.currentTime > 0.25) {
+          video.addEventListener('seeked', arm, { once: true });
+          return;
+        }
+        const wait = msUntilRelease(video.currentTime, release.releaseTime, video.playbackRate);
+        releaseTimer = window.setTimeout(() => checkRelease(), Math.max(0, wait - 8));
+        const poll = () => {
+          checkRelease();
+          if (releasedRef.current !== (video.dataset.releaseGen || '') && video.dataset.clip === clip) {
+            releaseRaf = requestAnimationFrame(poll);
+          }
+        };
+        releaseRaf = requestAnimationFrame(poll);
+      };
+      if (video.readyState >= 2) arm();
+      else video.addEventListener('loadeddata', arm, { once: true });
     };
 
     const onEnded = (seat: number, seatId: SeatVideoId | 'hands', video: HTMLVideoElement) => {
@@ -229,6 +381,13 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
         return;
       }
       if (isLoopClip(clip)) return;
+      if (seatId === 'dealer' && DEALER_RELEASES[clip]) {
+        const gen = video.dataset.releaseGen || '';
+        if (releasedRef.current !== gen) {
+          releasedRef.current = gen;
+          bus.notifyRelease(clip);
+        }
+      }
       bus.notifyEnded(clip);
       const next = queue.finish(seat, clip);
       returnIdle(seatId);
@@ -245,6 +404,24 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
       cleanups.push(() => {
         video.removeEventListener('ended', endedHandler);
       });
+      if (mask.id === 'dealer') {
+        const onTime = () => checkRelease();
+        video.addEventListener('timeupdate', onTime);
+        cleanups.push(() => video.removeEventListener('timeupdate', onTime));
+        const anyVideo = video as HTMLVideoElement & {
+          requestVideoFrameCallback?: (cb: () => void) => number;
+          cancelVideoFrameCallback?: (id: number) => void;
+        };
+        if (anyVideo.requestVideoFrameCallback) {
+          let frameId = 0;
+          const onFrame = () => {
+            checkRelease();
+            frameId = anyVideo.requestVideoFrameCallback!(onFrame);
+          };
+          frameId = anyVideo.requestVideoFrameCallback(onFrame);
+          cleanups.push(() => anyVideo.cancelVideoFrameCallback?.(frameId));
+        }
+      }
     }
     playHands('idle');
     const hands = handsVideoRef.current;
@@ -254,18 +431,52 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
       cleanups.push(() => hands.removeEventListener('ended', ended));
     }
 
-    const scheduleTell = () => {
+    const tellSeats = () => {
+      const dealerClip = seatVideoRef.current.dealer?.dataset.clip || 'idle';
+      const dealerBusy = !isLoopClip(dealerClip);
+      return [1, 2, 3, 4].filter((seat) => {
+        // The wide dealer action box covers Elena and Minsu. A tell there would
+        // composite over the pitch, and a queued tell would delay the next deal.
+        if (dealerBusy && (seat === 2 || seat === 3)) return false;
+        if (queue.current?.seat === seat) return false;
+        const seatId = seatIdForVisual(seat);
+        const clip = seatId ? seatVideoRef.current[seatId]?.dataset.clip || 'idle' : 'idle';
+        return isLoopClip(clip);
+      });
+    };
+
+    const playTell = (seat: number, clip: string) => {
+      const seatId = seatIdForVisual(seat);
+      if (!seatId) return;
+      const video = seatVideoRef.current[seatId];
+      if (!video) return;
+      const normalized = normalizeSeatClip(clip);
+      if (isLoopClip(normalized)) {
+        playVideo(video, seatClipUrl(seatId, normalized, pickIdleVariant()), true);
+        video.dataset.clip = normalized;
+        return;
+      }
+      video.currentTime = 0;
+      playVideo(video, seatClipUrl(seatId, normalized, 'v1'), false);
+      video.playbackRate = 1;
+      video.dataset.clip = normalized;
+      const qa = window as unknown as { __holdem3dClips?: string[] };
+      qa.__holdem3dClips ??= [];
+      qa.__holdem3dClips.push(`${seatId}:${normalized}`);
+    };
+
+    const scheduleTell = (delay = 1600 + Math.random() * 900) => {
       tellTimer = window.setTimeout(() => {
-        const dealerClip = seatVideoRef.current.dealer?.dataset.clip || 'idle';
-        if (!queue.current && isLoopClip(dealerClip)) {
-          const seats = [1, 2, 3, 4];
-          const seat = seats[Math.floor(Math.random() * seats.length)];
-          const clip = pickTell({ friendRoom: friendRoomRef.current, facingBet: facingBetRef.current });
-          if (!isLoopClip(clip)) startSeatClip(seat, clip);
-          else startSeatClip(seat, clip);
+        const open = tellSeats();
+        if (open.length === 0) {
+          scheduleTell(420);
+          return;
         }
+        const seat = open[Math.floor(Math.random() * open.length)];
+        const clip = pickTell({ friendRoom: friendRoomRef.current, facingBet: facingBetRef.current });
+        playTell(seat, clip);
         scheduleTell();
-      }, 2200 + Math.random() * 1200);
+      }, delay);
     };
     scheduleTell();
 
@@ -298,11 +509,15 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
           if (!workCtx) continue;
           workCtx.drawImage(video, 0, 0, w, h);
           const clip = workCtx.getImageData(0, 0, w, h);
-          workCtx.drawImage(plate, box.x, box.y, box.w, box.h, 0, 0, w, h);
+          const source = plateSourceRect(box, plate.naturalWidth, plate.naturalHeight);
+          workCtx.drawImage(plate, source.sx, source.sy, source.sw, source.sh, 0, 0, w, h);
           const platePx = workCtx.getImageData(0, 0, w, h);
           const state = matteStateRef.current[mask.id] ?? { prev: null };
           matteStateRef.current[mask.id] = state;
           const matted = differenceAlpha(clip.data, platePx.data, w, h, state, 14);
+          if (mask.id === 'dealer' && video.dataset.clip === 'burn') {
+            suppressBurnCard(matted, clip.data, w, h);
+          }
           const alphaCanvas = document.createElement('canvas');
           alphaCanvas.width = w;
           alphaCanvas.height = h;
@@ -330,6 +545,8 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
     return () => {
       unsub();
       window.clearTimeout(tellTimer);
+      window.clearTimeout(releaseTimer);
+      cancelAnimationFrame(releaseRaf);
       cancelAnimationFrame(raf);
       cleanups.forEach((fn) => fn());
       // The matte loop owns raf; hand drawing is unused on the backdrop slice.
@@ -354,6 +571,9 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
       if (webm && prefersAlphaWebm()) {
         assign(webm, `/3d/hands/pov_hands_${mode}.webm`);
         webm.dataset.clip = mode;
+        const qa = window as unknown as { __holdem3dClips?: string[] };
+        qa.__holdem3dClips ??= [];
+        qa.__holdem3dClips.push(`hands:${mode}`);
         return;
       }
       const rgb = handsRgbRef.current;
@@ -437,7 +657,7 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
   }
 
   return (
-    <div ref={rootRef} className="pointer-events-none absolute inset-0 z-[1] overflow-hidden bg-black" data-video-table="true">
+    <div ref={rootRef} className="pointer-events-none absolute inset-0 z-[1] overflow-hidden" data-video-table="true">
       <img
         data-plate-image="true"
         src={PLATE_SRC}
@@ -447,6 +667,14 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
         }}
         className="absolute"
         style={{ left: fit.left, top: fit.top, width: fit.width, height: fit.height }}
+      />
+      <canvas
+        ref={logoCanvasRef}
+        data-felt-logo="true"
+        data-plate-box={JSON.stringify({ ...FELT_LOGO_PLATE, feather: 0 })}
+        width={FELT_LOGO_PLATE.w}
+        height={FELT_LOGO_PLATE.h}
+        style={{ ...boxStyle({ ...FELT_LOGO_PLATE, feather: 0 }, fit), mixBlendMode: 'multiply' }}
       />
       <img
         ref={(node) => {
