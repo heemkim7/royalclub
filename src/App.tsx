@@ -21,8 +21,10 @@ import { SeotdaTable } from './components/SeotdaTable';
 import { SevenPokerTable } from './components/SevenPokerTable';
 import { SkullKingTable } from './components/SkullKingTable';
 import { YachtDiceTable } from './components/YachtDiceTable';
+import { Holdem3DMode } from './components/holdem3d/Holdem3DMode';
 import type { GameType } from './games/registry';
-import type { CreateRoomPayload } from './games/snapshotTypes';
+import type { CreateRoomPayload, HoldemSnapshot } from './games/snapshotTypes';
+import { readHoldem3DMode, writeHoldem3DMode } from './holdem3d/modeStorage';
 import { getSavedNickname, usePokerSocket } from './hooks/usePokerSocket';
 import { useAutoPlay } from './hooks/useAutoPlay';
 import { FxProvider } from './utils/fxSettings';
@@ -43,6 +45,7 @@ export default function App() {
     joinRoom,
     leaveRoom,
     sendAction,
+    keepAlive,
     sendSevenChoice,
     sendSeotdaPick2,
     sendGostopPlay,
@@ -104,6 +107,7 @@ export default function App() {
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [autoPlay, setAutoPlay] = useState(false);
   const [pendingRoomCode, setPendingRoomCode] = useState<string | null>(null);
+  const [holdem3dOpen, setHoldem3dOpen] = useState<boolean>(() => readHoldem3DMode());
   const autostartTriggeredRef = useRef(false);
 
   // Reset autoPlay when leaving room
@@ -346,7 +350,37 @@ export default function App() {
         </div>
       )}
 
-      {!snapshot ? (
+      {holdem3dOpen && (!snapshot || snapshot.gameType === 'holdem') ? (
+        <Holdem3DMode
+          snapshot={snapshot && snapshot.gameType === 'holdem' ? (snapshot as HoldemSnapshot) : null}
+          nickname={nickname}
+          muted={muted}
+          connected={connected}
+          onKeepAlive={keepAlive}
+          onToggleMuted={handleToggleMuted}
+          onQuickPractice={() => handleQuickStartGame('holdem')}
+          onCreateFriendRoom={() => {
+            createRoom('holdem', nickname.trim() || '호스트', {
+              roomName: '로열 미라지 · 테이블 3',
+              maxSeats: 6,
+              smallBlind: 50,
+              bigBlind: 100,
+              startingChips: 10000,
+              turnTimeoutSec: 30,
+            }, 0);
+          }}
+          onJoinRoom={(roomId) => handleJoinSubmit(roomId)}
+          onAction={sendAction}
+          onSitDown={sitDown}
+          onRebuy={rebuy}
+          onRevealCards={revealCards}
+          onLeaveRoom={leaveRoom}
+          onExitMode={() => {
+            writeHoldem3DMode(false);
+            setHoldem3dOpen(false);
+          }}
+        />
+      ) : !snapshot ? (
         <GameSelectScreen
           nickname={nickname}
           onNicknameChange={setNickname}
@@ -354,6 +388,10 @@ export default function App() {
           onCreateGameRoom={handleOpenCreateForGame}
           onJoinRoom={handleJoinSubmit}
           onOpenJoin={() => setJoinOpen(true)}
+          onOpenHoldem3D={() => {
+            writeHoldem3DMode(true);
+            setHoldem3dOpen(true);
+          }}
           connected={connected}
           pendingRoomCode={pendingRoomCode}
         />
