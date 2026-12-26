@@ -640,12 +640,12 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
             const quads = ([0, 1] as const).map((index) =>
               heroCardPlateQuad(index).map((point) => ({ x: point.x, y: point.y - HANDS_BOX.y }))
             );
-            // Rail top is plate y 566. Keep the left index so it still rests on the near corner.
+            // Rail top is plate y 566. Keep the left index so it still rests on the near edge.
             punchRailUnderHeroCards(frame.data, canvas.width, canvas.height, quads, 566 - HANDS_BOX.y, {
-              x0: 556,
-              y0: 552 - HANDS_BOX.y,
-              x1: 578,
-              y1: 568 - HANDS_BOX.y,
+              x0: 552,
+              y0: 574 - HANDS_BOX.y,
+              x1: 580,
+              y1: 594 - HANDS_BOX.y,
             });
           }
           ctx.putImageData(frame, 0, 0);
