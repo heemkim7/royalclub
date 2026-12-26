@@ -70,15 +70,14 @@ function poseAt(px: number, py: number, yaw: number, peel = 0, y: number = CARD_
 }
 
 /**
- * Fixed hero seat. Across all 17 idle frames the left index tip stays at plate
- * x 576, and the top of that tip stays at plate y 582. The pair sits just in
- * front of the tip: the near edge meets the fingertip, and the faces stay
- * clear of the palm for the whole loop.
+ * Fixed hero seat. Across the idle loop the left index tip stays at plate
+ * x 576, and the near edge of the pair meets that tip at plate y 570. The
+ * faces stay clear of the palm for the whole loop.
  */
-export const HERO_REST_PLATE = { x: 624, y: 566 } as const;
+export const HERO_REST_PLATE = { x: 616, y: 550 } as const;
 
-/** Left index tip measured on every idle frame. The trimmed loop does not move it. */
-export const IDLE_LEFT_INDEX_TIP = { x: 576, y: 582 } as const;
+/** Left index tip measured on the idle loop. The trimmed loop does not move it. */
+export const IDLE_LEFT_INDEX_TIP = { x: 576, y: 570 } as const;
 
 export function heroHolePose(index: 0 | 1, _breathSec = 0): CardPose {
   const side = index === 0 ? -1 : 1;
@@ -137,9 +136,9 @@ export function holeCardsFaceUp(input: {
  * past that line on the same clock.
  */
 const PEEK_PINCH: Array<{ t: number; px: number; py: number }> = [
-  { t: 0, px: 624, py: 566 },
+  { t: 0, px: 616, py: 550 },
   // Hold the rest seat until the approaching fist is close enough to cover it.
-  { t: 0.28, px: 624, py: 566 },
+  { t: 0.28, px: 616, py: 550 },
   // Slide under the fist as it arrives, so the pair is covered before the lift.
   { t: 0.34, px: 586, py: 540 },
   { t: 0.38, px: 540, py: 534 },
@@ -161,7 +160,7 @@ const PEEK_PINCH: Array<{ t: number; px: number; py: number }> = [
   { t: 0.88, px: 460, py: 536 },
   { t: 0.91, px: 468, py: 544 },
   { t: 0.995, px: 484, py: 548 },
-  { t: 1, px: 624, py: 566 },
+  { t: 1, px: 616, py: 550 },
 ];
 
 /**
