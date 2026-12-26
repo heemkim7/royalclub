@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { ActionQueue } from '../../holdem3d/actionQueue';
+import { finishReplacedClip } from '../../holdem3d/replacedClip';
 import {
   DEALER_ACTION_BOX,
   DEALER_ACTION_RATE,
@@ -263,6 +264,12 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
       if ((!queue.current || queue.current.seat === seat) && !isLoopClip(video.dataset.clip || 'idle')) {
         video.pause();
       }
+      const previous = queue.current;
+      const released =
+        seat < 0 && previous?.seat === seat
+          ? finishReplacedClip(queue, seat, previous.clip, normalized)
+          : null;
+      if (released && released.seat >= 0) playQueued(released.seat, released.clip);
       const started = queue.request(seat, normalized);
       if (!started || started.seat !== seat || started.clip !== normalized) return;
       playQueued(seat, normalized);
