@@ -69,21 +69,14 @@ export function nameplatePlacement(
   railY = faceY
 ): { left: number; top: number; width: number; height: number } {
   const { width, height } = nameplateSize(viewportW, viewportH);
-  // Portrait letterboxes the 16:9 plate. Park plates in the band under the table
-  // so they stay tied to each seat without covering faces or hole cards.
-  if (viewportH > viewportW) {
-    const plateH = viewportW * (720 / 1280);
-    const plateTop = (viewportH - plateH) / 2;
-    const left = Math.max(8, Math.min(viewportW - width - 8, faceX - width / 2));
-    const top = Math.min(viewportH - height - 72, plateTop + plateH + 8);
-    return { left, top, width, height };
-  }
-  // Beside-the-head chips ran out of room and landed on shoulders. Anchor each
-  // chip on the felt edge under that seat, clear of the face, torso, and hands.
-  void side;
-  const left = Math.max(8, Math.min(viewportW - width - 8, railX - width / 2));
-  const minTop = faceY + 36;
-  const top = Math.max(minTop, Math.min(viewportH - height - 8, railY - height / 2));
+  // Compact chips sit beside the head, outside the face, and above the hole
+  // cards, chips, and hands that rest on the rail.
+  const outward = side === 'left' ? -1 : 1;
+  const beside = faceX + outward * (width / 2 + 46);
+  const left = Math.max(8, Math.min(viewportW - width - 8, beside - width / 2));
+  const top = Math.max(8, Math.min(viewportH - height - 8, faceY - height / 2));
+  void railX;
+  void railY;
   return { left, top, width, height };
 }
 

@@ -64,9 +64,10 @@ test('missing opponent v2 action clips fall back to v1', () => {
   assert.equal(HANDS_BOX.y, 420);
 });
 
-test('plate fit letterboxes and keeps mask points aligned', () => {
+test('portrait plate fit cover-fills the screen and landscape keeps mask points aligned', () => {
   const fit = fitPlate(390, 844);
-  assert.ok(fit.width <= 390);
+  assert.ok(fit.width >= 390);
+  assert.ok(fit.height >= 844);
   assert.ok(Math.abs(fit.width / fit.height - 1280 / 720) < 1e-6);
   const mid = platePointToView(640, 360, fitPlate(1280, 720));
   assert.equal(mid.x, 640);

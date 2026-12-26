@@ -1,4 +1,5 @@
 import { PLATE_ANCHORS } from './plateCalibration.ts';
+import { heroBetAnchor, heroHolePose, opponentBetPlate, opponentHolePose, platePixelToFelt } from './tableLayout.ts';
 
 /** Photoreal plate felt plane. */
 export const HOLDEM3D_TABLE_FELT_Y = 0;
@@ -85,19 +86,29 @@ export function visualSeatWorld(visualIndex: number): Holdem3DSeatPose {
 
 export function holeCardAnchor(visualIndex: number): [number, number, number] {
   if (visualIndex === 0) {
-    const midX = (PLATE_ANCHORS.myHoleL[0] + PLATE_ANCHORS.myHoleR[0]) / 2;
-    return [midX, HOLDEM3D_CARD_REST_Y, PLATE_ANCHORS.myHoleL[2]];
+    const left = heroHolePose(0);
+    const right = heroHolePose(1);
+    return [(left.x + right.x) / 2, HOLDEM3D_CARD_REST_Y, (left.z + right.z) / 2];
   }
-  const seat = PLATE_ANCHORS.seats[visualIndex];
-  if (seat) return [seat.cards[0], HOLDEM3D_CARD_REST_Y, seat.cards[2]];
+  if (visualIndex >= 1 && visualIndex <= 4) {
+    const left = opponentHolePose(visualIndex, 0);
+    const right = opponentHolePose(visualIndex, 1);
+    return [(left.x + right.x) / 2, HOLDEM3D_CARD_REST_Y, (left.z + right.z) / 2];
+  }
   const pose = visualSeatWorld(visualIndex);
   return [pose.position[0] * 0.35, HOLDEM3D_CARD_REST_Y, 0.18];
 }
 
 export function chipBetAnchor(visualIndex: number): [number, number, number] {
-  if (visualIndex === 0) return [...PLATE_ANCHORS.myChips];
-  const seat = PLATE_ANCHORS.seats[visualIndex];
-  if (seat) return [...seat.chips];
+  if (visualIndex === 0) {
+    const bet = heroBetAnchor();
+    return [bet.x, HOLDEM3D_TABLE_FELT_Y, bet.z];
+  }
+  if (visualIndex >= 1 && visualIndex <= 4) {
+    const plate = opponentBetPlate(visualIndex);
+    const felt = platePixelToFelt(plate.x, plate.y);
+    return [felt.x, HOLDEM3D_TABLE_FELT_Y, felt.z];
+  }
   const [x, , z] = holeCardAnchor(visualIndex);
   return [x * 0.72, HOLDEM3D_TABLE_FELT_Y, z];
 }
@@ -155,6 +166,6 @@ export function communityCardAnchor(index: number): [number, number, number] {
 }
 
 export function localHoleCardAnchor(index: 0 | 1): [number, number, number] {
-  const anchor = index === 0 ? PLATE_ANCHORS.myHoleL : PLATE_ANCHORS.myHoleR;
-  return [anchor[0], HOLDEM3D_CARD_REST_Y, anchor[2]];
+  const pose = heroHolePose(index);
+  return [pose.x, HOLDEM3D_CARD_REST_Y, pose.z];
 }

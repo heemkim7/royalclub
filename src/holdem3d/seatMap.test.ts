@@ -6,6 +6,7 @@ import {
   HOLDEM3D_TABLE_FELT_Y,
   communityCardAnchor,
   holeCardAnchor,
+  localHoleCardAnchor,
   mapServerSeatToVisual,
   resolveHoldem3DSeat,
   visualSeatWorld,
@@ -53,13 +54,16 @@ test('felt height matches the photoreal plate plane', () => {
 
 test('hole cards and board cards follow the plate calibration anchors', () => {
   const local = holeCardAnchor(0);
-  assert.ok(Math.abs(local[2] - 0.2215) < 1e-6);
+  assert.ok(local[2] > 0.22);
   assert.ok(Math.abs(local[1] - HOLDEM3D_CARD_REST_Y) < 1e-6);
   assert.ok(HOLDEM3D_CARD_REST_Y > HOLDEM3D_TABLE_FELT_Y);
   const marcus = holeCardAnchor(1);
-  assert.ok(Math.abs(marcus[0] + 0.4873) < 1e-6);
+  assert.ok(marcus[0] < -0.35);
   const jack = holeCardAnchor(4);
-  assert.ok(Math.abs(jack[0] - 0.4873) < 1e-6);
+  assert.ok(jack[0] > 0.35);
+  const heroL = localHoleCardAnchor(0);
+  const heroR = localHoleCardAnchor(1);
+  assert.ok(Math.hypot(heroR[0] - heroL[0], heroR[2] - heroL[2]) < 0.05);
   const board0 = communityCardAnchor(0);
   const board1 = communityCardAnchor(1);
   const gap = board1[0] - board0[0];

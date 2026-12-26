@@ -21,27 +21,27 @@ test('my-turn actions stay in the corners and tap targets are at least 44 px', (
 });
 
 test('nameplates sit beside the face and stay inside the viewport', () => {
-  const portraitLeft = nameplatePlacement(40, 180, 390, 844, 'left');
+  const portraitLeft = nameplatePlacement(70, 220, 390, 844, 'left');
   assert.ok(portraitLeft.left >= 8);
-  assert.ok(portraitLeft.top > 500);
-  const portraitRight = nameplatePlacement(350, 180, 390, 844, 'right');
+  assert.ok(portraitLeft.top < 280);
+  assert.ok(portraitLeft.top + portraitLeft.height < 360);
+  const portraitRight = nameplatePlacement(320, 220, 390, 844, 'right');
   assert.ok(portraitRight.left + portraitRight.width <= 382);
   assert.notEqual(Math.round(portraitLeft.left), Math.round(portraitRight.left));
 
-  // Landscape and desktop: chip sits on the felt edge under the seat, below the torso.
+  // Beside the head, clear of the face, the rail cards, and the hands.
   const landscape = nameplatePlacement(157, 91, 844, 390, 'left', 120, 221);
-  assert.ok(landscape.top >= 91 + 36);
+  assert.ok(landscape.left + landscape.width <= 157 - 20);
   assert.ok(landscape.left >= 8);
-  assert.ok(landscape.left + landscape.width <= 836);
+  assert.ok(landscape.top + landscape.height < 180);
   const desktop = nameplatePlacement(150, 208, 1280, 800, 'left', 168, 448);
-  assert.ok(desktop.top >= 208 + 36);
-  assert.ok(Math.abs(desktop.left + desktop.width / 2 - 168) < 2);
+  assert.ok(desktop.left + desktop.width <= 150 - 20);
+  assert.ok(desktop.top < 208 + 20);
   const right = nameplatePlacement(1132, 208, 1280, 800, 'right', 1112, 448);
-  assert.ok(right.top >= 208 + 36);
+  assert.ok(right.left >= 1132 + 20);
   assert.ok(right.left + right.width <= 1272);
   const elena = nameplatePlacement(422, 228, 1280, 800, 'left', 430, 458);
-  assert.ok(elena.top >= 228 + 36);
-  assert.ok(Math.abs(elena.left + elena.width / 2 - 430) < 2);
+  assert.ok(elena.left + elena.width <= 422 - 20);
 });
 
 test('raise drawer opens only from the raise control and closes after the turn', () => {

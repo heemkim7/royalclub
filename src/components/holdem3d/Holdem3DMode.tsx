@@ -62,7 +62,6 @@ export const Holdem3DMode: React.FC<Holdem3DModeProps> = ({
   const presentedRef = useRef<HoldemSnapshot | null>(null);
   const [holeRevealed, setHoleRevealed] = useState(false);
   const [joinCode, setJoinCode] = useState('');
-  const [portraitHint, setPortraitHint] = useState(false);
   const [assetsReady, setAssetsReady] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const worldRef = useRef<Holdem3DWorld | null>(null);
@@ -110,19 +109,6 @@ export const Holdem3DMode: React.FC<Holdem3DModeProps> = ({
       cancelled = true;
     };
   }, []);
-
-  useEffect(() => {
-    const update = () => setPortraitHint(window.innerHeight > window.innerWidth);
-    update();
-    window.addEventListener('resize', update);
-    return () => window.removeEventListener('resize', update);
-  }, []);
-
-  useEffect(() => {
-    if (!portraitHint || stage !== 'playing') return;
-    const id = window.setTimeout(() => setPortraitHint(false), 2600);
-    return () => window.clearTimeout(id);
-  }, [portraitHint, stage]);
 
   const intro = resolveIntroPlayback({
     videoAvailable: videoOk,
@@ -434,11 +420,6 @@ export const Holdem3DMode: React.FC<Holdem3DModeProps> = ({
           <div className="mt-3 h-2 w-56 overflow-hidden rounded-full bg-white/15">
             <div className="h-full bg-[#D4AF37]" style={{ width: `${Math.round(Math.max(loadRatio, 0.04) * 100)}%` }} />
           </div>
-        </div>
-      )}
-      {portraitHint && stage === 'playing' && (
-        <div className="pointer-events-none absolute left-2 top-[3.7rem] z-20 max-w-[12rem] rounded-full bg-black/45 px-3 py-1 text-[11px] text-[#F5E0A3]">
-          가로 화면을 권장합니다
         </div>
       )}
       {presented && (stage === 'playing' || stage === 'sitting') && (

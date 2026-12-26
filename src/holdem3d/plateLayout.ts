@@ -8,13 +8,38 @@ export interface PlateFit {
   scale: number;
 }
 
-/** Fit the 16:9 plate inside the viewport so seat masks stay aligned with the 3D camera. */
+let platePanX = 0;
+
+export function setPlatePanX(next: number): void {
+  platePanX = next;
+}
+
+export function getPlatePanX(): number {
+  return platePanX;
+}
+
+export function clampPlatePan(viewW: number, viewH: number, panX: number): number {
+  if (viewH <= viewW) return 0;
+  const scale = Math.max(viewW / PLATE_WIDTH, viewH / PLATE_HEIGHT);
+  const width = PLATE_WIDTH * scale;
+  const overflow = Math.max(0, (width - viewW) / 2);
+  return Math.max(-overflow, Math.min(overflow, panX));
+}
+
+/**
+ * Landscape keeps the 16:9 plate fully visible. Portrait cover-crops it so the
+ * table fills the screen, centered on the dealer, with horizontal pan for the side seats.
+ */
 export function fitPlate(viewW: number, viewH: number): PlateFit {
-  const scale = Math.min(viewW / PLATE_WIDTH, viewH / PLATE_HEIGHT);
+  const portrait = viewH > viewW;
+  const scale = portrait
+    ? Math.max(viewW / PLATE_WIDTH, viewH / PLATE_HEIGHT)
+    : Math.min(viewW / PLATE_WIDTH, viewH / PLATE_HEIGHT);
   const width = PLATE_WIDTH * scale;
   const height = PLATE_HEIGHT * scale;
+  const pan = portrait ? clampPlatePan(viewW, viewH, platePanX) : 0;
   return {
-    left: (viewW - width) / 2,
+    left: (viewW - width) / 2 + pan,
     top: (viewH - height) / 2,
     width,
     height,

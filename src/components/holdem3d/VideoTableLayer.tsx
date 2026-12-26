@@ -129,7 +129,11 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
     };
     applyFit();
     window.addEventListener('resize', applyFit);
-    return () => window.removeEventListener('resize', applyFit);
+    window.addEventListener('holdem3d-plate-pan', applyFit);
+    return () => {
+      window.removeEventListener('resize', applyFit);
+      window.removeEventListener('holdem3d-plate-pan', applyFit);
+    };
   }, []);
 
   // Label updates re-render this layer every frame. Reapply mask boxes so a
@@ -650,7 +654,7 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
           preload="auto"
           style={{ ...boxStyle(HANDS_BOX, fit), zIndex: 4 }}
         />
-        <video ref={handsRgbRef} className="hidden" muted playsInline preload="auto" />
+        <video ref={handsRgbRef} data-hands-video="rgb" className="hidden" muted playsInline preload="auto" />
         <video ref={handsAlphaRef} className="hidden" muted playsInline preload="auto" />
         <canvas
           ref={handsCanvasRef}

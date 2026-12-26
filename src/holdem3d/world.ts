@@ -17,7 +17,6 @@ import {
 import {
   chipBetAnchor,
   communityCardAnchor,
-  holeCardAnchor,
   localHoleCardAnchor,
   HOLDEM3D_CARD_REST_Y,
   HOLDEM3D_CARD_SHADOW_Y,
@@ -51,7 +50,17 @@ import {
   dealerClipForVisual,
   normalizeSeatClip,
 } from './plateCalibration.ts';
-import { fitPlate, platePointToView } from './plateLayout.ts';
+import { clampPlatePan, fitPlate, getPlatePanX, platePointToView, setPlatePanX } from './plateLayout.ts';
+import {
+  CHIP_DISPLAY_SCALE,
+  chipPushPose,
+  heroHolePose,
+  holeCardsFaceUp,
+  muckPose,
+  opponentHolePose,
+  peekHolePose,
+  stackedChipCount,
+} from './tableLayout.ts';
 import type { VideoBus } from './videoBus.ts';
 import { pickRenderQuality, type RenderQuality } from './renderQuality.ts';
 import {
@@ -153,6 +162,9 @@ export class Holdem3DWorld {
   private raf = 0;
   private disposed = false;
   private squeezePeel = 0;
+  private peekProgress = 0;
+  private chipPushProgress = -1;
+  private chipPushAmount = 0;
   private squeezeRevealed = false;
   private squeezeDragging = false;
   private squeezeStartX = 0;
@@ -1126,22 +1138,24 @@ export class Holdem3DWorld {
     if (amount <= 0) return;
     const denom = amount >= 1000 ? 1000 : amount >= 500 ? 500 : amount >= 100 ? 100 : 25;
     const tmpl = this.chipTemplates.get(denom);
-    const count = Math.min(8, Math.max(1, Math.round(amount / denom)));
+    const count = stackedChipCount(amount);
     for (let i = 0; i < count; i++) {
       const chip = tmpl ? tmpl.clone(true) : new THREE.Mesh(
         new THREE.CylinderGeometry(0.02, 0.02, 0.0035, 20),
         new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.4, roughness: 0.35 })
       );
-      chip.position.set(pos.x, HOLDEM3D_TABLE_FELT_Y + i * 0.0036, pos.z);
+      chip.scale.multiplyScalar(CHIP_DISPLAY_SCALE);
+      chip.position.set(pos.x, HOLDEM3D_TABLE_FELT_Y + i * 0.0036 * CHIP_DISPLAY_SCALE, pos.z);
       chip.visible = true;
+      chip.userData.stack = true;
       this.dressChip(chip);
       this.scene.add(chip);
       this.chips.push(chip);
     }
     if (this.quality.contactShadows) {
       const blob = new THREE.Mesh(
-        new THREE.CircleGeometry(0.028, 16),
-        new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.26, depthWrite: false })
+        new THREE.CircleGeometry(0.028 * CHIP_DISPLAY_SCALE, 16),
+        new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.34, depthWrite: false })
       );
       blob.rotation.x = -Math.PI / 2;
       blob.position.set(pos.x, HOLDEM3D_CARD_SHADOW_Y, pos.z);
@@ -1250,7 +1264,12 @@ export class Holdem3DWorld {
       if (visual > 4) return;
       const showFace =
         visual !== 0
-          ? Boolean(seat.holeCards && (snapshot.street === 'SHOWDOWN' || seat.revealedAtEnd))
+          ? holeCardsFaceUp({
+              visual,
+              folded: seat.folded,
+              street: snapshot.street,
+              hasHoleCards: Boolean(seat.holeCards && seat.holeCards.length === 2),
+            }) || Boolean(seat.revealedAtEnd && seat.holeCards)
           : holeCardsMayShowRank({
               revealed: this.holeRevealed || this.squeezeRevealed,
               peel: this.squeezePeel,
@@ -1259,6 +1278,15 @@ export class Holdem3DWorld {
             });
       const cards = seat.holeCards && (showFace || visual === 0) ? seat.holeCards : [null, null];
       const count = Math.max(seat.cardCount, cards.length);
+      if (seat.folded && visual !== 0) {
+        for (let i = 0; i < Math.min(2, count); i++) {
+          const view = this.makeCard(null, false);
+          const muck = muckPose(visual * 2 + i);
+          this.placeCard(view, new THREE.Vector3(muck.x, muck.y, muck.z), false, muck.yaw);
+          this.cards.push(view);
+        }
+        return;
+      }
       for (let i = 0; i < Math.min(2, count); i++) {
         const card =
           seat.holeCards && (showFace || visual === 0) ? seat.holeCards[i] ?? null : null;
@@ -1267,38 +1295,33 @@ export class Holdem3DWorld {
           !seat.folded &&
           snapshot.street !== 'WAITING' &&
           snapshot.street !== 'SHOWDOWN' &&
-          (this.squeezePeel > 0.02 || this.squeezeDragging || this.squeezeSpringing) &&
+          (this.squeezePeel > 0.02 || this.squeezeDragging || this.squeezeSpringing || this.peekProgress > 0.02) &&
           !(this.squeezeRevealed || this.holeRevealed);
         const view = this.makeCard(
           card,
           Boolean(card) && (showFace || squeezingPreview),
-          squeezingPreview ? this.squeezePeel : 0
+          squeezingPreview ? Math.max(this.squeezePeel, this.peekProgress) : 0
         );
         if (visual === 0 && !seat.folded && snapshot.street !== 'WAITING') {
-          const revealed = this.squeezeRevealed || this.holeRevealed;
           const squeezing = squeezingPreview;
-          const [x, y, z] = localHoleCardAnchor(i === 0 ? 0 : 1);
+          const peel = Math.max(this.squeezePeel, this.peekProgress);
+          const pose = squeezing ? peekHolePose(i === 0 ? 0 : 1, peel) : heroHolePose(i === 0 ? 0 : 1);
           if (squeezing) {
-            const reveal = squeezeRevealPose(this.squeezePeel, z, HOLDEM3D_TABLE_FELT_Y);
-            this.placeCard(view, new THREE.Vector3(x, reveal.y, reveal.z), reveal.faceUp, (i - 0.5) * 0.08);
+            const reveal = squeezeRevealPose(peel, pose.z, HOLDEM3D_TABLE_FELT_Y);
+            this.placeCard(view, new THREE.Vector3(pose.x, Math.max(pose.y, reveal.y), pose.z), reveal.faceUp, pose.yaw);
             view.mesh.rotation.x = reveal.rotationX;
           } else {
             const faceUp = Boolean(card) && showFace;
-            this.placeCard(view, new THREE.Vector3(x, y, z), faceUp, (i - 0.5) * 0.1);
+            this.placeCard(view, new THREE.Vector3(pose.x, pose.y, pose.z), faceUp, pose.yaw);
           }
         } else {
-          const [x, y, z] = holeCardAnchor(visual);
-          const faceUp = Boolean(card) && showFace;
-          this.placeCard(
-            view,
-            new THREE.Vector3(x + (i - 0.5) * 0.042, y, z),
-            faceUp,
-            (i - 0.5) * 0.08
-          );
+          const pose = opponentHolePose(visual, i === 0 ? 0 : 1);
+          const faceUp = showFace && Boolean(seat.holeCards?.[i]);
+          this.placeCard(view, new THREE.Vector3(pose.x, pose.y, pose.z), faceUp, pose.yaw);
         }
         if (seat.folded) {
-          view.mesh.rotation.z = 0.4;
-          view.mesh.position.y -= 0.002;
+          const muck = muckPose(i);
+          this.placeCard(view, new THREE.Vector3(muck.x, muck.y, muck.z), false, muck.yaw);
         }
         this.cards.push(view);
       }
@@ -1320,15 +1343,21 @@ export class Holdem3DWorld {
       const visual = mapServerSeatToVisual(serverSeat, snapshot.youSeatIndex, maxSeats);
       if (visual > 4) return;
       if (seat.betThisRound > 0) {
-        const [x, y, z] = this.characterLayer.anchor(visual).chips;
-        this.spawnChipStack(seat.betThisRound, new THREE.Vector3(x, y, z));
+        if (visual === 0 && this.chipPushProgress >= 0 && this.chipPushProgress < 1) {
+          const push = chipPushPose(this.chipPushProgress);
+          this.spawnChipStack(seat.betThisRound, new THREE.Vector3(push.x, HOLDEM3D_TABLE_FELT_Y, push.z));
+        } else {
+          const [x, y, z] = this.characterLayer.anchor(visual).chips;
+          this.spawnChipStack(seat.betThisRound, new THREE.Vector3(x, y, z));
+        }
       }
     });
     if (snapshot.totalPot > 0) {
-      this.spawnChipStack(
-        snapshot.totalPot,
-        new THREE.Vector3(PLATE_ANCHORS.pot[0], HOLDEM3D_TABLE_FELT_Y, PLATE_ANCHORS.pot[2])
-      );
+      const pot = PLATE_ANCHORS.pot;
+      const spread = 0.034 * CHIP_DISPLAY_SCALE;
+      this.spawnChipStack(Math.ceil(snapshot.totalPot * 0.5), new THREE.Vector3(pot[0] - spread, HOLDEM3D_TABLE_FELT_Y, pot[2]));
+      this.spawnChipStack(Math.ceil(snapshot.totalPot * 0.3), new THREE.Vector3(pot[0] + spread, HOLDEM3D_TABLE_FELT_Y, pot[2] + 0.01));
+      this.spawnChipStack(Math.max(25, Math.ceil(snapshot.totalPot * 0.2)), new THREE.Vector3(pot[0], HOLDEM3D_TABLE_FELT_Y, pot[2] - spread));
     }
     if (this.buttonTemplate) {
       if (this.buttonMesh) this.scene.remove(this.buttonMesh);
@@ -1625,8 +1654,8 @@ export class Holdem3DWorld {
       visual === 0
         ? new THREE.Vector3(...localHoleCardAnchor(round === 0 ? 0 : 1))
         : (() => {
-            const [x, y, z] = this.characterLayer.anchor(visual).cards;
-            return new THREE.Vector3(x + (round - 0.5) * 0.03, y, z);
+            const pose = opponentHolePose(visual, round === 0 ? 0 : 1);
+            return new THREE.Vector3(pose.x, pose.y, pose.z);
           })();
     this.animateFlight(view, start, end, this.flightMs(380));
   }
@@ -1698,6 +1727,11 @@ export class Holdem3DWorld {
       }
       return;
     }
+    if (window.innerHeight > window.innerWidth) {
+      this.panDrag = true;
+      this.panStartX = e.clientX;
+      this.panStartYaw = getPlatePanX();
+    }
   };
 
   private onPointerMove = (e: PointerEvent) => {
@@ -1711,7 +1745,13 @@ export class Holdem3DWorld {
     }
     if (this.panDrag) {
       const dx = e.clientX - this.panStartX;
-      this.panYaw = THREE.MathUtils.clamp(this.panStartYaw + dx * 0.0035, -0.45, 0.45);
+      if (window.innerHeight > window.innerWidth) {
+        setPlatePanX(clampPlatePan(window.innerWidth, window.innerHeight, this.panStartYaw + dx));
+        this.resize();
+        window.dispatchEvent(new Event('holdem3d-plate-pan'));
+      } else {
+        this.panYaw = THREE.MathUtils.clamp(this.panStartYaw + dx * 0.0035, -0.45, 0.45);
+      }
     }
   };
 
@@ -1733,6 +1773,42 @@ export class Holdem3DWorld {
     }
     this.panDrag = false;
   };
+
+  private handsVideo(): HTMLVideoElement | null {
+    return (
+      document.querySelector<HTMLVideoElement>('[data-hands-video="webm"]') ??
+      document.querySelector<HTMLVideoElement>('[data-hands-video="rgb"]')
+    );
+  }
+
+  /** Drive the 3D card bend and the pushed chip stack from the POV hand clip clock. */
+  private syncHandClips(): void {
+    const video = this.handsVideo();
+    const clip = video?.dataset.clip || 'idle';
+    const duration = video && video.duration > 0 ? video.duration : 3.04;
+    const progress = video ? Math.max(0, Math.min(1, video.currentTime / duration)) : 0;
+    if (clip === 'peek') {
+      if (Math.abs(progress - this.peekProgress) > 0.01) {
+        this.peekProgress = progress;
+        if (this.snapshot && !this.dealing) this.layoutCards(this.snapshot);
+      }
+    } else if (this.peekProgress !== 0 && !this.squeezeDragging) {
+      this.peekProgress = 0;
+      if (this.snapshot && !this.dealing) this.layoutCards(this.snapshot);
+    }
+    if (clip === 'chip_push') {
+      this.chipPushProgress = progress;
+      const hero = this.snapshot?.seats.find((seat, idx) => {
+        if (!seat || !this.snapshot) return false;
+        return mapServerSeatToVisual(idx, this.snapshot.youSeatIndex, this.snapshot.seats.length) === 0;
+      });
+      if (hero && hero.betThisRound > 0) this.chipPushAmount = hero.betThisRound;
+      if (this.snapshot && !this.dealing) this.layoutChips(this.snapshot);
+    } else if (this.chipPushProgress >= 0) {
+      this.chipPushProgress = -1;
+      if (this.snapshot && !this.dealing) this.layoutChips(this.snapshot);
+    }
+  }
 
   private updateCamera(dt: number): void {
     if (this.sitting && this.sitT < 1) {
@@ -1821,6 +1897,7 @@ export class Holdem3DWorld {
         logHoldem3DMixer(key, clip, actor.current?.time ?? 0);
       }
     }
+    this.syncHandClips();
     if (this.squeezeSpringing) {
       this.squeezePeel = Math.max(0, this.squeezePeel - dt * 4.4);
       if (this.squeezePeel <= 0.001) {
