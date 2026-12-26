@@ -545,6 +545,11 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
           const platePx = workCtx.getImageData(0, 0, w, h);
           const state = matteStateRef.current[mask.id] ?? { prev: null };
           matteStateRef.current[mask.id] = state;
+          const clipName = video.dataset.clip || 'idle';
+          if (state.clip !== clipName) {
+            state.prev = null;
+            state.clip = clipName;
+          }
           const matted = differenceAlpha(clip.data, platePx.data, w, h, state, 14);
           if (mask.id === 'dealer' && video.dataset.clip === 'burn') {
             suppressBurnCard(matted, clip.data, w, h);

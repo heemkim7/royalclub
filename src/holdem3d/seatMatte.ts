@@ -2,6 +2,7 @@
 
 export interface MatteState {
   prev: Float32Array | null;
+  clip?: string;
 }
 
 export function differenceAlpha(
@@ -71,7 +72,79 @@ export function differenceAlpha(
     out[p + 3] = Math.round(hardened * 255);
   }
   state.prev = next;
+  solidifyPersonAlpha(out, width, height);
   return out;
+}
+
+/**
+ * A still dealer matches the plate, so |clip − plate| thins the body and the
+ * plate shows through as a second face. Close the silhouette and keep every
+ * interior pixel fully opaque. If the clip matches the plate everywhere, the
+ * mask stays empty and the plate person remains the one on screen.
+ */
+export function solidifyPersonAlpha(alpha: Uint8ClampedArray, width: number, height: number): void {
+  const count = width * height;
+  const mask = new Uint8Array(count);
+  let marked = 0;
+  for (let i = 0; i < count; i++) {
+    if (alpha[i * 4 + 3] > 18) {
+      mask[i] = 1;
+      marked += 1;
+    }
+  }
+  if (marked < 8) return;
+
+  const closed = new Uint8Array(count);
+  const radius = 3;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let hit = 0;
+      for (let oy = -radius; oy <= radius && !hit; oy++) {
+        const yy = y + oy;
+        if (yy < 0 || yy >= height) continue;
+        for (let ox = -radius; ox <= radius; ox++) {
+          const xx = x + ox;
+          if (xx < 0 || xx >= width) continue;
+          if (mask[yy * width + xx]) {
+            hit = 1;
+            break;
+          }
+        }
+      }
+      closed[y * width + x] = hit;
+    }
+  }
+
+  const background = new Uint8Array(count);
+  const stack: number[] = [];
+  const push = (x: number, y: number) => {
+    if (x < 0 || y < 0 || x >= width || y >= height) return;
+    const i = y * width + x;
+    if (background[i] || closed[i]) return;
+    background[i] = 1;
+    stack.push(i);
+  };
+  for (let x = 0; x < width; x++) {
+    push(x, 0);
+    push(x, height - 1);
+  }
+  for (let y = 0; y < height; y++) {
+    push(0, y);
+    push(width - 1, y);
+  }
+  while (stack.length) {
+    const i = stack.pop()!;
+    const x = i % width;
+    const y = (i - x) / width;
+    push(x - 1, y);
+    push(x + 1, y);
+    push(x, y - 1);
+    push(x, y + 1);
+  }
+
+  for (let i = 0; i < count; i++) {
+    if (!background[i]) alpha[i * 4 + 3] = 255;
+  }
 }
 
 /**
