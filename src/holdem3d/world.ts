@@ -2462,6 +2462,7 @@ export class Holdem3DWorld {
   private loop = (): void => {
     if (this.disposed) return;
     this.raf = requestAnimationFrame(this.loop);
+    if ((window as unknown as { __holdem3dQa?: { pauseRender?: boolean } }).__holdem3dQa?.pauseRender) return;
     const dt = this.clock.getDelta();
     const now = this.clock.elapsedTime;
     const wall = performance.now();
