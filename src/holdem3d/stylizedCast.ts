@@ -324,7 +324,8 @@ function smoothMesh(parent: THREE.Object3D, geo: THREE.BufferGeometry, material:
 function addFinger(parent: THREE.Object3D, skin: THREE.Material, name: string, x: number, lengths: number[], radius: number): THREE.Group {
   const finger = new THREE.Group();
   finger.name = name;
-  finger.position.set(x, 0.01, -0.046);
+  finger.position.set(x, 0.016, -0.046);
+  finger.rotation.z = x * 1.6;
   let cursor = finger;
   lengths.forEach((len, index) => {
     const joint = new THREE.Group();
@@ -335,7 +336,7 @@ function addFinger(parent: THREE.Object3D, skin: THREE.Material, name: string, x
     // Knuckle sits proud of the shaft so the finger reads as jointed, not a stick.
     const knuckle = smoothMesh(joint, new THREE.SphereGeometry(taper * (index === 0 ? 1.28 : 1.12), 14, 12), skin, 0, taper * 0.15, 0);
     knuckle.scale.set(1.05, 0.92, 1);
-    joint.rotation.x = 0.28 + index * 0.16;
+    joint.rotation.x = 0.42 + index * 0.22;
     cursor.add(joint);
     const next = new THREE.Group();
     next.position.z = -len;
@@ -348,10 +349,10 @@ function addFinger(parent: THREE.Object3D, skin: THREE.Material, name: string, x
 
 function handMesh(skin: THREE.Material, cuff: THREE.Material, mirror: number): THREE.Group {
   const hand = new THREE.Group();
-  const palm = smoothMesh(hand, new THREE.SphereGeometry(0.05, 24, 18), skin, 0, 0.008, -0.004);
-  palm.scale.set(1.18, 0.62, 1.22);
-  const heel = smoothMesh(hand, new THREE.SphereGeometry(0.038, 18, 14), skin, 0, 0.004, 0.034);
-  heel.scale.set(1.12, 0.58, 0.98);
+  const palm = smoothMesh(hand, new THREE.SphereGeometry(0.05, 24, 18), skin, 0, 0.012, -0.004);
+  palm.scale.set(1.16, 0.78, 1.18);
+  const heel = smoothMesh(hand, new THREE.SphereGeometry(0.038, 18, 14), skin, 0, 0.006, 0.034);
+  heel.scale.set(1.1, 0.7, 0.98);
   const thenar = smoothMesh(hand, new THREE.SphereGeometry(0.022, 14, 12), skin, mirror * 0.028, 0.006, 0.012);
   thenar.scale.set(1.15, 0.7, 1.35);
   addFinger(hand, skin, 'finger_0', -0.03, [0.03, 0.022, 0.016], 0.0102);
