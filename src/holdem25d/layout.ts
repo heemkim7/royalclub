@@ -12,6 +12,7 @@ export interface RoyalMirageLayout {
   hero: LayoutBox;
   board: LayoutBox;
   pot: LayoutBox;
+  banner: LayoutBox;
   actionBar: LayoutBox;
   opponents: LayoutBox[];
 }
@@ -46,15 +47,16 @@ export function layoutRoyalMirage(width: number, height: number, opponentCount: 
       box('opp-1', 8, 92, 84, 100),
       box('opp-2', 298, 92, 84, 100),
       box('opp-3', 300, 248, 84, 100),
-      box('opp-4', 153, 92, 84, 100),
+      box('opp-4', 153, 108, 84, 100),
     ];
     return {
       kind: 'mobile',
       dealer: box('dealer', 138, 6, 114, 86),
-      hero: box('hero', 78, 556, 234, 132),
-      board: box('board', 36, 418, 318, 96),
+      hero: box('hero', 78, 548, 234, 128),
+      board: box('board', 36, 442, 318, 88),
       pot: box('pot', 128, 378, 134, 34),
-      actionBar: box('actions', 6, 698, 378, 140),
+      banner: box('banner', 36, 412, 318, 26),
+      actionBar: box('actions', 6, 704, 378, 132),
       opponents: slots.slice(0, count === 5 ? 5 : count).map((slot, index) => ({ ...slot, id: `opp-${index}` })),
     };
   }
@@ -63,15 +65,16 @@ export function layoutRoyalMirage(width: number, height: number, opponentCount: 
     box('opp-1', 168, 78, 156, 108),
     box('opp-2', 956, 78, 156, 108),
     box('opp-3', 1110, 292, 156, 108),
-    box('opp-4', 562, 96, 156, 100),
+    box('opp-4', 562, 108, 156, 100),
   ];
   return {
     kind: 'desktop',
-    dealer: box('dealer', 548, 8, 184, 82),
-    hero: box('hero', 500, 452, 280, 150),
-    board: box('board', 390, 368, 500, 96),
-    pot: box('pot', 540, 322, 200, 38),
-    actionBar: box('actions', 16, 632, 1248, 80),
+    dealer: box('dealer', 548, 2, 184, 78),
+    hero: box('hero', 500, 456, 280, 150),
+    board: box('board', 390, 370, 500, 80),
+    pot: box('pot', 540, 328, 200, 36),
+    banner: box('banner', 390, 292, 500, 30),
+    actionBar: box('actions', 16, 620, 1248, 92),
     opponents: (count === 5 ? slots : slots.filter((_, index) => index !== 4).slice(0, count)).map((slot, index) => ({
       ...slot,
       id: `opp-${index}`,

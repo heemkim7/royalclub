@@ -13,7 +13,13 @@ test('desktop 1280x720 keeps dealer, every opponent, hero, board, and action bar
     assert.ok(box.top + box.height <= 720, `${box.id} bottom`);
   }
   assert.equal(seatBoxesOverlap(layout.opponents), false);
-  assert.ok(layout.hero.top + layout.hero.height <= layout.actionBar.top);
+  assert.ok(layout.hero.top + layout.hero.height + 10 <= layout.actionBar.top);
+  const hajun = layout.opponents[4];
+  assert.ok(hajun.top >= layout.dealer.top + layout.dealer.height + 12);
+  assert.ok(layout.banner.top + layout.banner.height <= layout.pot.top);
+  assert.ok(layout.banner.top >= hajun.top + 40);
+  assert.ok(layout.hero.top >= layout.board.top + 76 + 8);
+  assert.ok(layout.pot.top >= layout.banner.top + layout.banner.height);
 });
 
 test('mobile 390x844 keeps all six seats and the action bar fully visible', () => {

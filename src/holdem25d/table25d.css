@@ -60,7 +60,7 @@
 .rm25-felt-mark {
   position: absolute;
   left: 50%;
-  top: 46%;
+  top: 41%;
   transform: translate(-50%, -50%);
   color: rgba(228, 197, 106, 0.88);
   font-family: Cinzel, Georgia, serif;
@@ -68,6 +68,11 @@
   font-size: 22px;
   text-align: center;
   pointer-events: none;
+}
+
+.rm25-root[data-layout="mobile"] .rm25-felt-mark {
+  top: 31%;
+  font-size: 16px;
 }
 
 .rm25-shoe {
@@ -104,6 +109,11 @@
   position: relative;
   width: 58px;
   height: 58px;
+}
+
+.rm25-seat[data-seat="dealer"] .rm25-portrait-wrap {
+  width: 44px;
+  height: 44px;
 }
 
 .rm25-root[data-layout="mobile"] .rm25-portrait-wrap {
@@ -163,6 +173,21 @@
   font-variant-numeric: tabular-nums;
 }
 
+.rm25-hero .rm25-stack {
+  color: #f8e7b0;
+  font-size: 12px;
+  font-weight: 900;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+}
+
+.rm25-hero-meta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
 .rm25-badge {
   border-radius: 999px;
   padding: 1px 6px;
@@ -182,6 +207,34 @@
   justify-content: center;
   height: 46px;
   margin-top: 2px;
+}
+
+.rm25-root[data-layout="desktop"] .rm25-seat[data-top-seat="true"] .rm25-hole {
+  height: 42px;
+}
+
+.rm25-root[data-layout="desktop"] .rm25-seat[data-top-seat="true"] .rm25-hole .rm25-card {
+  width: 34px;
+  height: 48px;
+}
+
+.rm25-root[data-layout="desktop"] .rm25-seat[data-top-seat="true"] .rm25-hole .rm25-corner {
+  font-size: 10px;
+}
+
+.rm25-root[data-layout="desktop"] .rm25-seat[data-top-seat="true"] .rm25-hole .rm25-pip {
+  font-size: 16px;
+}
+
+.rm25-root[data-layout="desktop"] .rm25-seat[data-top-seat="true"] {
+  overflow: visible;
+}
+
+.rm25-root[data-layout="desktop"] .rm25-seat[data-top-seat="true"] .rm25-bet {
+  position: absolute;
+  left: calc(50% + 46px);
+  top: 86px;
+  margin-top: 0;
 }
 
 .rm25-root[data-layout="mobile"] .rm25-hole { height: 36px; }
@@ -399,6 +452,13 @@
   display: flex;
   gap: 6px;
 }
+.rm25-root[data-layout="desktop"] .rm25-actions button {
+  min-height: 32px;
+}
+.rm25-root[data-layout="desktop"] .rm25-actions {
+  gap: 3px;
+  padding: 3px;
+}
 .rm25-actions button {
   min-height: 40px;
   border: 0;
@@ -420,12 +480,13 @@
 .rm25-slider { width: 100%; accent-color: #d4af37; }
 
 .rm25-banner {
-  left: 50%;
-  top: 18%;
-  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
   z-index: 8;
   border-radius: 16px;
-  padding: 10px 16px;
+  padding: 4px 14px;
+  box-sizing: border-box;
   background: rgba(18, 12, 6, 0.9);
   border: 1px solid #f0d78c;
   color: #f0d78c;

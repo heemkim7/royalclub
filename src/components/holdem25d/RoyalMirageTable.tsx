@@ -190,7 +190,7 @@ export const RoyalMirageTable: React.FC<RoyalMirageTableProps> = ({
           <div className="rm25-rail" />
           <div className="rm25-felt">
             <div className="rm25-shoe" data-card-shoe="true" />
-            <div className="rm25-felt-mark">
+            <div className="rm25-felt-mark" hidden={Boolean(banner)}>
               ROYAL MIRAGE
               <div style={{ fontSize: 11, letterSpacing: '0.12em', marginTop: 4 }}>LAS VEGAS · HOLD'EM</div>
             </div>
@@ -221,6 +221,7 @@ export const RoyalMirageTable: React.FC<RoyalMirageTableProps> = ({
             key={row.seat.playerId}
             className={`rm25-seat ${row.seat.isTurn ? 'is-turn' : ''}`}
             data-seat={row.seat.name}
+            data-top-seat={index === 4 ? 'true' : 'false'}
             data-seat-turn={row.seat.isTurn ? 'true' : 'false'}
             style={boxStyle(place(slot))}
           >
@@ -308,13 +309,15 @@ export const RoyalMirageTable: React.FC<RoyalMirageTableProps> = ({
               );
             })}
           </div>
-          {hint && <div className="rm25-hand-pill" data-hand-pill="true">{hint}</div>}
-          <div className="rm25-stack">나 · {hero.chips.toLocaleString()}</div>
+          <div className="rm25-hero-meta">
+            {hint && <div className="rm25-hand-pill" data-hand-pill="true">{hint}</div>}
+            <div className="rm25-stack">나 · {hero.chips.toLocaleString()}</div>
+          </div>
           <ChipBet amount={hero.betThisRound} />
         </div>
       )}
 
-      {banner && <div className="rm25-banner" data-winner-banner="true">{banner}</div>}
+      {banner && <div className="rm25-banner" data-winner-banner="true" style={boxStyle(place(layout.banner))}>{banner}</div>}
 
       <div
         className={`rm25-actions ${heroTurn ? 'is-hero-turn' : ''}`}
