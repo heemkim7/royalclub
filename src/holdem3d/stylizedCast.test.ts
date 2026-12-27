@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applySeatedPose, buildFirstPersonHands, buildSeatedCharacter, castActionMs, castSeatY, hideOccludedLegs, playCastAction, updateCast, updateHands } from './stylizedCast.ts';
+import { applySeatedPose, buildFirstPersonHands, buildSeatedCharacter, castActionMs, castSeatY, clipCastBelowRail, hideOccludedLegs, playCastAction, updateCast, updateHands } from './stylizedCast.ts';
 import * as THREE from 'three';
 
 test('each seated character keeps the head on the chest above the torso', () => {
@@ -48,6 +48,18 @@ test('seated leg and foot meshes stay hidden under the table', () => {
   assert.equal(legs.visible, false);
   assert.equal(feet.visible, false);
   assert.equal(body.visible, true);
+});
+
+test('seated outfits clip everything below the rail lip', () => {
+  const root = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshBasicMaterial());
+  body.name = 'Suit_Body_3';
+  root.add(body);
+  clipCastBelowRail(root);
+  const plane = (body.material as THREE.MeshBasicMaterial).clippingPlanes?.[0];
+  assert.ok(plane, 'body material receives the rail clip');
+  assert.equal(plane!.normal.y, 1);
+  assert.ok(plane!.constant > 0.1, 'clip keeps the half-space above the rail lip');
 });
 
 test('peek lifts the left first-person hand toward the hero cards', () => {

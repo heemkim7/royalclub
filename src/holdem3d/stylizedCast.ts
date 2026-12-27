@@ -203,6 +203,24 @@ export function applyLegPose(root: THREE.Object3D): void {
   }
 }
 
+/** Drop every character fragment below the rail lip. Body meshes include the thighs and shoes. */
+export const CAST_RAIL_CLIP_Y = -0.18;
+
+export function clipCastBelowRail(root: THREE.Object3D): void {
+  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -CAST_RAIL_CLIP_Y);
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const material of mats) {
+      if (!material) continue;
+      material.clippingPlanes = [plane];
+      material.clipShadows = true;
+      material.needsUpdate = true;
+    }
+  });
+}
+
 /** Hide the separate leg and foot meshes. The table and rail then cover the seated lower body. */
 export function hideOccludedLegs(root: THREE.Object3D): void {
   root.traverse((obj) => {
@@ -412,6 +430,7 @@ export async function loadSeatedCharacter(id: CastId): Promise<CastRig> {
   dressCastMaterials(model);
   applySeatedPose(model);
   hideOccludedLegs(model);
+  clipCastBelowRail(model);
   const head = bone(model, 'Head');
   const chest = bone(model, 'Chest');
   dressAccessories(id, head, chest);

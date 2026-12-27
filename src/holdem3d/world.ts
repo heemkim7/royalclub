@@ -303,6 +303,9 @@ export class Holdem3DWorld {
     this.renderer.toneMappingExposure = 0.96;
     this.renderer.shadowMap.enabled = this.quality.shadowMapSize > 256;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Outfit meshes keep the thighs and shoes inside the body primitive, so a
+    // rail-height clip is what actually hides knees and feet beside the chairs.
+    this.renderer.localClippingEnabled = true;
     this.pixelRatio = crispPixelRatio(window.devicePixelRatio || 1, this.quality.pixelRatioCap);
     this.renderer.setPixelRatio(this.pixelRatio);
     this.camera = new THREE.PerspectiveCamera(PLATE_CAMERA.fovVerticalDeg, 1280 / 720, 0.05, 28);
