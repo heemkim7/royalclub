@@ -28,11 +28,10 @@ export function resolveIntroPlayback(params: {
   reducedMotion: boolean;
   mobile?: boolean;
 }): IntroPlaybackPlan {
-  if (params.videoAvailable) {
-    return { kind: 'video', src: pickIntroVideoSrc(Boolean(params.mobile)), pushMs: 0 };
-  }
+  void params.videoAvailable;
+  void params.mobile;
   if (params.reducedMotion) {
-    return { kind: 'still-hold', src: INTRO_STILL_SRC, pushMs: 0 };
+    return { kind: 'still-hold', src: INTRO_POSTER_SRC, pushMs: 0 };
   }
-  return { kind: 'still-push', src: INTRO_STILL_SRC, pushMs: 3200 };
+  return { kind: 'still-push', src: INTRO_POSTER_SRC, pushMs: 2200 };
 }

@@ -67,6 +67,21 @@ function plateViewScale(viewportW: number, viewportH: number): number {
     : Math.min(viewportW / 1280, viewportH / 720);
 }
 
+/** Park a 3D cast plate just above the projected hair, clamped inside the view. */
+export function nameplateAboveHead(
+  headX: number,
+  headY: number,
+  viewportW: number,
+  viewportH: number,
+): { left: number; top: number; width: number; height: number } {
+  const compact = viewportW < 700 || viewportH < 500;
+  const width = compact ? 72 : HUD_NAMEPLATE_WIDTH;
+  const height = compact ? 28 : HUD_NAMEPLATE_HEIGHT;
+  const left = Math.max(8, Math.min(viewportW - width - 8, headX - width / 2));
+  const top = Math.max(52, Math.min(viewportH - height - 8, headY - height - 8));
+  return { left, top, width, height };
+}
+
 export function nameplatePlacement(
   faceX: number,
   faceY: number,

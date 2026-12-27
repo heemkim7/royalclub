@@ -1,0 +1,8 @@
+Quaternius Ultimate Modular Men and Ultimate Modular Women
+Source: https://quaternius.com/packs/ultimatemodularcharacters.html
+        https://quaternius.com/packs/ultimatemodularwomen.html
+License: CC0 1.0 Universal (public domain)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Files in this folder are the Suit, Casual, and Casual 2 characters from those packs,
+used for the Royal Mirage 3D Hold'em cast.

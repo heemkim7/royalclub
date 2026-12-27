@@ -4,6 +4,7 @@ import {
   HUD_TAP_MIN_PX,
   HUD_TOAST_MS,
   idleHudCoverage,
+  nameplateAboveHead,
   nameplatePlacement,
   nextRaiseDrawer,
   portraitRaiseDrawerBottomPx,
@@ -63,6 +64,15 @@ test('nameplates sit beside the face and stay inside the viewport', () => {
   assert.ok(jack.top + jack.height <= 168 - 24);
   const elena = nameplatePlacement(422, 228, 1280, 800, 'left', 430, 458);
   assert.ok(elena.top + elena.height <= 228 - 48);
+});
+
+test('3D nameplates sit above the projected head', () => {
+  const plate = nameplateAboveHead(640, 220, 1280, 800);
+  assert.ok(plate.top + plate.height <= 220 - 4);
+  assert.ok(Math.abs(plate.left + plate.width / 2 - 640) < 2);
+  const edge = nameplateAboveHead(20, 40, 390, 844);
+  assert.ok(edge.left >= 8);
+  assert.ok(edge.top >= 52);
 });
 
 test('portrait raise drawer clears the hero cards', () => {

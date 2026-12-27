@@ -12,6 +12,7 @@ import {
   muckSlidePose,
   opponentBetPlate,
   potAwardPose,
+  streetBetPose,
   opponentHolePose,
   peekBend,
   peekHolePose,
@@ -28,32 +29,10 @@ test('hero hole cards sit together in a slight fan between the POV hands', () =>
   assert.ok(gap > CARD_WIDTH_M * 0.35);
   assert.ok(Math.abs(left.yaw) > 0.04 && Math.abs(right.yaw) > 0.04);
   assert.ok(left.yaw * right.yaw < 0);
-  const mid = projectFeltToPlate((left.x + right.x) / 2, (left.z + right.z) / 2);
-  const leftPlate = projectFeltToPlate(left.x, left.z);
-  // Idle index tip stays at plate x 576. The pair stays just in front of that
-  // tip, with the tip resting on the near edge.
-  assert.ok(mid.x > 612 && mid.x < 620, `hero pair x ${mid.x}`);
-  assert.ok(mid.y > 546 && mid.y < 554, `hero pair y ${mid.y}`);
-  assert.ok(leftPlate.x > 598 && leftPlate.x < 606, `left card x ${leftPlate.x}`);
-  const nearYs = [0, 1].flatMap((index) => {
-    const pose = heroHolePose(index as 0 | 1);
-    const halfL = CARD_LENGTH_M / 2;
-    const halfW = CARD_WIDTH_M / 2;
-    const c = Math.cos(pose.yaw);
-    const s = Math.sin(pose.yaw);
-    return [[-halfW, halfL], [halfW, halfL]].map(([lx, lz]) => {
-      const x = pose.x + lx * c + lz * s;
-      const z = pose.z - lx * s + lz * c;
-      return projectFeltToPlate(x, z, pose.y).y;
-    });
-  });
-  const near = Math.max(...nearYs);
-  // The near edge meets the resting index tip.
-  assert.ok(near > 568 && near < 580, `hero near edge y ${near}`);
-  const later = projectFeltToPlate(heroHolePose(0, 0.917).x, heroHolePose(0, 0.917).z);
-  // The trimmed idle hold does not move the pair.
-  assert.ok(Math.abs(later.x - leftPlate.x) < 1, `held card x ${later.x}`);
-  assert.ok(Math.abs(later.y - leftPlate.y) < 1, `held card y ${later.y}`);
+  assert.ok(left.z > 0.40 && left.z < 0.52, `hero cards sit on the near felt, z ${left.z}`);
+  assert.ok(Math.abs(left.x + right.x) < 1e-6);
+  const later = heroHolePose(0, 0.917);
+  assert.ok(Math.abs(later.x - left.x) < 1e-6 && Math.abs(later.z - left.z) < 1e-6);
 });
 
 test('opponent hole cards rest together just in front of the rail, overlapped and angled', () => {
@@ -87,6 +66,15 @@ test('a folded hole card slides across the felt into the muck', () => {
   const traveled = Math.hypot(mid.x - from.x, mid.z - from.z);
   const total = Math.hypot(to.x - from.x, to.z - from.z);
   assert.ok(traveled > total * 0.35 && traveled < total * 0.65, `mid slide traveled ${traveled} of ${total}`);
+});
+
+test('street bets slide from the betting line into the pot', () => {
+  const from = { x: -0.37, z: -0.11 };
+  const to = { x: 0, z: -0.12 };
+  const mid = streetBetPose(from, to, 0.5);
+  const traveled = Math.hypot(mid.x - from.x, mid.z - from.z);
+  const total = Math.hypot(to.x - from.x, to.z - from.z);
+  assert.ok(traveled > total * 0.35 && traveled < total * 0.65);
 });
 
 test('the pot slides across the felt to the winner', () => {
@@ -159,60 +147,15 @@ function hingedFarPlateY(index: 0 | 1, progress: number): number {
   return far.y;
 }
 
-test('peek lifts the hero pair into the left-hand pinch and bends with the clip', () => {
+test('peek lifts the hero pair with the left hand and holds the corner while peeking', () => {
   const rest = peekHolePose(0, 0);
-  const lifted = peekHolePose(0, 0.55);
+  const lifted = peekHolePose(0, 0.7);
+  assert.ok(peekHolePose(0, 0.08).peel < 0.08, 'cards stay flat at the start of the peek');
   assert.ok(lifted.peel > 0.9, `lift bend ${lifted.peel}`);
-  assert.ok(peekHolePose(0, 0.2).peel < 0.05, 'cards stay flat while the hands are still at rest');
-  assert.ok(peekHolePose(0, 1).peel < 0.05, 'bend returns flat when the hand settles');
-  const lastPeek = projectFeltToPlate(peekHolePose(0, 1).x, peekHolePose(0, 1).z);
-  assert.ok(lastPeek.x > 470 && lastPeek.x < 530, `last peek frame stays under the palm ${lastPeek.x}`);
-  assert.ok(Math.hypot(lifted.x - rest.x, lifted.z - rest.z) > 0.04);
-  const pinch = projectFeltToPlate(lifted.x, lifted.z);
-  // Peak palm sits near plate x 480. The pair stays under that palm,
-  // not out on the open felt toward the pot.
-  assert.ok(pinch.x > 458 && pinch.x < 500, `peek card x ${pinch.x}`);
-  assert.ok(pinch.y > 430 && pinch.y < 468, `peek card y ${pinch.y}`);
-  // Peak knuckles sit at plate y 424. A corner that only reaches y 414 stays
-  // hidden under the fist. The index has to clear the knuckle line by enough
-  // pixels to read, while the card body stays under the palm.
-  const farY = hingedFarPlateY(0, 0.54);
-  assert.ok(farY < pinch.y - 8, `far corner y ${farY}`);
-  assert.ok(farY < 406, `far corner does not clear the knuckles, y ${farY}`);
-  assert.ok(farY > 388, `far corner floats onto the open felt, y ${farY}`);
-  const waiting = projectFeltToPlate(peekHolePose(0, 0.22).x, peekHolePose(0, 0.22).z);
-  // The pair holds the fixed rest seat until the fist covers it.
-  assert.ok(waiting.x > 598 && waiting.x < 606, `rest card x ${waiting.x}`);
-  assert.ok(waiting.y > 546 && waiting.y < 554, `rest card y ${waiting.y}`);
-  const restPlate = projectFeltToPlate(rest.x, rest.z);
-  assert.ok(Math.hypot(projectFeltToPlate(peekHolePose(0, 0).x, peekHolePose(0, 0).z).x - restPlate.x, projectFeltToPlate(peekHolePose(0, 0).x, peekHolePose(0, 0).z).y - restPlate.y) < 2, 'pair starts on the rest pose');
-  const approach = projectFeltToPlate(peekHolePose(0, 0.22).x, peekHolePose(0, 0.22).z);
-  assert.ok(Math.abs(approach.x - restPlate.x) < 2, `approach holds the rest seat ${approach.x}`);
-  assert.ok(peekHolePose(0, 0.22).peel < 0.05, 'cards stay flat until the fist covers them');
-  const sliding = projectFeltToPlate(peekHolePose(0, 0.38).x, peekHolePose(0, 0.38).z);
-  assert.ok(sliding.x < restPlate.x - 40, `pair slides under the arriving fist ${sliding.x}`);
-  assert.ok(sliding.y > 520, `arriving pair stays down by the hand ${sliding.y}`);
-  const lowered = projectFeltToPlate(peekHolePose(0, 0.64).x, peekHolePose(0, 0.64).z);
-  // As the fist drops, the open hand covers the pair. A card right of the palm
-  // sits on the felt beside the fingers.
-  assert.ok(lowered.x > 450 && lowered.x < 500, `lowered peek x ${lowered.x}`);
-  assert.ok(lowered.y > 478 && lowered.y < 528, `lowered peek y ${lowered.y}`);
-  assert.ok(peekHolePose(0, 0.64).peel < 0.5, 'bend eases as the fist drops');
-  const settling = projectFeltToPlate(peekHolePose(0, 0.84).x, peekHolePose(0, 0.84).z);
-  assert.ok(settling.x > 440 && settling.x < 500, `settling peek x ${settling.x}`);
-  assert.ok(settling.y > 520, `settling pair stays under the hand ${settling.y}`);
-  assert.ok(peekHolePose(0, 0.84).peel < 0.2, 'corner settles with the fist');
-  const held = projectFeltToPlate(peekHolePose(1, 0.88).x, peekHolePose(1, 0.88).z);
-  assert.ok(held.x > 450 && held.x < 510, `held card stays under the open hand ${held.x}`);
-  assert.ok(held.y > 530, `held card stays down with the hand ${held.y}`);
-  const late = projectFeltToPlate(peekHolePose(0, 0.96).x, peekHolePose(0, 0.96).z);
-  assert.ok(late.x > 460 && late.x < 530, `late return stays under the palm ${late.x}`);
-  assert.ok(late.y > 540, `late return stays down with the hand ${late.y}`);
-  const almostHome = projectFeltToPlate(peekHolePose(0, 0.99).x, peekHolePose(0, 0.99).z);
-  assert.ok(almostHome.x < 530, `pair stays under the palm until idle ${almostHome.x}`);
-  const returning = projectFeltToPlate(peekHolePose(0, 0.74).x, peekHolePose(0, 0.74).z);
-  assert.ok(returning.x > 445 && returning.x < 500, `return card stays under the palm ${returning.x}`);
-  assert.ok(returning.y > 510 && returning.y < 550, `return card stays with the hand ${returning.y}`);
+  assert.ok(peekHolePose(0, 1).peel > 0.9, 'a held peek keeps the corner lifted');
+  assert.ok(lifted.y > rest.y, 'the peeked pair rises off the felt');
+  assert.ok(Math.hypot(lifted.x - rest.x, lifted.z - rest.z) < 0.04, 'the pair stays in front of the hero seat');
+  assert.ok(peekHolePose(0, 0).peel === 0, 'releasing the peek lays the pair flat');
 });
 
 test('chip push starts under the right fingers and ends on the hero bet line', () => {

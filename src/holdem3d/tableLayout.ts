@@ -88,7 +88,7 @@ export const IDLE_LEFT_INDEX_TIP = { x: 576, y: 570 } as const;
 
 export function heroHolePose(index: 0 | 1, _breathSec = 0): CardPose {
   const side = index === 0 ? -1 : 1;
-  return poseAt(HERO_REST_PLATE.x + side * 14, HERO_REST_PLATE.y, side * 0.12);
+  return { x: side * 0.024, y: CARD_REST_Y, z: 0.46, yaw: side * 0.1, peel: 0 };
 }
 
 /** Plate-space corners of a resting hero card, clockwise from the far-left edge. */
@@ -138,7 +138,7 @@ export function muckPose(index: number): CardPose {
   );
 }
 
-export const MUCK_SLIDE_MS = 480;
+export const MUCK_SLIDE_MS = 600;
 
 /** Folded hole cards stay on the felt and slide from the seat into the muck. */
 export function muckSlidePose(from: CardPose, to: CardPose, t: number): CardPose {
@@ -200,27 +200,19 @@ const PEEK_PINCH: Array<{ t: number; px: number; py: number }> = [
 ];
 
 /**
- * Corner bend follows the left fist, not the raw clip clock. The fist is highest
- * around progress 0.53–0.58, so the card corner peaks there and settles as the
- * hand comes back down.
+ * Corner bend follows the left first-person hand. The pair stays flat until the
+ * fingers reach the cards, then the corner stays lifted for as long as the peek
+ * is held. Releasing the peek returns progress to 0 and lays the pair flat.
  */
 export function peekBend(progress: number): number {
   const t = Math.max(0, Math.min(1, progress));
   const keys: Array<[number, number]> = [
     [0, 0],
-    [0.405, 0],
-    [0.42, 0.22],
-    [0.46, 0.5],
-    [0.5, 0.82],
-    [0.54, 1],
-    [0.58, 0.96],
-    // Fist drops and opens after the peak. Lay the face back under the
-    // fingers so the pair does not stand on the felt beside the hand.
-    [0.64, 0.38],
-    [0.72, 0.16],
-    [0.83, 0.06],
-    [0.92, 0.02],
-    [1, 0],
+    [0.12, 0],
+    [0.28, 0.35],
+    [0.48, 0.78],
+    [0.68, 1],
+    [1, 1],
   ];
   let i = 0;
   while (i < keys.length - 2 && keys[i + 1][0] < t) i += 1;
@@ -249,12 +241,15 @@ export function peekHolePose(index: 0 | 1, progress: number): CardPose {
   const rest = heroHolePose(index);
   // Hold the rest seat until the fist covers the pair. The last peek frame
   // stays under the palm; idle layout puts the pair back on the rest corner.
-  if (t <= 0.28) return rest;
-  const pinch = samplePath(PEEK_PINCH, t);
-  // Pair stays together under the left palm. A tight fan keeps both cards
-  // inside the fist while the hinged far corner clears the knuckle line.
+  const lift = peekBend(t);
   const side = index === 0 ? -1 : 1;
-  return poseAt(pinch.px + side * 8, pinch.py + side * 1, side * 0.05, peekBend(t), CARD_REST_Y);
+  return {
+    x: rest.x - lift * 0.01,
+    y: rest.y + lift * 0.012,
+    z: rest.z - lift * 0.02,
+    yaw: side * 0.08,
+    peel: lift,
+  };
 }
 
 /**
@@ -318,7 +313,23 @@ export function stackedChipCount(amount: number): number {
 }
 
 /** Pot sits as a tight cluster of smaller stacks, spaced by one chip diameter. */
-export const POT_AWARD_MS = 1600;
+export const POT_AWARD_MS = 900;
+
+export const STREET_BET_MS = 500;
+
+/** Street bets leave the betting line and slide into the center pot. */
+export function streetBetPose(
+  from: { x: number; z: number },
+  to: { x: number; z: number },
+  t: number,
+): { x: number; z: number } {
+  const u = Math.min(1, Math.max(0, t));
+  const eased = u * u * (3 - 2 * u);
+  return {
+    x: from.x + (to.x - from.x) * eased,
+    z: from.z + (to.z - from.z) * eased,
+  };
+}
 
 /** Showdown pot stays on the felt and slides from the center to the winner. */
 export function potAwardPose(

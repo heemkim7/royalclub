@@ -69,8 +69,27 @@ import {
   potAwardPose,
   potStackLayout,
   stackedChipCount,
+  STREET_BET_MS,
+  streetBetPose,
 } from './tableLayout.ts';
-import type { VideoBus } from './videoBus.ts';
+import {
+  buildFirstPersonHands,
+  castHipHeight,
+  castSeatY,
+  castHeadWorld,
+  loadSeatedCharacter,
+  playCastAction,
+  playHandMode,
+  updateCast,
+  updateHands,
+  type CastAction,
+  type CastId,
+  type CastRig,
+  type HandRig,
+} from './stylizedCast.ts';
+import { peekCameraPose, seatedCameraPose } from './cameraPose.ts';
+import { pokerSound } from '../utils/sound.ts';
+import { visualSeatWorld } from './seatMap.ts';
 import { pickRenderQuality, type RenderQuality } from './renderQuality.ts';
 import {
   GRADE_SHADER,
@@ -105,7 +124,7 @@ export interface Holdem3DLabel {
 
 export interface Holdem3DWorldOptions {
   canvas: HTMLCanvasElement;
-  videoBus?: VideoBus;
+  videoBus?: unknown;
   onProgress?: (ratio: number, label: string) => void;
   onLabels?: (labels: Holdem3DLabel[]) => void;
   onFps?: (fps: number) => void;
@@ -140,9 +159,10 @@ interface CardView {
 
 const CAMERA_POS = new THREE.Vector3(...PLATE_CAMERA.position);
 const LOOK_IDLE = new THREE.Vector3(...PLATE_CAMERA.lookAt);
-const LOOK_SQUEEZE = new THREE.Vector3(0, 0.02, 0.18);
-const FLOOR_POS = CAMERA_POS.clone();
-const FLOOR_LOOK = LOOK_IDLE.clone();
+const SEATED_LOOK = new THREE.Vector3(0, 0.24, -0.55);
+const FLOOR_POS = new THREE.Vector3(0, 1.78, 3.25);
+const FLOOR_LOOK = new THREE.Vector3(0, 0.28, -0.4);
+const INTRO_POS = new THREE.Vector3(0.55, 2.45, 5.6);
 
 function easeInOut(t: number): number {
   return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
@@ -189,8 +209,11 @@ export class Holdem3DWorld {
   private panStartX = 0;
   private panStartYaw = 0;
   private panHoldUntil = 0;
+  private portraitLookX = 0;
   private sitT = 1;
   private sitting = false;
+  private floorView = true;
+  private floorT = 0;
   private lookTarget = LOOK_IDLE.clone();
   private fpsFrames = 0;
   private fpsTime = 0;
@@ -219,7 +242,15 @@ export class Holdem3DWorld {
   private chipMaps: ReturnType<typeof buildChipMaps> | null = null;
   private gradePass: ShaderPass | null = null;
   private lutTexture: THREE.Data3DTexture | null = null;
-  private videoBus: VideoBus | null = null;
+  private cast = new Map<string, CastRig>();
+  private handsRig: HandRig | null = null;
+  private streetGather: {
+    t0: number;
+    bets: Array<{ amount: number; x: number; z: number }>;
+  } | null = null;
+  private pointerX = 0;
+  private pointerY = 0;
+  private heroActionKey = '';
   private pendingRelease: { clip: string; resolve: () => void } | null = null;
   private dealtKeys = new Set<string>();
   private muckSlides: Array<{
@@ -238,37 +269,40 @@ export class Holdem3DWorld {
     this.onFps = opts.onFps;
     this.onVisualIdle = opts.onVisualIdle;
     this.onProgress = opts.onProgress;
-    this.videoBus = opts.videoBus ?? null;
-    this.videoBus?.onRelease((clip) => {
-      if (this.pendingRelease?.clip === clip) {
-        const done = this.pendingRelease.resolve;
-        this.pendingRelease = null;
-        done();
-      }
-    });
+    const previewGl = document.createElement('canvas').getContext('webgl');
+    const previewInfo = previewGl?.getExtension('WEBGL_debug_renderer_info');
+    const previewName = previewInfo && previewGl ? String(previewGl.getParameter(previewInfo.UNMASKED_RENDERER_WEBGL)) : '';
+    const softwareGl = /llvmpipe|swiftshader|software/i.test(previewName);
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
-      antialias: true,
-      alpha: true,
+      antialias: !softwareGl,
+      alpha: false,
       powerPreference: 'high-performance',
     });
-    this.renderer.setClearColor(0x000000, 0);
+    this.renderer.setClearColor(0x120c08, 1);
     this.quality = pickRenderQuality({
       width: window.innerWidth,
       height: window.innerHeight,
       deviceMemoryGb: (navigator as Navigator & { deviceMemory?: number }).deviceMemory,
     });
+    const gl = this.renderer.getContext();
+    const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+    const rendererName = debugInfo ? String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL)) : '';
+    if (/llvmpipe|swiftshader|software/i.test(rendererName)) {
+      this.quality = { ...this.quality, tier: 'low', bloom: false, shadowMapSize: 256, pixelRatioCap: 0.42, contactShadows: false };
+    }
     this.characterLayer = new CallbackCharacterLayer((seat, clip) => this.playSeatClip(seat, clip));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.AgXToneMapping;
     this.renderer.toneMappingExposure = 0.96;
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = this.quality.shadowMapSize > 256;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.pixelRatio = Math.min(window.devicePixelRatio || 1, this.quality.pixelRatioCap);
     this.renderer.setPixelRatio(this.pixelRatio);
-    this.camera = new THREE.PerspectiveCamera(PLATE_CAMERA.fovVerticalDeg, 1280 / 720, 0.05, 20);
+    this.camera = new THREE.PerspectiveCamera(PLATE_CAMERA.fovVerticalDeg, 1280 / 720, 0.05, 28);
     this.camera.position.copy(CAMERA_POS);
     this.camera.lookAt(LOOK_IDLE);
+    this.scene.add(this.camera);
 
     this.draco = new DRACOLoader();
     this.draco.setDecoderPath('/3d/draco/');
@@ -300,35 +334,43 @@ export class Holdem3DWorld {
       });
 
     this.onProgress?.(0.04, '텍스처');
-    const [atlas, back] = await Promise.all([
+    const [atlas, back, felt, bump, lightmap, backdrop] = await Promise.all([
       loadTex(CARD_ATLAS_SRC, true),
       loadTex('/3d/textures/card_back_art.webp', true),
+      loadTex('/3d/textures/felt_albedo.webp', true),
+      loadTex('/3d/textures/felt_bump.webp', false),
+      loadTex('/3d/textures/felt_baked_lightmap.webp', false),
+      loadTex('/3d/textures/casino_backdrop_warm.webp', true),
     ]);
     this.atlas = atlas;
     this.cardBack = back;
     atlas.wrapS = atlas.wrapT = THREE.ClampToEdgeWrapping;
     back.wrapS = back.wrapT = THREE.ClampToEdgeWrapping;
-    const felt = atlas;
-    const bump = atlas;
-    const lightmap = atlas;
-    const backdrop = atlas;
+    felt.wrapS = felt.wrapT = THREE.ClampToEdgeWrapping;
+    lightmap.wrapS = lightmap.wrapT = THREE.ClampToEdgeWrapping;
+    // GLTF UVs already face the seated camera. The loader default flip turns
+    // ROYAL MIRAGE upside down.
+    felt.flipY = false;
+    bump.flipY = false;
+    lightmap.flipY = false;
+    felt.needsUpdate = true;
+    bump.needsUpdate = true;
+    lightmap.needsUpdate = true;
 
-    const plate = await loadTex(PLATE_SRC, true);
     const plateCanvas = document.createElement('canvas');
     plateCanvas.width = 1024;
     plateCanvas.height = 512;
     const plateCtx = plateCanvas.getContext('2d');
-    if (plateCtx && plate.image) plateCtx.drawImage(plate.image as CanvasImageSource, 0, 0, 1024, 512);
+    if (plateCtx && backdrop.image) plateCtx.drawImage(backdrop.image as CanvasImageSource, 0, 0, 1024, 512);
     const plateTex = new THREE.CanvasTexture(plateCanvas);
     plateTex.colorSpace = THREE.SRGBColorSpace;
     plateTex.mapping = THREE.EquirectangularReflectionMapping;
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const env = pmrem.fromEquirectangular(plateTex).texture;
     this.scene.environment = env;
-    this.scene.background = null;
+    this.scene.background = new THREE.Color(0x140e0a);
     pmrem.dispose();
     plateTex.dispose();
-    plate.dispose();
 
     this.paperMaps = buildPaperGrain(this.quality);
     this.chipMaps = buildChipMaps(this.quality);
@@ -355,15 +397,63 @@ export class Holdem3DWorld {
     const faceFill = new THREE.PointLight(0xffe2c0, 0.52, 3.2, 1.6);
     faceFill.position.set(0, 1.35, -0.15);
     this.scene.add(faceFill);
+    const handFill = new THREE.PointLight(0xffe6c8, 0.85, 1.6, 1.4);
+    handFill.position.set(0, 0.42, 0.72);
+    this.scene.add(handFill);
     this.feltMaps = { felt, bump, lightmap, backdrop };
 
-    const critical: Array<[string, string]> = [['props', '/3d/glb/props.glb']];
-    await this.loadCharacterBatch(critical, felt, bump, lightmap, backdrop, 0.12, 0.7);
-    // Transparent plate pass: the composer clears opaque and would hide the video table.
-    this.composer = null;
+    const critical: Array<[string, string]> = [
+      ['env', '/3d/glb/casino_env.glb'],
+      ['props', '/3d/glb/props.glb'],
+    ];
+    await this.loadCharacterBatch(critical, felt, bump, lightmap, backdrop, 0.12, 0.62);
+    await this.spawnStylizedCast();
+    if (this.quality.bloom) this.setupComposer();
+    else this.composer = null;
     this.secondaryLoaded = true;
     this.onProgress?.(1, '완료');
     this.loop();
+  }
+
+  private async spawnStylizedCast(): Promise<void> {
+    const seats: Array<{ key: string; id: CastId; visual: number }> = [
+      { key: 'dealer', id: 'sophia', visual: -1 },
+      { key: 'marcus', id: 'marcus', visual: 1 },
+      { key: 'elena', id: 'elena', visual: 2 },
+      { key: 'minsu', id: 'minsu', visual: 3 },
+      { key: 'jack', id: 'jack', visual: 4 },
+    ];
+    const rigs = await Promise.all(seats.map((seat) => loadSeatedCharacter(seat.id)));
+    seats.forEach((seat, index) => {
+      const rig = rigs[index];
+      const scale = seat.visual < 0 ? 1 : 0.96;
+      const model = rig.root.getObjectByName(seat.id);
+      if (model) {
+        model.scale.setScalar(scale);
+        model.position.y = -castHipHeight(seat.id) * scale;
+      }
+      // Chair seat sits under the hips. Hands land on the rail, bodies stay behind it.
+      if (seat.visual < 0) {
+        rig.root.position.set(0, castSeatY(seat.id) + 0.08, -1.22);
+        rig.root.rotation.y = 0;
+      } else {
+        const pose = visualSeatWorld(seat.visual);
+        const x = pose.position[0] * 1.04;
+        const z = pose.position[2] * 1.4;
+        rig.root.position.set(x, castSeatY(seat.id) + 0.09 + (seat.id === 'elena' ? 0.03 : 0), z);
+        // Quaternius modular rigs face local +Z. Point that axis at the table center.
+        rig.root.rotation.y = Math.atan2(-x, -z);
+      }
+      rig.root.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.isMesh && this.quality.tier === 'low') mesh.castShadow = false;
+      });
+      this.scene.add(rig.root);
+      this.cast.set(seat.key, rig);
+    });
+    const hands = buildFirstPersonHands();
+    this.scene.add(hands.root);
+    this.handsRig = hands;
   }
 
   private async loadCharacterBatch(
@@ -451,6 +541,9 @@ export class Holdem3DWorld {
     });
     if (keyName === 'env') {
       this.dressEnvironment(root, felt, bump, lightmap, backdrop);
+      // The authored felt sits at y=0.822. Drop the room so cards and chips
+      // stay on the same felt plane the seat anchors already use.
+      root.position.y = -0.822;
       this.scene.add(root);
     } else if (keyName === 'props') {
       this.propsRoot = root;
@@ -468,6 +561,7 @@ export class Holdem3DWorld {
   }
 
   startSitDown(): void {
+    this.floorView = false;
     this.sitting = true;
     this.sitT = 0;
   }
@@ -516,17 +610,19 @@ export class Holdem3DWorld {
   }
 
   resize(): void {
-    const fit = fitPlate(window.innerWidth, window.innerHeight);
+    const width = Math.max(1, window.innerWidth);
+    const height = Math.max(1, window.innerHeight);
     this.canvas.style.position = 'absolute';
-    this.canvas.style.left = `${fit.left}px`;
-    this.canvas.style.top = `${fit.top}px`;
-    this.canvas.style.width = `${fit.width}px`;
-    this.canvas.style.height = `${fit.height}px`;
-    this.camera.aspect = 1280 / 720;
-    this.camera.fov = PLATE_CAMERA.fovVerticalDeg;
+    this.canvas.style.left = '0px';
+    this.canvas.style.top = '0px';
+    this.canvas.style.width = `${width}px`;
+    this.canvas.style.height = `${height}px`;
+    this.camera.aspect = width / height;
+    const peekingNow = this.peekProgress > 0.02 || this.squeezeDragging;
+    this.camera.fov = peekingNow ? peekCameraPose(width, height).fov : seatedCameraPose(width, height).fov;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(fit.width, fit.height, false);
-    this.composer?.setSize(fit.width, fit.height);
+    this.renderer.setSize(width, height, false);
+    this.composer?.setSize(width, height);
   }
 
   dispose(): void {
@@ -1169,7 +1265,7 @@ export class Holdem3DWorld {
     for (let i = 0; i < 2; i++) {
       const view = this.makeCard(null, false);
       view.muckVisual = visual;
-      const start = opponentHolePose(visual, i === 0 ? 0 : 1);
+      const start = visual === 0 ? heroHolePose(i === 0 ? 0 : 1) : opponentHolePose(visual, i === 0 ? 0 : 1);
       const dest = muckPose(visual * 2 + i);
       this.placeCard(view, new THREE.Vector3(start.x, HOLDEM3D_CARD_REST_Y, start.z), false, start.yaw);
       this.cards.push(view);
@@ -1185,6 +1281,11 @@ export class Holdem3DWorld {
     const next = Math.min(1, (performance.now() - this.potAward.t0) / POT_AWARD_MS);
     if (Math.abs(next - this.potAward.progress) < 0.001 && next < 1) return;
     this.potAward.progress = next;
+    this.layoutChips(this.snapshot);
+  }
+
+  private tickStreetGather(): void {
+    if (!this.streetGather || !this.snapshot) return;
     this.layoutChips(this.snapshot);
   }
 
@@ -1302,8 +1403,36 @@ export class Holdem3DWorld {
     mesh.material = Array.isArray(mesh.material) ? next : next[0];
   }
 
+  private castKey(seat: number): string | null {
+    if (seat < 0) return 'dealer';
+    if (seat === 0) return null;
+    return this.actorKeyForVisual(seat);
+  }
+
   private playSeatClip(seat: number, clip: string): void {
-    this.videoBus?.play(seat, normalizeSeatClip(clip));
+    const normalized = normalizeSeatClip(clip);
+    if (seat === 0) {
+      if (!this.handsRig) return;
+      if (normalized === 'peek' || normalized === 'squeeze_peek') {
+        playHandMode(this.handsRig, 'peek');
+        pokerSound.playCardSlideSqueeze(0.7);
+      } else if (normalized === 'chip_push') {
+        playHandMode(this.handsRig, 'chip_push');
+        pokerSound.playChipBet(false, 0);
+      } else if (normalized === 'check') {
+        playHandMode(this.handsRig, 'check');
+        pokerSound.playTableKnock(0);
+      } else if (normalized === 'fold') {
+        playHandMode(this.handsRig, 'fold');
+        pokerSound.playFoldMuck(0);
+      }
+      return;
+    }
+    const key = this.castKey(seat);
+    const rig = key ? this.cast.get(key) : undefined;
+    if (!rig) return;
+    const action = normalized as CastAction;
+    playCastAction(rig, action);
   }
 
   private waitForRelease(clip: string, fallbackMs: number): Promise<void> {
@@ -1316,9 +1445,7 @@ export class Holdem3DWorld {
         resolve();
       };
       this.pendingRelease = { clip, resolve: finish };
-      // The video clock owns the release. A short timeout used to spawn the card
-      // before the fingertip frame, so the card was already on the felt at release.
-      window.setTimeout(finish, Math.max(fallbackMs, 6000));
+      window.setTimeout(finish, Math.min(Math.max(fallbackMs, 420), 900));
     });
   }
 
@@ -1387,7 +1514,7 @@ export class Holdem3DWorld {
             });
       const cards = seat.holeCards && (showFace || visual === 0) ? seat.holeCards : [null, null];
       const count = Math.max(seat.cardCount, cards.length);
-      if (seat.folded && visual !== 0) {
+      if (seat.folded && visual >= 0) {
         // The slide owns these cards until they reach the tray. Snapping them
         // here made a fold look like the pair vanished.
         if (this.muckSlides.some((slide) => slide.visual === visual)) return;
@@ -1472,6 +1599,15 @@ export class Holdem3DWorld {
         }
       }
     });
+    if (this.streetGather) {
+      const t = Math.min(1, (performance.now() - this.streetGather.t0) / STREET_BET_MS);
+      const pot = PLATE_ANCHORS.pot;
+      for (const bet of this.streetGather.bets) {
+        const pose = streetBetPose({ x: bet.x, z: bet.z }, { x: pot[0], z: pot[2] }, t);
+        this.spawnChipStack(bet.amount, new THREE.Vector3(pose.x, HOLDEM3D_TABLE_FELT_Y, pose.z));
+      }
+      if (t >= 1) this.streetGather = null;
+    }
     if (snapshot.totalPot > 0) {
       const pot = PLATE_ANCHORS.pot;
       const award = this.potAward;
@@ -1524,6 +1660,21 @@ export class Holdem3DWorld {
       if (!this.dealing) void this.flushBoardDeal();
     }
 
+    if (prev && snapshot.street !== prev.street && snapshot.street !== 'SHOWDOWN') {
+      const bets: Array<{ amount: number; x: number; z: number }> = [];
+      prev.seats.forEach((seat, serverSeat) => {
+        if (!seat || seat.betThisRound <= 0) return;
+        const visual = mapServerSeatToVisual(serverSeat, prev.youSeatIndex, prev.seats.length);
+        if (visual > 4) return;
+        const [x, , z] = this.characterLayer.anchor(visual).chips;
+        bets.push({ amount: seat.betThisRound, x, z });
+      });
+      if (bets.length > 0) {
+        this.streetGather = { t0: performance.now(), bets };
+        pokerSound.playChipSweep();
+      }
+    }
+
     const handChanged = !prev || snapshot.handNumber !== prev.handNumber;
     for (const reaction of seatReactions({
       dealing: this.dealing,
@@ -1539,7 +1690,17 @@ export class Holdem3DWorld {
       this.characterLayer.play(reaction.visual, reaction.clip);
     }
 
-    if (snapshot.street === 'SHOWDOWN' && prev && prev.street !== 'SHOWDOWN') {
+    const hero = snapshot.youSeatIndex >= 0 ? snapshot.seats[snapshot.youSeatIndex] : null;
+    if (hero?.lastAction && !handChanged) {
+      const key = `${snapshot.handNumber}:${hero.lastAction}:${hero.lastActionAmount}`;
+      if (key !== this.heroActionKey) {
+        this.heroActionKey = key;
+        if (hero.lastAction === 'CHECK') this.characterLayer.play(0, 'check');
+        if (hero.lastAction === 'FOLD') this.characterLayer.play(0, 'fold');
+      }
+    }
+
+    if (snapshot.street === 'SHOWDOWN' && this.potAward == null && (!prev || prev.street !== 'SHOWDOWN' || prev.handNumber !== snapshot.handNumber)) {
       this.squeezePeel = 0;
       this.squeezeDragging = false;
       this.squeezeSpringing = false;
@@ -1556,6 +1717,7 @@ export class Holdem3DWorld {
         ? { x: PLATE_ANCHORS.myChips[0], z: PLATE_ANCHORS.myChips[2] }
         : { x: chipBetAnchor(winnerVisual)[0], z: chipBetAnchor(winnerVisual)[2] };
       this.potAward = { t0: performance.now(), toX: dest.x, toZ: dest.z, progress: 0 };
+      pokerSound.playChipSweep();
     }
 
     if (!this.dealing && !this.pendingBoard) {
@@ -1615,6 +1777,7 @@ export class Holdem3DWorld {
     await this.waitForRelease(clip, Math.round((release?.releaseTime ?? 1.4) * 1000) + 400);
     if (this.disposed || gen !== this.dealGen) return;
     this.noteSpawn(clip, release?.releasePoint ?? [0, 0, -0.31]);
+    pokerSound.playCardDeal(round, visual === 1 || visual === 2 ? -0.4 : visual === 0 ? 0 : 0.4);
     this.flyCardToSeat(visual, round, release?.releasePoint ?? [0, 0, -0.31]);
     // Count only unheld time so a QA freeze cannot start the next pitch mid-flight.
     await this.waitUnheld(this.flightMs(480));
@@ -1911,9 +2074,12 @@ export class Holdem3DWorld {
       const dx = e.clientX - this.squeezeStartX;
       const dyUp = this.squeezeStartY - e.clientY;
       this.squeezePeel = computeSlidePeel(dx, dyUp, 90);
-      this.lookTarget.lerp(LOOK_SQUEEZE, 0.2);
+      this.peekProgress = Math.max(this.peekProgress, this.squeezePeel);
+      if (this.snapshot) this.layoutCards(this.snapshot);
       return;
     }
+    this.pointerX = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+    this.pointerY = -((e.clientY / Math.max(1, window.innerHeight)) * 2 - 1);
     if (this.panDrag) {
       const dx = e.clientX - this.panStartX;
       if (window.innerHeight > window.innerWidth) {
@@ -1939,27 +2105,11 @@ export class Holdem3DWorld {
         this.squeezeSpringing = true;
         this.peekRevealPending = false;
       }
-      this.lookTarget.copy(LOOK_IDLE);
+      this.lookTarget.copy(SEATED_LOOK);
       if (this.snapshot) this.layoutCards(this.snapshot);
     }
     this.panDrag = false;
   };
-
-  private handsVideo(): HTMLVideoElement | null {
-    return (
-      document.querySelector<HTMLVideoElement>('[data-hands-video="webm"]') ??
-      document.querySelector<HTMLVideoElement>('[data-hands-video="rgb"]')
-    );
-  }
-
-  /** Prefer the file that is actually loaded. The clip flag can lag the source. */
-  private handsClip(video: HTMLVideoElement | null): string {
-    const src = video?.currentSrc || video?.getAttribute('src') || '';
-    if (src.includes('pov_hands_peek')) return 'peek';
-    if (src.includes('pov_hands_chip_push')) return 'chip_push';
-    if (src.includes('pov_hands_idle')) return 'idle';
-    return video?.dataset.clip || 'idle';
-  }
 
   private finishPeekReveal(): void {
     this.peekRevealPending = false;
@@ -1968,75 +2118,48 @@ export class Holdem3DWorld {
     this.canvas.dispatchEvent(new CustomEvent('holdem3d-reveal'));
   }
 
-  /** Drive the 3D card bend and the pushed chip stack from the POV hand clip clock. */
+  /** Drive peek cards and the chip push from the 3D hand clock. */
   private syncHandClips(): void {
-    const video = this.handsVideo();
-    const clip = this.handsClip(video);
-    const duration = video && video.duration > 0 ? video.duration : 3.04;
-    const progress = video ? Math.max(0, Math.min(1, video.currentTime / duration)) : 0;
-    // Hands stay above the felt so the fist covers the peeked cards and the
-    // pushing fingers stay in front of the chip stack.
     this.canvas.style.zIndex = '2';
-    if (clip === 'idle' && video) {
-      const breath = video.currentTime;
-      if (Math.abs(breath - this.idleBreathSec) > 0.015) {
-        this.idleBreathSec = breath;
-        this.syncHeroBreath();
-      }
-    } else if (this.idleBreathSec !== 0) {
-      this.idleBreathSec = 0;
-      this.syncHeroBreath();
-    }
-    if (clip === 'peek') {
-      if (Math.abs(progress - this.peekProgress) > 0.01) {
-        this.peekProgress = progress;
-        // Keep the pair under the fist until the hand has set it back down.
-        // Reveal when the clip ends and the idle hand is back on the corner.
-        // Revealing earlier parked the faces on the rest seat beside a hand
-        // that had not returned yet.
-        if (this.snapshot) this.layoutCards(this.snapshot);
-      }
-    } else if (this.peekProgress !== 0 && !this.squeezeDragging) {
-      // The clip flag can flip to idle while the returning palm is still left
-      // of the rest seat. Keep the pair under that palm until the idle hand
-      // is back over the rest corner.
-      const idleReady = clip === 'idle' && Boolean(video && video.readyState >= 2 && video.currentTime >= 0.05);
-      if (!idleReady) {
-        this.peekProgress = Math.max(this.peekProgress, 0.99);
-        if (this.snapshot) this.layoutCards(this.snapshot);
-      } else {
-        this.peekProgress = 0;
-        if (this.peekRevealPending) this.finishPeekReveal();
-        if (this.snapshot) this.layoutCards(this.snapshot);
-      }
-    }
-    if (clip === 'chip_push') {
-      this.chipPushProgress = progress;
+    if (this.handsRig?.mode === 'chip_push') {
+      this.chipPushProgress = Math.min(1, this.handsRig.modeT / 0.85);
       const hero = this.snapshot?.seats.find((seat, idx) => {
         if (!seat || !this.snapshot) return false;
         return mapServerSeatToVisual(idx, this.snapshot.youSeatIndex, this.snapshot.seats.length) === 0;
       });
       if (hero && hero.betThisRound > 0) this.chipPushAmount = hero.betThisRound;
-      // Keep the stack under the fingers even if the street ends and the dealer
-      // starts the next pitch before the push clip finishes.
       if (this.snapshot) this.layoutChips(this.snapshot);
-    } else if (this.chipPushProgress >= 0) {
-      this.chipPushProgress = -1;
-      if (this.snapshot) this.layoutChips(this.snapshot);
+      if (this.chipPushProgress >= 1) {
+        this.chipPushProgress = -1;
+        playHandMode(this.handsRig, 'idle');
+      }
+    } else if (this.peekProgress >= 0.99 && this.peekRevealPending && !this.squeezeDragging) {
+      this.peekProgress = 0;
+      this.finishPeekReveal();
+      if (this.handsRig) playHandMode(this.handsRig, 'idle');
+      if (this.snapshot) this.layoutCards(this.snapshot);
     }
   }
 
-  /** Portrait cover-crop hides the side seats. Ease the plate toward whoever is acting. */
+  /** Portrait is narrow. Ease the seated camera toward whoever is acting. */
   private updatePortraitPan(dt: number): void {
-    if (typeof window === 'undefined' || window.innerHeight <= window.innerWidth) return;
+    if (typeof window === 'undefined' || window.innerHeight <= window.innerWidth) {
+      this.portraitLookX += (0 - this.portraitLookX) * Math.min(1, dt * 2.4);
+      return;
+    }
     if (this.panDrag || performance.now() < this.panHoldUntil) return;
-    const target = this.portraitPanTarget();
-    const current = getPlatePanX();
-    const next = current + (target - current) * Math.min(1, dt * 2.4);
-    if (Math.abs(next - current) < 0.2 && Math.abs(target - current) < 0.2) return;
-    setPlatePanX(clampPlatePan(window.innerWidth, window.innerHeight, next));
-    this.resize();
-    window.dispatchEvent(new Event('holdem3d-plate-pan'));
+    let target = 0;
+    if (this.snapshot) {
+      const acting = this.snapshot.seats.findIndex((seat) => seat?.isTurn);
+      if (acting >= 0) {
+        const visual = mapServerSeatToVisual(acting, this.snapshot.youSeatIndex, this.snapshot.seats.length);
+        if (visual === 1) target = -0.16;
+        else if (visual === 2) target = -0.08;
+        else if (visual === 3) target = 0.08;
+        else if (visual === 4) target = 0.16;
+      }
+    }
+    this.portraitLookX += (target - this.portraitLookX) * Math.min(1, dt * 2.4);
   }
 
   private portraitPanTarget(): number {
@@ -2054,23 +2177,78 @@ export class Holdem3DWorld {
       this.sitT = Math.min(1, this.sitT + dt / 1.55);
       if (this.sitT >= 1) this.sitting = false;
     }
-    this.camera.position.copy(CAMERA_POS);
-    this.camera.lookAt(LOOK_IDLE);
+    const now = this.clock.elapsedTime;
+    const sit = easeInOut(this.sitT);
+    const breath = Math.sin(now * 1.35) * 0.008;
+    const from = new THREE.Vector3(0, 1.7, 2.8);
+    const portrait = window.innerHeight > window.innerWidth;
+    const seatedPose = seatedCameraPose(window.innerWidth, window.innerHeight);
+    const seated = new THREE.Vector3(seatedPose.x, seatedPose.y, seatedPose.z);
+    this.camera.position.lerpVectors(from, seated, sit);
+    const peeking = this.peekProgress > 0.02 || this.squeezeDragging;
+    if (peeking) {
+      const peekAmt = Math.min(1, Math.max(this.peekProgress, this.squeezePeel));
+      const peekPose = peekCameraPose(window.innerWidth, window.innerHeight);
+      this.camera.position.lerp(new THREE.Vector3(peekPose.x, peekPose.y, peekPose.z), peekAmt * 0.35);
+    }
+    this.camera.position.y += breath;
+    this.camera.position.x += this.pointerX * 0.035 + (portrait ? this.portraitLookX : 0);
+    this.camera.position.y += this.pointerY * 0.02;
+
+    if (this.floorView) {
+      this.floorT = Math.min(1, this.floorT + dt / 2.2);
+      const u = easeInOut(this.floorT);
+      this.camera.position.lerpVectors(INTRO_POS, FLOOR_POS, u);
+      this.camera.position.x += this.pointerX * 0.04;
+      this.camera.position.y += this.pointerY * 0.02;
+      this.lookTarget.lerp(FLOOR_LOOK, Math.min(1, dt * 3));
+      this.camera.lookAt(this.lookTarget);
+      return;
+    }
+    const look = new THREE.Vector3(seatedPose.lookX, seatedPose.lookY, seatedPose.lookZ);
+    if (peeking) {
+      const peekPose = peekCameraPose(window.innerWidth, window.innerHeight);
+      look.set(peekPose.lookX, peekPose.lookY, peekPose.lookZ);
+    } else if (this.snapshot?.street === 'SHOWDOWN') {
+      look.z += 0.04;
+    } else if (this.snapshot) {
+      const acting = this.snapshot.seats.findIndex((seat) => seat?.isTurn);
+      if (acting >= 0) {
+        const visual = mapServerSeatToVisual(acting, this.snapshot.youSeatIndex, this.snapshot.seats.length);
+        if (visual > 0) {
+          const pose = visualSeatWorld(visual);
+          look.x += pose.position[0] * 0.04;
+        }
+      }
+    }
+    look.x += this.pointerX * 0.04;
+    look.y += this.pointerY * 0.02;
+    this.lookTarget.lerp(look, Math.min(1, dt * 2.4));
+    this.camera.lookAt(this.lookTarget);
+    const nextFov = peeking ? peekCameraPose(window.innerWidth, window.innerHeight).fov : seatedPose.fov;
+    if (Math.abs(this.camera.fov - nextFov) > 0.05) {
+      this.camera.fov += (nextFov - this.camera.fov) * Math.min(1, dt * 4);
+      this.camera.updateProjectionMatrix();
+    }
   }
 
   private projectLabels(): void {
     if (!this.snapshot || !this.onLabels) return;
     const labels: Holdem3DLabel[] = [];
-    const fit = fitPlate(window.innerWidth, window.innerHeight);
     this.snapshot.seats.forEach((seat, idx) => {
       if (!seat) return;
       const visual = mapServerSeatToVisual(idx, this.snapshot!.youSeatIndex, this.snapshot!.seats.length);
       if (visual <= 0 || visual > 4) return;
-      const mask = SEAT_MASKS.find((item) => item.visualIndex === visual);
-      const face = mask ? mask.face : ([640, 180] as [number, number]);
-      const point = platePointToView(face[0], face[1], fit);
-      const rail = SEAT_RAILS[visual] ?? face;
-      const railPoint = platePointToView(rail[0], rail[1], fit);
+      const key = this.actorKeyForVisual(visual);
+      const rig = key ? this.cast.get(key) : undefined;
+      const head = rig ? castHeadWorld(rig) : new THREE.Vector3();
+      head.y += window.innerHeight > window.innerWidth ? 0.52 : 0.18;
+      const projected = head.project(this.camera);
+      const point = {
+        x: (projected.x * 0.5 + 0.5) * window.innerWidth,
+        y: (-projected.y * 0.5 + 0.5) * window.innerHeight,
+      };
+      const railPoint = { x: point.x, y: point.y + 36 };
       labels.push({
         id: seat.playerId,
         x: point.x,
@@ -2086,6 +2264,20 @@ export class Holdem3DWorld {
         side: visual <= 2 ? 'left' : 'right',
       });
     });
+    labels.sort((a, b) => a.x - b.x);
+    const minGap = window.innerWidth < 500 ? 78 : 108;
+    for (let i = 1; i < labels.length; i++) {
+      const gap = labels[i].x - labels[i - 1].x;
+      if (gap < minGap) {
+        const push = (minGap - gap) / 2;
+        labels[i - 1].x -= push;
+        labels[i].x += push;
+      }
+    }
+    for (const label of labels) {
+      label.x = Math.min(window.innerWidth - 52, Math.max(52, label.x));
+      label.y = Math.min(window.innerHeight - 120, Math.max(72, label.y));
+    }
     this.onLabels(labels);
     const qa = window as unknown as {
       __holdem3dQa?: {
@@ -2139,25 +2331,38 @@ export class Holdem3DWorld {
     this.raf = requestAnimationFrame(this.loop);
     const dt = this.clock.getDelta();
     const now = this.clock.elapsedTime;
-    for (const [key, actor] of this.actors) {
-      actor.mixer?.update(dt);
-      if (!actor.eyesAligned && this.sitT >= 0.98) {
-        actor.root.updateMatrixWorld(true);
-        this.alignEyeIrises(actor.root);
-        actor.eyesAligned = true;
+    const actingVisual = (() => {
+      if (!this.snapshot) return -1;
+      const acting = this.snapshot.seats.findIndex((seat) => seat?.isTurn);
+      if (acting < 0) return -1;
+      return mapServerSeatToVisual(acting, this.snapshot.youSeatIndex, this.snapshot.seats.length);
+    })();
+    for (const [key, rig] of this.cast) {
+      const visual = key === 'dealer' ? -1 : key === 'marcus' ? 1 : key === 'elena' ? 2 : key === 'minsu' ? 3 : 4;
+      let lookYaw = 0;
+      let lookPitch = -0.04;
+      if (visual > 0 && actingVisual > 0 && actingVisual !== visual) {
+        lookYaw = actingVisual < visual ? 0.28 : -0.28;
+      } else if (visual > 0 && actingVisual === 0) {
+        lookPitch = -0.16;
       }
-      const actionDone =
-        actor.current &&
-        actor.current !== actor.idle &&
-        (actor.current.paused || !actor.current.isRunning() || actor.current.time >= actor.current.getClip().duration - 0.02);
-      if (actionDone) {
-        this.playIdle(key, 'watchdog-action');
-      } else if (actor.idle && (!actor.current || actor.current === actor.idle) && !actor.idle.isRunning()) {
-        this.playIdle(key, 'watchdog');
-      } else if (!actor.current && actor.idle) {
-        this.playIdle(key, 'watchdog-missing');
+      if (key === 'dealer' && actingVisual > 0) {
+        lookYaw = actingVisual <= 2 ? -0.22 : 0.22;
       }
-      actor.root.position.y = actor.baseY + Math.sin(now * 1.35 + actor.phase) * 0.012;
+      updateCast(rig, dt, now, lookYaw, lookPitch);
+    }
+    if (this.handsRig) {
+      this.handsRig.root.visible = !this.floorView;
+      const peek = this.squeezeDragging ? Math.max(this.peekProgress, this.squeezePeel) : this.peekProgress;
+      updateHands(this.handsRig, dt, now, peek, this.chipPushProgress);
+      const holdPeek = (window as unknown as { __holdem3dQa?: { holdPeek?: boolean | number } }).__holdem3dQa?.holdPeek;
+      if (holdPeek) {
+        this.peekProgress = typeof holdPeek === 'number' ? holdPeek : 0.54;
+        if (this.snapshot) this.layoutCards(this.snapshot);
+      } else if (this.handsRig.mode === 'peek' && this.peekProgress < 0.99 && !this.squeezeDragging) {
+        this.peekProgress = Math.min(1, this.peekProgress + dt * 1.6);
+        if (this.snapshot) this.layoutCards(this.snapshot);
+      }
     }
     if (isHoldem3DDebugEnabled() && now - this.debugMixerAt > 2) {
       this.debugMixerAt = now;
@@ -2169,6 +2374,7 @@ export class Holdem3DWorld {
     this.syncHandClips();
     this.tickMuckSlides();
     this.tickPotAward();
+    this.tickStreetGather();
     this.updatePortraitPan(dt);
     if (this.squeezeSpringing) {
       this.squeezePeel = Math.max(0, this.squeezePeel - dt * 4.4);
@@ -2191,8 +2397,8 @@ export class Holdem3DWorld {
         [3, 'minsu'],
         [4, 'jack'],
       ] as Array<[number, string]>) {
-        const actor = this.actors.get(key);
-        if (actor) actor.root.visible = occupied.has(visual);
+        const rig = this.cast.get(key);
+        if (rig) rig.root.visible = occupied.has(visual);
       }
     }
     this.projectLabels();
@@ -2205,6 +2411,11 @@ export class Holdem3DWorld {
     if (this.fpsTime >= 0.5) {
       const fps = this.fpsFrames / this.fpsTime;
       this.onFps?.(fps);
+      const qa = window as unknown as { __holdem3dQa?: { fps?: number; frameMs?: number } };
+      if (qa.__holdem3dQa) {
+        qa.__holdem3dQa.fps = fps;
+        qa.__holdem3dQa.frameMs = 1000 / Math.max(1, fps);
+      }
       if (fps < 38 && this.pixelRatio > 1) {
         this.pixelRatio = Math.max(1, this.pixelRatio - 0.15);
         this.renderer.setPixelRatio(this.pixelRatio);

@@ -2,23 +2,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { resolveIntroPlayback, stageAfterIntroFade } from './introLogic.ts';
 
-test('plays intro.mp4 when the cinematic file is present', () => {
+test('the lobby opens on the exterior still with a short push-in', () => {
   const plan = resolveIntroPlayback({ videoAvailable: true, reducedMotion: false });
-  assert.equal(plan.kind, 'video');
-  assert.equal(plan.src, '/3d/video/intro.mp4');
-});
-
-test('mobile viewports use the lighter 720p intro encode', () => {
-  const plan = resolveIntroPlayback({ videoAvailable: true, reducedMotion: false, mobile: true });
-  assert.equal(plan.kind, 'video');
-  assert.equal(plan.src, '/3d/video/intro_mobile.mp4');
-});
-
-test('falls back to the floor still with a camera push-in when video is missing', () => {
-  const plan = resolveIntroPlayback({ videoAvailable: false, reducedMotion: false });
   assert.equal(plan.kind, 'still-push');
-  assert.equal(plan.src, '/3d/plate/seated_plate.webp');
-  assert.ok(plan.pushMs >= 2400);
+  assert.equal(plan.src, '/3d/video/intro_poster.webp');
+  assert.ok(plan.pushMs >= 1800 && plan.pushMs <= 2800);
+});
+
+test('mobile viewports use the same lightweight lobby still', () => {
+  const plan = resolveIntroPlayback({ videoAvailable: true, reducedMotion: false, mobile: true });
+  assert.equal(plan.kind, 'still-push');
+  assert.equal(plan.src, '/3d/video/intro_poster.webp');
 });
 
 test('reduced motion skips the push-in and holds the still', () => {
