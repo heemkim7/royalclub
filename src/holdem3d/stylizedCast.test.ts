@@ -123,8 +123,9 @@ test('first-person hands include both cuffs and fingers', () => {
   const finger = hands.left.getObjectByName('finger_1');
   assert.ok(finger, 'index finger is sculpted');
   const fingerBox = new THREE.Box3().setFromObject(finger!);
-  assert.ok(fingerBox.max.z - fingerBox.min.z > 0.045, 'finger has length');
-  assert.ok(fingerBox.max.y - fingerBox.min.y > 0.028, 'finger curves instead of staying a straight stick');
+  assert.ok(fingerBox.max.z - fingerBox.min.z > 0.07, 'finger reaches forward instead of hiding under the palm');
+  assert.ok(fingerBox.max.y - fingerBox.min.y > 0.012, 'finger keeps a gentle curve instead of a flat stick');
+  assert.ok(fingerBox.max.y - fingerBox.min.y < 0.07, 'finger curl stays shallow enough to stay visible');
   const segments: THREE.Object3D[] = [];
   finger!.traverse((child) => {
     if (child.name.startsWith('phalanx_')) segments.push(child);

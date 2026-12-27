@@ -440,9 +440,9 @@ export async function loadSeatedCharacter(id: CastId): Promise<CastRig> {
 function taperedFingerGeometry(length: number, radius: number, tipScale = 0.72): THREE.BufferGeometry {
   const curve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0, 0.001, 0.002),
-    new THREE.Vector3(0, -length * 0.1, -length * 0.3),
-    new THREE.Vector3(0, -length * 0.28, -length * 0.64),
-    new THREE.Vector3(0, -length * 0.48, -length * 0.9),
+    new THREE.Vector3(0, -length * 0.03, -length * 0.32),
+    new THREE.Vector3(0, -length * 0.08, -length * 0.66),
+    new THREE.Vector3(0, -length * 0.14, -length * 0.92),
   ]);
   const tubular = 16;
   const radial = 12;
@@ -534,8 +534,11 @@ function sculptFinger(
     joint.name = `phalanx_${i}`;
     const segLen = length * shares[i];
     joint.position.set(0, i === 0 ? 0 : -0.001, i === 0 ? 0 : -traveled);
-    // Positive X lifts a -Z fingertip. Curl downward so the seated camera sees an arc.
-    joint.rotation.x = -(0.16 + i * 0.14);
+    // A light curl keeps the tapered digit and its knuckles in view from the
+    // seated camera. A deep curl folds the fingers under the palm.
+    joint.rotation.x = -(0.05 + i * 0.045);
+    const knuckle = addMesh(joint, new THREE.SphereGeometry(radii[i] * 0.92, 12, 10), skin, 0, 0.001, 0.001);
+    knuckle.scale.set(1.02, 0.78, 0.88);
     const shaft = new THREE.Mesh(taperedFingerGeometry(segLen, radii[i], i === 2 ? 0.55 : 0.86), skin);
     shaft.castShadow = true;
     joint.add(shaft);
@@ -547,7 +550,7 @@ function sculptFinger(
     }
     mount.add(joint);
     mount = joint;
-    traveled = segLen * 0.9;
+    traveled = segLen * 0.78;
   }
 }
 
@@ -556,21 +559,21 @@ function handMesh(skin: THREE.Material, cuff: THREE.Material, mirror: number): T
   const nail = mat(0xf0d2c4, 0.38);
   const palm = addMesh(hand, sculptedPalmGeometry(), skin, 0, 0, -0.004);
   palm.name = 'palm';
-  const knuckleRidge = addMesh(hand, new THREE.SphereGeometry(0.03, 16, 12), skin, 0, 0.005, -0.028);
-  knuckleRidge.scale.set(1.2, 0.22, 0.32);
-  const heel = addMesh(hand, new THREE.SphereGeometry(0.03, 16, 12), skin, 0, -0.005, 0.028);
-  heel.scale.set(1.22, 0.36, 0.82);
-  const thenar = addMesh(hand, new THREE.SphereGeometry(0.02, 14, 12), skin, mirror * 0.032, -0.004, 0.002);
-  thenar.scale.set(0.9, 0.42, 1.25);
-  const hypothenar = addMesh(hand, new THREE.SphereGeometry(0.016, 12, 10), skin, -mirror * 0.03, -0.003, 0.01);
-  hypothenar.scale.set(0.8, 0.38, 1.05);
+  const knuckleRidge = addMesh(hand, new THREE.SphereGeometry(0.022, 16, 12), skin, 0, 0.003, -0.028);
+  knuckleRidge.scale.set(1.28, 0.16, 0.24);
+  const heel = addMesh(hand, new THREE.SphereGeometry(0.02, 16, 12), skin, 0, -0.003, 0.024);
+  heel.scale.set(1.05, 0.22, 0.62);
+  const thenar = addMesh(hand, new THREE.SphereGeometry(0.014, 14, 12), skin, mirror * 0.028, -0.002, 0.002);
+  thenar.scale.set(0.8, 0.28, 1.05);
+  const hypothenar = addMesh(hand, new THREE.SphereGeometry(0.011, 12, 10), skin, -mirror * 0.026, -0.002, 0.01);
+  hypothenar.scale.set(0.7, 0.24, 0.88);
   for (let i = 0; i < 4; i++) {
     const finger = new THREE.Group();
     finger.name = `finger_${i}`;
     const spread = (i - 1.5) * 0.024;
     finger.position.set(spread, 0.003, -0.036);
-    const len = i === 1 || i === 2 ? 0.108 : i === 0 ? 0.094 : 0.078;
-    const radius = i === 3 ? 0.006 : i === 0 ? 0.0066 : 0.007;
+    const len = i === 1 || i === 2 ? 0.124 : i === 0 ? 0.108 : 0.09;
+    const radius = i === 3 ? 0.0072 : i === 0 ? 0.0078 : 0.0082;
     sculptFinger(finger, skin, nail, len, radius);
     finger.rotation.z = spread * 1.35;
     finger.rotation.y = spread * 0.4;
@@ -580,7 +583,7 @@ function handMesh(skin: THREE.Material, cuff: THREE.Material, mirror: number): T
   const thumb = new THREE.Group();
   thumb.name = 'thumb';
   thumb.position.set(mirror * 0.042, -0.001, 0.006);
-  sculptFinger(thumb, skin, nail, 0.066, 0.0082);
+  sculptFinger(thumb, skin, nail, 0.074, 0.0088);
   thumb.rotation.z = mirror * 0.95;
   thumb.rotation.y = mirror * -0.35;
   thumb.rotation.x = -0.22;
@@ -861,16 +864,17 @@ export function updateHands(hands: HandRig, dt: number, now: number, peek: numbe
   const checkU = checking ? pulse(Math.min(1, hands.modeT / 0.7)) : 0;
   const foldU = folding ? pulse(Math.min(1, hands.modeT / 0.8)) : 0;
 
-  // Left hand reaches the near corner of the hero pair and lifts with the peel.
-  hands.left.position.set(-0.07 + peekU * 0.016, 0.05 + breath + peekU * 0.042, 0.468 - peekU * 0.03);
-  hands.left.rotation.set(-0.12 - peekU * 0.32, 0.1 + peekU * 0.06, 0.04);
+  // Left hand slides onto the near corner and stays mostly flat so the
+  // tapered fingers and knuckles remain visible while the pair lifts.
+  hands.left.position.set(-0.07 - peekU * 0.028, 0.05 + breath + peekU * 0.026, 0.468 - peekU * 0.034);
+  hands.left.rotation.set(-0.12 - peekU * 0.08, 0.1 + peekU * 0.16, 0.04 + peekU * 0.1);
   const curl = (hand: THREE.Group, amount: number) => {
     hand.traverse((child) => {
       if (child.name.startsWith('finger_')) child.rotation.x = amount;
     });
   };
-  curl(hands.left, -0.16 - peekU * 0.2);
-  curl(hands.right, -0.14 - pushU * 0.08);
+  curl(hands.left, -0.06 - peekU * 0.04);
+  curl(hands.right, -0.05 - pushU * 0.05);
   hands.right.position.set(
     0.078 - pushU * 0.012,
     0.05 + breath + checkU * 0.016 + foldU * 0.01,

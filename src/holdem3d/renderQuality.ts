@@ -42,7 +42,7 @@ export function pickRenderQuality(input: {
       textureSize: 512,
       anisotropy: 4,
       toneMapping: 'agx',
-      pixelRatioCap: 1.25,
+      pixelRatioCap: 1.5,
     };
   }
   if (compact) {

@@ -2411,6 +2411,19 @@ export class Holdem3DWorld {
       (qa.__holdem3dQa as { potAward?: unknown }).potAward = this.potAward
         ? { progress: this.potAward.progress, x: this.potAward.toX, z: this.potAward.toZ }
         : null;
+      (qa.__holdem3dQa as { streetGather?: unknown }).streetGather = this.streetGather
+        ? { t: Math.min(1, (this.slideMs - this.streetGather.t0) / STREET_BET_MS) }
+        : null;
+      (qa.__holdem3dQa as { muckSlides?: unknown }).muckSlides = this.muckSlides.map((slide) => ({
+        visual: slide.visual,
+        t: Math.min(1, Math.max(0, (this.slideMs - slide.t0) / MUCK_SLIDE_MS)),
+      }));
+      const canvas = this.renderer.domElement;
+      (qa.__holdem3dQa as { pixelRatio?: number }).pixelRatio = this.pixelRatio;
+      (qa.__holdem3dQa as { drawingBuffer?: { w: number; h: number } }).drawingBuffer = {
+        w: canvas.width,
+        h: canvas.height,
+      };
       (qa.__holdem3dQa as { peek?: unknown }).peek = {
         progress: this.peekProgress,
         dealing: this.dealing,
