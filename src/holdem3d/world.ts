@@ -1680,7 +1680,7 @@ export class Holdem3DWorld {
           const pose = opponentHolePose(visual, i === 0 ? 0 : 1);
           const faceUp = showFace && Boolean(seat.holeCards?.[i]);
           this.placeCard(view, new THREE.Vector3(pose.x, pose.y, pose.z), faceUp, pose.yaw);
-          if (faceUp) this.presentCard(view, 1.4, THREE.MathUtils.degToRad(18));
+          if (faceUp) this.presentCard(view, 1.65, THREE.MathUtils.degToRad(18));
         }
         if (seat.folded) {
           const muck = muckPose(i);
