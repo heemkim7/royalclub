@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applySeatedPose, buildFirstPersonHands, buildSeatedCharacter, castActionMs, castSeatY, playCastAction, updateCast, updateHands } from './stylizedCast.ts';
+import { applySeatedPose, buildFirstPersonHands, buildSeatedCharacter, castActionMs, castSeatWorld, castSeatY, playCastAction, updateCast, updateHands } from './stylizedCast.ts';
 import * as THREE from 'three';
 
 test('each seated character keeps the head on the chest above the torso', () => {
@@ -30,6 +30,10 @@ test('the seated pose bends both knees and drops both arms', () => {
   // Forearms stay folded toward the rail instead of hanging through it.
   assert.ok(male.forearmL.rotation.x < -0.3);
   assert.ok(castSeatY('sophia') < 0);
+  const marcusSeat = castSeatWorld(1);
+  const minsuSeat = castSeatWorld(3);
+  assert.ok(Math.abs(marcusSeat.x) > 1.22, 'side seats sit outside the rail');
+  assert.ok(minsuSeat.z < -0.9, 'back seats sit behind the far rail');
 });
 
 test('peek lifts the left first-person hand toward the hero cards', () => {
@@ -66,6 +70,14 @@ test('first-person hands include both cuffs and fingers', () => {
   assert.ok(hands.left.children.length > 4);
   assert.ok(hands.right.children.length > 4);
   assert.ok(hands.left.children.some((child) => child instanceof THREE.Mesh));
+  const leftForearm = hands.left.getObjectByName('forearm');
+  const rightForearm = hands.right.getObjectByName('forearm');
+  assert.ok(leftForearm && rightForearm, 'each hand keeps a connected suit forearm');
+  const sleeve = leftForearm!.children.find((child) => child instanceof THREE.Mesh && (child as THREE.Mesh).geometry.type === 'CylinderGeometry');
+  assert.ok(sleeve, 'forearm includes a tailored sleeve');
+  leftForearm!.updateWorldMatrix(true, true);
+  const box = new THREE.Box3().setFromObject(leftForearm!);
+  assert.ok(box.max.z - box.min.z > 0.45, `forearm length ${box.max.z - box.min.z}`);
 });
 
 test('resting first-person hands lie on the rail with the backs facing the seated camera', () => {

@@ -75,7 +75,7 @@ import {
 import {
   buildFirstPersonHands,
   castHipHeight,
-  castSeatY,
+  castSeatWorld,
   castHeadWorld,
   loadSeatedCharacter,
   playCastAction,
@@ -90,7 +90,7 @@ import {
 import { peekCameraPose, seatedCameraPose } from './cameraPose.ts';
 import { pokerSound } from '../utils/sound.ts';
 import { visualSeatWorld } from './seatMap.ts';
-import { pickRenderQuality, type RenderQuality } from './renderQuality.ts';
+import { pickRenderQuality, resolvePixelRatio, type RenderQuality } from './renderQuality.ts';
 import {
   GRADE_SHADER,
   applyRimLight,
@@ -289,7 +289,7 @@ export class Holdem3DWorld {
     const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
     const rendererName = debugInfo ? String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL)) : '';
     if (/llvmpipe|swiftshader|software/i.test(rendererName)) {
-      this.quality = { ...this.quality, tier: 'low', bloom: false, shadowMapSize: 256, pixelRatioCap: 0.42, contactShadows: false };
+      this.quality = { ...this.quality, tier: 'low', bloom: false, shadowMapSize: 256, pixelRatioCap: Math.max(1, this.quality.pixelRatioCap), contactShadows: false };
     }
     this.characterLayer = new CallbackCharacterLayer((seat, clip) => this.playSeatClip(seat, clip));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -297,7 +297,7 @@ export class Holdem3DWorld {
     this.renderer.toneMappingExposure = 0.96;
     this.renderer.shadowMap.enabled = this.quality.shadowMapSize > 256;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.pixelRatio = Math.min(window.devicePixelRatio || 1, this.quality.pixelRatioCap);
+    this.pixelRatio = resolvePixelRatio(window.devicePixelRatio || 1, this.quality.pixelRatioCap);
     this.renderer.setPixelRatio(this.pixelRatio);
     this.camera = new THREE.PerspectiveCamera(PLATE_CAMERA.fovVerticalDeg, 1280 / 720, 0.05, 28);
     this.camera.position.copy(CAMERA_POS);
@@ -433,16 +433,13 @@ export class Holdem3DWorld {
         model.position.y = -castHipHeight(seat.id) * scale;
       }
       // Chair seat sits under the hips. Hands land on the rail, bodies stay behind it.
+      const seatPose = castSeatWorld(seat.visual);
+      rig.root.position.set(seatPose.x, seatPose.y, seatPose.z);
       if (seat.visual < 0) {
-        rig.root.position.set(0, castSeatY(seat.id) + 0.08, -1.22);
         rig.root.rotation.y = 0;
       } else {
-        const pose = visualSeatWorld(seat.visual);
-        const x = pose.position[0] * 1.04;
-        const z = pose.position[2] * 1.4;
-        rig.root.position.set(x, castSeatY(seat.id) + 0.09 + (seat.id === 'elena' ? 0.03 : 0), z);
         // Quaternius modular rigs face local +Z. Point that axis at the table center.
-        rig.root.rotation.y = Math.atan2(-x, -z);
+        rig.root.rotation.y = Math.atan2(-seatPose.x, -seatPose.z);
       }
       rig.root.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
@@ -924,8 +921,21 @@ export class Holdem3DWorld {
         const mat = mesh.material as THREE.MeshStandardMaterial;
         if (mat) {
           mat.map = backdrop;
+          mat.emissiveMap = backdrop;
+          mat.emissiveIntensity = 0.55;
           mat.needsUpdate = true;
         }
+        // The curved cyclorama wings otherwise fill the right edge as a giant tan dome.
+        mesh.scale.set(1.42, 1.08, 1.42);
+        mesh.position.z -= 2.4;
+      }
+      let chairNode: THREE.Object3D | null = mesh;
+      while (chairNode) {
+        if (/^Chair_/.test(chairNode.name)) {
+          mesh.visible = false;
+          break;
+        }
+        chairNode = chairNode.parent;
       }
       if (/Chandelier_.*Crystals/.test(mesh.name) || /Chandelier_.*Crystals/.test(mesh.parent?.name || '')) {
         const mat = mesh.material as THREE.MeshStandardMaterial;
@@ -1589,7 +1599,7 @@ export class Holdem3DWorld {
       const bet = pushing
         ? Math.max(seat.betThisRound, this.chipPushAmount, snapshot.settings.bigBlind)
         : seat.betThisRound;
-      if (bet > 0) {
+      if (bet > 0 && !this.streetGather) {
         if (pushing) {
           const push = chipPushPose(this.chipPushProgress);
           this.spawnChipStack(bet, new THREE.Vector3(push.x, HOLDEM3D_TABLE_FELT_Y, push.z));
@@ -1599,6 +1609,7 @@ export class Holdem3DWorld {
         }
       }
     });
+    const gathering = Boolean(this.streetGather);
     if (this.streetGather) {
       const t = Math.min(1, (performance.now() - this.streetGather.t0) / STREET_BET_MS);
       const pot = PLATE_ANCHORS.pot;
@@ -1608,7 +1619,7 @@ export class Holdem3DWorld {
       }
       if (t >= 1) this.streetGather = null;
     }
-    if (snapshot.totalPot > 0) {
+    if (snapshot.totalPot > 0 && !gathering) {
       const pot = PLATE_ANCHORS.pot;
       const award = this.potAward;
       const dest = award
@@ -2313,6 +2324,18 @@ export class Holdem3DWorld {
       (qa.__holdem3dQa as { potAward?: unknown }).potAward = this.potAward
         ? { progress: this.potAward.progress, x: this.potAward.toX, z: this.potAward.toZ }
         : null;
+      (qa.__holdem3dQa as { streetGather?: unknown }).streetGather = this.streetGather
+        ? { t: Math.min(1, (performance.now() - this.streetGather.t0) / STREET_BET_MS), bets: this.streetGather.bets.length }
+        : null;
+      (qa.__holdem3dQa as { muckSlides?: unknown }).muckSlides = this.muckSlides.map((slide) => ({
+        visual: slide.visual,
+        t: Math.min(1, (performance.now() - slide.t0) / MUCK_SLIDE_MS),
+      }));
+      (qa.__holdem3dQa as { pixelRatio?: number }).pixelRatio = this.pixelRatio;
+      (qa.__holdem3dQa as { drawingBuffer?: { w: number; h: number } }).drawingBuffer = {
+        w: this.renderer.domElement.width,
+        h: this.renderer.domElement.height,
+      };
       (qa.__holdem3dQa as { peek?: unknown }).peek = {
         progress: this.peekProgress,
         dealing: this.dealing,
@@ -2346,8 +2369,10 @@ export class Holdem3DWorld {
       } else if (visual > 0 && actingVisual === 0) {
         lookPitch = -0.16;
       }
-      if (key === 'dealer' && actingVisual > 0) {
-        lookYaw = actingVisual <= 2 ? -0.22 : 0.22;
+      if (key === 'dealer') {
+        if (actingVisual === 0) lookPitch = -0.18;
+        else if (actingVisual > 0) lookYaw = actingVisual <= 2 ? -0.28 : 0.28;
+        else lookYaw = Math.sin(now * 0.35) * 0.08;
       }
       updateCast(rig, dt, now, lookYaw, lookPitch);
     }
@@ -2416,12 +2441,7 @@ export class Holdem3DWorld {
         qa.__holdem3dQa.fps = fps;
         qa.__holdem3dQa.frameMs = 1000 / Math.max(1, fps);
       }
-      if (fps < 38 && this.pixelRatio > 1) {
-        this.pixelRatio = Math.max(1, this.pixelRatio - 0.15);
-        this.renderer.setPixelRatio(this.pixelRatio);
-        this.resize();
-      }
-      if (fps < 22 && this.quality.tier !== 'low' && this.pixelRatio > 1) {
+      if (this.pixelRatio < 1) {
         this.pixelRatio = 1;
         this.renderer.setPixelRatio(this.pixelRatio);
         this.resize();

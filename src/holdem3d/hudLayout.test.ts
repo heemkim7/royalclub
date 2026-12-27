@@ -4,6 +4,7 @@ import {
   HUD_TAP_MIN_PX,
   HUD_TOAST_MS,
   idleHudCoverage,
+  layoutNameplates,
   nameplateAboveHead,
   nameplatePlacement,
   nextRaiseDrawer,
@@ -73,6 +74,33 @@ test('3D nameplates sit above the projected head', () => {
   const edge = nameplateAboveHead(20, 40, 390, 844);
   assert.ok(edge.left >= 8);
   assert.ok(edge.top >= 52);
+});
+
+test('portrait nameplates stay compact and never overlap', () => {
+  const plates = layoutNameplates(
+    [
+      { id: 'a', x: 70, y: 280 },
+      { id: 'b', x: 150, y: 270 },
+      { id: 'c', x: 240, y: 270 },
+      { id: 'd', x: 320, y: 280 },
+    ],
+    390,
+    844,
+  );
+  assert.equal(plates.length, 4);
+  for (const plate of plates) {
+    assert.ok(plate.width <= 68);
+    assert.ok(plate.left >= 8);
+    assert.ok(plate.left + plate.width <= 382);
+  }
+  for (let i = 0; i < plates.length; i++) {
+    for (let j = i + 1; j < plates.length; j++) {
+      const a = plates[i];
+      const b = plates[j];
+      const overlap = a.left < b.left + b.width && a.left + a.width > b.left && a.top < b.top + b.height && a.top + a.height > b.top;
+      assert.equal(overlap, false, `${a.id} overlaps ${b.id}`);
+    }
+  }
 });
 
 test('portrait raise drawer clears the hero cards', () => {

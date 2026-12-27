@@ -19,8 +19,9 @@ test('peek looks down at the hero cards without dropping under the table', () =>
   assert.ok(peek.lookZ < peek.z - 0.6, 'peek look stays in front of the camera');
 });
 
-test('portrait camera pulls back far enough to keep the side seats in frame', () => {
+test('portrait camera sits close enough for the table to fill the tall frame', () => {
   const pose = seatedCameraPose(390, 844);
-  assert.ok(pose.z >= 1.7 && pose.z <= 2.15, `portrait camera z ${pose.z}`);
-  assert.ok(pose.fov >= 88, `portrait fov ${pose.fov}`);
+  assert.ok(pose.z >= 1.28 && pose.z <= 1.55, `portrait camera z ${pose.z}`);
+  assert.ok(pose.fov >= 64 && pose.fov <= 76, `portrait fov ${pose.fov}`);
+  assert.ok(pose.lookY < 0.2, 'portrait look stays on the felt');
 });

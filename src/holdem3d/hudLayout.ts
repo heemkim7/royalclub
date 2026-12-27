@@ -82,6 +82,49 @@ export function nameplateAboveHead(
   return { left, top, width, height };
 }
 
+export interface NameplateAnchor {
+  id: string;
+  x: number;
+  y: number;
+}
+
+/** Compact portrait plates, staggered onto two rows so neighboring badges never touch. */
+export function layoutNameplates(
+  anchors: NameplateAnchor[],
+  viewportW: number,
+  viewportH: number,
+): Array<NameplateAnchor & { left: number; top: number; width: number; height: number }> {
+  const portrait = viewportH > viewportW && viewportW <= 430;
+  const placed = anchors.map((anchor) => {
+    const plate = nameplateAboveHead(anchor.x, anchor.y, viewportW, viewportH);
+    if (!portrait) return { ...anchor, ...plate };
+    return {
+      ...anchor,
+      left: plate.left,
+      top: plate.top,
+      width: 64,
+      height: 26,
+    };
+  });
+  if (!portrait) return placed;
+  const ordered = [...placed].sort((a, b) => a.x - b.x);
+  ordered.forEach((plate, index) => {
+    plate.width = 64;
+    plate.height = 26;
+    plate.top = index % 2 === 0 ? 58 : 90;
+    const slot = (index + 0.5) / Math.max(1, ordered.length);
+    plate.left = Math.max(8, Math.min(viewportW - plate.width - 8, slot * viewportW - plate.width / 2));
+  });
+  for (let i = 1; i < ordered.length; i++) {
+    const prev = ordered[i - 1];
+    const cur = ordered[i];
+    const overlapX = prev.left + prev.width + 6 - cur.left;
+    const overlapY = !(prev.top + prev.height + 4 <= cur.top || cur.top + cur.height + 4 <= prev.top);
+    if (overlapX > 0 && overlapY) cur.left = Math.min(viewportW - cur.width - 8, prev.left + prev.width + 6);
+  }
+  return ordered;
+}
+
 export function nameplatePlacement(
   faceX: number,
   faceY: number,

@@ -12,7 +12,7 @@ import { isHoldem3DDebugEnabled } from '../../holdem3d/debug';
 import {
   HUD_TAP_MIN_PX,
   HUD_TOAST_MS,
-  nameplateAboveHead,
+  layoutNameplates,
   nextRaiseDrawer,
   portraitRaiseDrawerBottomPx,
 } from '../../holdem3d/hudLayout';
@@ -131,8 +131,13 @@ export const Holdem3DHud: React.FC<Holdem3DHudProps> = ({
 
   return (
     <div className="holdem3d-hud pointer-events-none absolute inset-0 z-20 text-[#F5F2EB]">
-      {labels.filter((label) => label.x > -24 && label.x < viewport.w + 24).map((label) => {
-        const place = nameplateAboveHead(label.x, label.y, viewport.w, viewport.h);
+      {layoutNameplates(
+        labels.filter((label) => label.x > -24 && label.x < viewport.w + 24),
+        viewport.w,
+        viewport.h,
+      ).map((place) => {
+        const label = labels.find((item) => item.id === place.id);
+        if (!label) return null;
         return (
           <div
             key={label.id}

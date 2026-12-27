@@ -68,6 +68,13 @@ export function pickRenderQuality(input: {
   };
 }
 
+/** Keep the drawing buffer at least as sharp as the CSS viewport. */
+export function resolvePixelRatio(devicePixelRatio: number, cap: number): number {
+  const dpr = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
+  const safeCap = Math.min(2, Math.max(1, cap));
+  return Math.min(safeCap, Math.max(1, dpr));
+}
+
 /** Warm tungsten grade used to build the 3D LUT. */
 export function tungstenLutSample(r: number, g: number, b: number): { r: number; g: number; b: number } {
   const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
