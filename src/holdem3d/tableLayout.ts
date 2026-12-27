@@ -138,6 +138,21 @@ export function muckPose(index: number): CardPose {
   );
 }
 
+export const MUCK_SLIDE_MS = 480;
+
+/** Folded hole cards stay on the felt and slide from the seat into the muck. */
+export function muckSlidePose(from: CardPose, to: CardPose, t: number): CardPose {
+  const u = Math.min(1, Math.max(0, t));
+  const eased = u * u * (3 - 2 * u);
+  return {
+    x: from.x + (to.x - from.x) * eased,
+    y: from.y + (to.y - from.y) * eased,
+    z: from.z + (to.z - from.z) * eased,
+    yaw: from.yaw + (to.yaw - from.yaw) * eased,
+    peel: 0,
+  };
+}
+
 export function holeCardsFaceUp(input: {
   visual: number;
   folded: boolean;

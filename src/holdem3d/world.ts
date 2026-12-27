@@ -59,7 +59,9 @@ import {
   chipPushPose,
   heroHolePose,
   holeCardsFaceUp,
+  MUCK_SLIDE_MS,
   muckPose,
+  muckSlidePose,
   opponentHolePose,
   peekBend,
   peekHolePose,
@@ -131,6 +133,7 @@ interface CardView {
   heroHole?: 0 | 1;
   /** Hole-card flights finish while the dealer is still pitching. Breath can move those cards. */
   settled?: boolean;
+  muckVisual?: number;
 }
 
 const CAMERA_POS = new THREE.Vector3(...PLATE_CAMERA.position);
@@ -217,6 +220,14 @@ export class Holdem3DWorld {
   private videoBus: VideoBus | null = null;
   private pendingRelease: { clip: string; resolve: () => void } | null = null;
   private dealtKeys = new Set<string>();
+  private muckSlides: Array<{
+    visual: number;
+    views: CardView[];
+    from: Array<{ x: number; y: number; z: number; yaw: number; peel: number }>;
+    to: Array<{ x: number; y: number; z: number; yaw: number; peel: number }>;
+    t0: number;
+  }> = [];
+  private muckSettled = new Set<number>();
 
   constructor(opts: Holdem3DWorldOptions) {
     this.canvas = opts.canvas;
@@ -1134,11 +1145,54 @@ export class Holdem3DWorld {
   }
 
   private clearCards(): void {
+    const sliding = new Set(this.muckSlides.flatMap((slide) => slide.views));
+    const kept: CardView[] = [];
     for (const c of this.cards) {
+      if (sliding.has(c)) {
+        kept.push(c);
+        continue;
+      }
       this.scene.remove(c.mesh);
       this.scene.remove(c.shadow);
     }
-    this.cards = [];
+    this.cards = kept;
+  }
+
+  private startMuckSlide(visual: number): void {
+    if (this.muckSettled.has(visual) || this.muckSlides.some((slide) => slide.visual === visual)) return;
+    const views: CardView[] = [];
+    const from: Array<{ x: number; y: number; z: number; yaw: number; peel: number }> = [];
+    const to: Array<{ x: number; y: number; z: number; yaw: number; peel: number }> = [];
+    for (let i = 0; i < 2; i++) {
+      const view = this.makeCard(null, false);
+      view.muckVisual = visual;
+      const start = opponentHolePose(visual, i === 0 ? 0 : 1);
+      const dest = muckPose(visual * 2 + i);
+      this.placeCard(view, new THREE.Vector3(start.x, HOLDEM3D_CARD_REST_Y, start.z), false, start.yaw);
+      this.cards.push(view);
+      views.push(view);
+      from.push(start);
+      to.push(dest);
+    }
+    this.muckSlides.push({ visual, views, from, to, t0: performance.now() });
+  }
+
+  private tickMuckSlides(): void {
+    if (this.muckSlides.length === 0) return;
+    const now = performance.now();
+    const finished: number[] = [];
+    for (const slide of this.muckSlides) {
+      const t = (now - slide.t0) / MUCK_SLIDE_MS;
+      slide.views.forEach((view, i) => {
+        const pose = muckSlidePose(slide.from[i], slide.to[i], t);
+        this.placeCard(view, new THREE.Vector3(pose.x, HOLDEM3D_CARD_REST_Y, pose.z), false, pose.yaw);
+      });
+      if (t >= 1) finished.push(slide.visual);
+    }
+    if (finished.length === 0) return;
+    for (const visual of finished) this.muckSettled.add(visual);
+    this.muckSlides = this.muckSlides.filter((slide) => !this.muckSettled.has(slide.visual));
+    if (this.snapshot && !this.dealing && !this.pendingBoard) this.layoutCards(this.snapshot);
   }
 
   private clearChips(): void {
@@ -1323,6 +1377,13 @@ export class Holdem3DWorld {
       const cards = seat.holeCards && (showFace || visual === 0) ? seat.holeCards : [null, null];
       const count = Math.max(seat.cardCount, cards.length);
       if (seat.folded && visual !== 0) {
+        // The slide owns these cards until they reach the tray. Snapping them
+        // here made a fold look like the pair vanished.
+        if (this.muckSlides.some((slide) => slide.visual === visual)) return;
+        if (!this.muckSettled.has(visual)) {
+          this.startMuckSlide(visual);
+          return;
+        }
         for (let i = 0; i < Math.min(2, count); i++) {
           const view = this.makeCard(null, false);
           const muck = muckPose(visual * 2 + i);
@@ -1433,6 +1494,8 @@ export class Holdem3DWorld {
       this.squeezeRevealed = false;
       this.dealtKeys.clear();
       this.dealtCommunity = 0;
+      this.muckSlides = [];
+      this.muckSettled.clear();
       this.enqueueDeal(snapshot);
     } else if (snapshot.communityCards.length > prev.communityCards.length) {
       this.pendingBoard = {
@@ -2076,6 +2139,7 @@ export class Holdem3DWorld {
       }
     }
     this.syncHandClips();
+    this.tickMuckSlides();
     this.updatePortraitPan(dt);
     if (this.squeezeSpringing) {
       this.squeezePeel = Math.max(0, this.squeezePeel - dt * 4.4);

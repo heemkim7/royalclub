@@ -9,6 +9,7 @@ import {
   heroHolePose,
   holeCardsFaceUp,
   muckPose,
+  muckSlidePose,
   opponentBetPlate,
   opponentHolePose,
   peekBend,
@@ -71,6 +72,20 @@ test('opponent hole cards rest together just in front of the rail, overlapped an
   const jack = projectFeltToPlate(opponentHolePose(4, 0).x, opponentHolePose(4, 0).z);
   assert.ok(marcus.x < 280);
   assert.ok(jack.x > 1000);
+});
+
+test('a folded hole card slides across the felt into the muck', () => {
+  const from = opponentHolePose(3, 0);
+  const to = muckPose(6);
+  const start = muckSlidePose(from, to, 0);
+  const mid = muckSlidePose(from, to, 0.5);
+  const end = muckSlidePose(from, to, 1);
+  assert.ok(Math.hypot(start.x - from.x, start.z - from.z) < 1e-6);
+  assert.ok(Math.hypot(end.x - to.x, end.z - to.z) < 1e-6);
+  assert.ok(Math.abs(mid.y - from.y) < 1e-6, 'folded cards stay on the felt while they slide');
+  const traveled = Math.hypot(mid.x - from.x, mid.z - from.z);
+  const total = Math.hypot(to.x - from.x, to.z - from.z);
+  assert.ok(traveled > total * 0.35 && traveled < total * 0.65, `mid slide traveled ${traveled} of ${total}`);
 });
 
 test('folded hands go to the muck and showdown turns every live hand face up', () => {
