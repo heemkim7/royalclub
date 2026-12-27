@@ -6,6 +6,7 @@ import {
   DEALER_IDLE_BOX,
   DEALER_RELEASES,
   dealerBoxForVideo,
+  dealerFrameReady,
   HANDS_BOX,
   PLATE_HEIGHT,
   PLATE_SRC,
@@ -524,12 +525,18 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
           const canvas = seatCanvasRef.current[mask.id];
           if (!video || !canvas || video.readyState < 2) continue;
           const clipName = video.dataset.clip || 'idle';
-          // Idle video is 196px wide and action video is 360px. Drawing the
-          // previous clip into the other box stretches the dealer, and the plate
-          // shows a second face until the new frame arrives.
+          // Idle video is 196px wide and action video is 360px. Hold the last
+          // drawn frame until the new clip reports its own width, then hard-cut.
+          // Drawing the old pose into the new crop, or fading the two heads,
+          // leaves a rectangular edge and a second face.
           if (mask.id === 'dealer') {
+            if (!dealerFrameReady(clipName, video.videoWidth, video.readyState)) continue;
             const nextBox = dealerBoxForVideo(clipName, video.videoWidth, dealerBoxRef.current);
             if (!nextBox) continue;
+            if (dealerBoxRef.current.w !== nextBox.w || dealerBoxRef.current.x !== nextBox.x) {
+              const held = matteStateRef.current.dealer;
+              if (held) held.prev = null;
+            }
             dealerBoxRef.current = nextBox;
           }
           const box = mask.id === 'dealer' ? dealerBoxRef.current : mask;
@@ -556,7 +563,8 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
           const platePx = workCtx.getImageData(0, 0, w, h);
           const state = matteStateRef.current[mask.id] ?? { prev: null };
           matteStateRef.current[mask.id] = state;
-          if (state.clip !== clipName) {
+          const clipChanged = state.clip !== clipName;
+          if (clipChanged) {
             state.prev = null;
             state.clip = clipName;
           }
@@ -575,7 +583,10 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
             ctx.globalCompositeOperation = 'source-over';
             continue;
           }
-          const matted = differenceAlpha(clip.data, platePx.data, w, h, state, 14);
+          // Dealer heads jump between the deal pose and the idle pose. A temporal
+          // alpha blend keeps both faces visible for several frames.
+          const temporal = mask.id !== 'dealer' && !clipChanged;
+          const matted = differenceAlpha(clip.data, platePx.data, w, h, state, 14, temporal);
           if (stillReady && still) {
             const maskCanvas = document.createElement('canvas');
             maskCanvas.width = still.naturalWidth;

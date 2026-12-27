@@ -223,3 +223,14 @@ export function dealerBoxForVideo(clip: string, videoWidth: number, current: Pla
   if (videoWidth !== readyW) return null;
   return action ? DEALER_ACTION_BOX : DEALER_IDLE_BOX;
 }
+
+/** A clip change must hard-cut. Blending two head poses leaves a second face. */
+export function dealerCrossfadeAllowed(previousClip: string, nextClip: string): boolean {
+  return normalizeSeatClip(previousClip) === normalizeSeatClip(nextClip);
+}
+
+/** Draw only after the new clip has decoded a frame at its own crop width. */
+export function dealerFrameReady(clip: string, videoWidth: number, readyState: number): boolean {
+  if (readyState < 2) return false;
+  return dealerBoxForVideo(clip, videoWidth, DEALER_IDLE_BOX) !== null;
+}

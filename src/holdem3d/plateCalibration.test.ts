@@ -5,6 +5,8 @@ import {
   DEALER_IDLE_BOX,
   DEALER_RELEASES,
   dealerBoxForVideo,
+  dealerCrossfadeAllowed,
+  dealerFrameReady,
   HANDS_BOX,
   PLATE_ANCHORS,
   PLATE_CAMERA,
@@ -29,6 +31,15 @@ test('dealer crop waits until the new clip reports its own width', () => {
   assert.equal(dealerBoxForVideo('push_pot', 0, DEALER_IDLE_BOX), null);
   assert.equal(dealerBoxForVideo('idle', 196, DEALER_ACTION_BOX), DEALER_IDLE_BOX);
   assert.equal(dealerBoxForVideo('push_pot', 360, DEALER_IDLE_BOX), DEALER_ACTION_BOX);
+});
+
+test('a dealer clip change cuts instead of crossfading head poses', () => {
+  assert.equal(dealerCrossfadeAllowed('deal_board', 'idle'), false);
+  assert.equal(dealerCrossfadeAllowed('idle', 'idle'), true);
+  assert.equal(dealerCrossfadeAllowed('push_pot', 'idle'), false);
+  assert.equal(dealerFrameReady('idle', 360, 4), false);
+  assert.equal(dealerFrameReady('idle', 196, 1), false);
+  assert.equal(dealerFrameReady('idle', 196, 2), true);
 });
 
 test('dealer matte canvas keeps the action box across label re-renders', () => {

@@ -150,3 +150,30 @@ test('burn matte drops the felt card and keeps dealer skin', () => {
   assert.equal(alpha[card + 3], 0);
   assert.equal(alpha[skin + 3], 255);
 });
+
+test('a dealer clip cut does not keep the previous head in the alpha mask', () => {
+  const width = 16;
+  const height = 16;
+  const plate = new Uint8ClampedArray(width * height * 4);
+  const idle = new Uint8ClampedArray(plate);
+  for (let i = 0; i < plate.length; i += 4) {
+    plate[i] = 16;
+    plate[i + 1] = 64;
+    plate[i + 2] = 32;
+    plate[i + 3] = 255;
+    idle[i] = 16;
+    idle[i + 1] = 64;
+    idle[i + 2] = 32;
+    idle[i + 3] = 255;
+  }
+  // Previous action pose left a solid head on the left. The idle frame matches
+  // the plate, so a hard cut must drop that old mask instead of fading it.
+  const center = (8 * width + 8) * 4;
+  const state: MatteState = { prev: new Float32Array(width * height).fill(1) };
+  const blended = differenceAlpha(idle, plate, width, height, state, 14);
+  assert.ok(blended[center + 3] > 40, 'temporal blend kept the previous head');
+
+  const cut: MatteState = { prev: new Float32Array(width * height).fill(1) };
+  const hard = differenceAlpha(idle, plate, width, height, cut, 14, false);
+  assert.equal(hard[center + 3], 0);
+});

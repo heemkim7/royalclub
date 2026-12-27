@@ -11,7 +11,8 @@ export function differenceAlpha(
   width: number,
   height: number,
   state: MatteState,
-  threshold = 22
+  threshold = 22,
+  temporal = true
 ): Uint8ClampedArray {
   const count = width * height;
   const raw = new Float32Array(count);
@@ -60,7 +61,7 @@ export function differenceAlpha(
   }
 
   const out = new Uint8ClampedArray(clip.length);
-  const prev = state.prev && state.prev.length === count ? state.prev : null;
+  const prev = temporal && state.prev && state.prev.length === count ? state.prev : null;
   const next = new Float32Array(count);
   for (let i = 0, p = 0; i < count; i++, p += 4) {
     const smoothed = prev ? prev[i] * 0.55 + blurred[i] * 0.45 : blurred[i];
