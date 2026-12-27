@@ -23,8 +23,8 @@ test('portrait camera fills the tall frame while keeping the side seats', () => 
   const pose = seatedCameraPose(390, 844);
   // Closer than the old 1.72 m seat so the table fills the tall frame and the
   // near rail sits just above the action row instead of leaving a floor gap.
-  assert.ok(pose.z >= 1.15 && pose.z <= 1.4, `portrait camera z ${pose.z}`);
-  assert.ok(pose.fov >= 82 && pose.fov <= 94, `portrait fov ${pose.fov}`);
-  assert.ok(pose.y >= 0.58 && pose.y <= 0.8, `portrait camera height ${pose.y}`);
+  assert.ok(pose.z >= 0.7 && pose.z <= 1.0, `portrait camera z ${pose.z}`);
+  assert.ok(pose.fov >= 58 && pose.fov <= 72, `portrait fov ${pose.fov}`);
+  assert.ok(pose.y >= 0.58 && pose.y <= 0.82, `portrait camera height ${pose.y}`);
   assert.ok(pose.lookY <= 0.08, 'portrait look stays down on the table');
 });

@@ -164,7 +164,7 @@ export const Holdem3DHud: React.FC<Holdem3DHudProps> = ({
             key={label.id}
             data-nameplate="true"
             data-seat-card={label.dealer ? 'dealer' : 'opponent'}
-            className={`absolute box-border flex items-center gap-1.5 overflow-hidden rounded-2xl border px-1.5 shadow-lg backdrop-blur-md ${
+            className={`absolute box-border flex ${viewport.h > viewport.w ? 'flex-col justify-center' : 'items-center'} gap-1 overflow-hidden rounded-2xl border px-1.5 py-1 shadow-lg backdrop-blur-md ${
               label.active
                 ? 'border-[#F0D78C] bg-[#1A1408]/78 text-[#F5E0A3]'
                 : 'border-[#D4AF37]/35 bg-[#120E0A]/72 text-white'
@@ -184,7 +184,7 @@ export const Holdem3DHud: React.FC<Holdem3DHudProps> = ({
               )}
             </div>
             <div className="min-w-0 flex-1">
-              <div className={`truncate font-extrabold leading-tight ${compact ? 'text-[10px]' : 'text-[11px]'}`}>
+              <div className={`font-extrabold leading-tight ${viewport.h > viewport.w ? 'text-[10px]' : 'truncate text-[11px]'}`}>
                 {label.dealer ? 'Sophia' : label.name}
               </div>
               <div className="truncate text-[10px] font-bold tabular-nums text-[#F5E0A3]">

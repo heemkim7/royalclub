@@ -965,6 +965,14 @@ export class Holdem3DWorld {
         wear.renderOrder = 1;
         mesh.add(wear);
       }
+      let chairNode: THREE.Object3D | null = obj;
+      while (chairNode) {
+        if (/^Chair_/i.test(chairNode.name)) {
+          mesh.visible = false;
+          break;
+        }
+        chairNode = chairNode.parent;
+      }
       if (mesh.name === 'Casino_Cyclorama' || mesh.parent?.name === 'Casino_Cyclorama') {
         const mat = mesh.material as THREE.MeshStandardMaterial;
         if (mat) {
@@ -1556,8 +1564,8 @@ export class Holdem3DWorld {
       const hingePose = faceUp
         ? squeezeRevealPose(bend, pose.z, HOLDEM3D_TABLE_FELT_Y)
         : squeezeHingePose(bend, pose.z, HOLDEM3D_TABLE_FELT_Y);
-      const lift = 1 + bend * 0.42;
-      this.placeCard(view, new THREE.Vector3(pose.x, hingePose.y + pose.y, hingePose.z), faceUp, pose.yaw);
+      const lift = 1.15 + bend * 1.05;
+      this.placeCard(view, new THREE.Vector3(pose.x, hingePose.y + pose.y + bend * 0.04, hingePose.z + bend * 0.02), faceUp, pose.yaw);
       view.mesh.rotation.x = hingePose.rotationX;
       view.mesh.scale.set(scale.x * lift, scale.y, scale.z * lift);
       return;

@@ -14,9 +14,9 @@ export function seatedCameraPose(width: number, height: number): CameraPose {
   const portrait = height > width;
   const landscapePhone = !portrait && height < 500;
   if (portrait) {
-    // Closer and lower so the table fills the tall frame and the near rail
-    // sits just above the action row instead of leaving a floor gap.
-    return { x: 0, y: 0.58, z: 1.15, fov: 82, lookX: 0, lookY: -0.1, lookZ: 0.16 };
+    // Close enough that the near rail sits above the action row and the
+    // carpet under the table stays out of the tall frame.
+    return { x: 0, y: 0.7, z: 0.86, fov: 64, lookX: 0, lookY: 0.02, lookZ: -0.08 };
   }
   if (landscapePhone) {
     return { x: 0, y: 0.92, z: 1.78, fov: 58, lookX: 0, lookY: 0.22, lookZ: -0.48 };

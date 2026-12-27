@@ -18,7 +18,7 @@ export interface SeatCardBox {
 export function seatCardSize(viewportW: number, viewportH: number, dealer = false): { width: number; height: number } {
   const portrait = viewportH > viewportW;
   const short = viewportH < 500;
-  if (portrait) return { width: dealer ? 108 : 86, height: dealer ? 72 : 68 };
+  if (portrait) return { width: dealer ? 112 : 86, height: dealer ? 78 : 84 };
   if (short) return { width: dealer ? 118 : 100, height: 50 };
   return { width: dealer ? 156 : 138, height: dealer ? 78 : 74 };
 }
@@ -37,7 +37,7 @@ export function layoutSeatCards(
   viewportH: number,
 ): SeatCardBox[] {
   const portrait = viewportH > viewportW;
-  const gap = portrait ? 6 : 8;
+  const gap = portrait ? 4 : 8;
   const boxes: SeatCardBox[] = anchors.map((anchor) => {
     const size = seatCardSize(viewportW, viewportH, Boolean(anchor.dealer));
     const left = Math.max(8, Math.min(viewportW - size.width - 8, anchor.x - size.width / 2));
