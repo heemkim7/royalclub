@@ -41,7 +41,7 @@ export const TableMotionLayer: React.FC<TableMotionLayerProps> = ({
       {flights.map((item) => {
         const dxPct = item.toX - item.fromX;
         const dyPct = item.toY - item.fromY;
-        const duration = fxLevel === 'high' ? (item.durationMs ?? 480) : Math.round((item.durationMs ?? 420) * 0.8);
+        const duration = fxLevel === 'high' ? (item.durationMs ?? 320) : Math.round((item.durationMs ?? 280) * 0.82);
 
         return (
           <div
@@ -61,18 +61,15 @@ export const TableMotionLayer: React.FC<TableMotionLayerProps> = ({
             } as React.CSSProperties}
           >
             {item.kind === 'chip' ? (
-              <svg viewBox="0 0 24 24" className="h-5 w-5 drop-shadow-[0_4px_8px_rgba(0,0,0,0.75)]">
-                <circle
-                  cx="12"
-                  cy="12"
-                  r="10"
-                  fill={item.color ?? '#D4AF37'}
-                  stroke="#FFF8DC"
-                  strokeWidth="2.4"
-                  strokeDasharray="4 3"
-                />
-                <circle cx="12" cy="12" r="5.5" fill="none" stroke="#FFF8DC" strokeWidth="1.2" opacity="0.9" />
-              </svg>
+              <div className="relative h-6 w-6 drop-shadow-[0_4px_8px_rgba(0,0,0,0.75)]">
+                <svg viewBox="0 0 24 24" className="absolute left-0 top-1.5 h-5 w-5 opacity-80">
+                  <circle cx="12" cy="12" r="10" fill={item.color ?? '#D4AF37'} stroke="#FFF8DC" strokeWidth="2.2" strokeDasharray="4 3" />
+                </svg>
+                <svg viewBox="0 0 24 24" className="absolute left-0 top-0.5 h-5 w-5">
+                  <circle cx="12" cy="12" r="10" fill={item.color ?? '#D4AF37'} stroke="#FFF8DC" strokeWidth="2.4" strokeDasharray="4 3" />
+                  <circle cx="12" cy="12" r="5.5" fill="none" stroke="#FFF8DC" strokeWidth="1.2" opacity="0.9" />
+                </svg>
+              </div>
             ) : item.kind === 'hwatu' ? (
               <div className="h-12 w-8 rounded-[4px] border border-[#FDE047]/65 bg-gradient-to-br from-[#B91C1C] via-[#7F1D1D] to-[#450A0A] shadow-[0_8px_18px_rgba(0,0,0,0.65)]" />
             ) : (

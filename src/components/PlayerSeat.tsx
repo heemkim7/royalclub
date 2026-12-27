@@ -1,6 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { Bot, Plus, UserMinus } from 'lucide-react';
 import type { Card, PublicSeatView, SeatReaction } from '../poker/types';
+import {
+  actionBadgeLabel,
+  actionBadgeTone,
+  formatShowdownHandRankKo,
+  shouldDimShowdownHoleCard,
+  turnTimerStroke,
+  turnTimerTone,
+} from '../utils/holdemTablePolish';
 import { ChipStack } from './ChipStack';
 import { SeatChipTower } from './PhysicalTable';
 import { PlayingCard } from './PlayingCard';
@@ -15,6 +23,7 @@ interface PlayerSeatProps {
   fourColor: boolean;
   handNumber?: number;
   street?: string;
+  wonByFold?: boolean;
   turnProgress: number; // 0..1 remaining
   winAmount: number;
   winningCardKeys: Set<string>;
@@ -26,23 +35,43 @@ interface PlayerSeatProps {
   onRevealStateChange?: (allRevealed: boolean) => void;
   tellNode?: React.ReactNode;
   chipTrickNode?: React.ReactNode;
+  cardPlacement?: 'above' | 'below' | 'beside' | 'left' | 'right' | 'rail-left' | 'rail-right' | 'showdown-bl' | 'showdown-br' | 'showdown-top';
 }
 
 function cardKey(c: Card): string {
   return `${c.rank}-${c.suit}`;
 }
 
-function actionLabelKo(seat: PublicSeatView): string | null {
-  if (!seat.lastAction) return null;
-  switch (seat.lastAction) {
-    case 'FOLD': return '폴드';
-    case 'CHECK': return '체크';
-    case 'CALL': return `콜 ${seat.lastActionAmount.toLocaleString()}`;
-    case 'BET': return `벳 ${seat.lastActionAmount.toLocaleString()}`;
-    case 'RAISE': return `레이즈 ${seat.lastActionAmount.toLocaleString()}`;
-    case 'ALL_IN': return '올인!';
-  }
-}
+const TurnTimerRing: React.FC<{ progress: number; active: boolean }> = ({ progress, active }) => {
+  if (!active) return null;
+  const tone = turnTimerTone(progress);
+  const stroke = turnTimerStroke(tone);
+  const radius = 22;
+  const circ = 2 * Math.PI * radius;
+  const clamped = Math.max(0.02, Math.min(1, progress));
+  return (
+    <svg
+      viewBox="0 0 52 52"
+      className="pointer-events-none absolute inset-[-6px] h-[calc(100%+12px)] w-[calc(100%+12px)]"
+      aria-hidden="true"
+      data-turn-timer-ring={tone}
+    >
+      <circle cx="26" cy="26" r={radius} fill="none" stroke="rgba(0,0,0,0.45)" strokeWidth="3.4" />
+      <circle
+        cx="26"
+        cy="26"
+        r={radius}
+        fill="none"
+        stroke={stroke}
+        strokeWidth="3.4"
+        strokeLinecap="round"
+        strokeDasharray={circ}
+        strokeDashoffset={circ * (1 - clamped)}
+        transform="rotate(-90 26 26)"
+      />
+    </svg>
+  );
+};
 
 export const PlayerSeat: React.FC<PlayerSeatProps> = ({
   seatIndex,
@@ -53,6 +82,7 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
   fourColor,
   handNumber = 0,
   street = '',
+  wonByFold = false,
   turnProgress,
   winAmount,
   winningCardKeys,
@@ -64,10 +94,10 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
   onRevealStateChange,
   tellNode,
   chipTrickNode,
+  cardPlacement = 'above',
 }) => {
   const [revealedMap, setRevealedMap] = useState<Record<number, boolean>>({});
 
-  // Start Hero hole cards face-down for tactile squeeze when a new hand deals
   useEffect(() => {
     setRevealedMap({});
   }, [handNumber]);
@@ -129,16 +159,41 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
     );
   }
 
-  const actionText = actionLabelKo(seat);
+  const actionText = actionBadgeLabel(seat.lastAction, seat.lastActionAmount);
+  const actionTone = actionBadgeTone(seat.lastAction);
   const showWinnerHighlight = seat.isWinner;
   const isFolded = seat.folded;
+  const showdownReveal = street === 'SHOWDOWN' && Boolean(seat.holeCards) && !isFolded;
+  const opponentCardSize = showdownReveal ? 'reveal' : isHero ? 'md' : 'xs';
+  const initial = (seat.name.trim()[0] || '?').toUpperCase();
 
   return (
-    <div className="relative flex flex-col items-center select-none">
-      {/* Opponent Tell indicator */}
+    <div
+      className={`relative flex select-none items-center ${
+        cardPlacement === 'below'
+          ? 'flex-col-reverse gap-2.5 sm:gap-3'
+          : cardPlacement === 'showdown-bl'
+            ? 'flex-col-reverse items-start gap-4 sm:gap-3'
+          : cardPlacement === 'showdown-br'
+            ? 'flex-col-reverse items-end gap-4 sm:gap-3'
+          : cardPlacement === 'beside'
+            ? 'max-sm:flex-col-reverse max-sm:gap-2 sm:flex-row sm:items-center sm:gap-4'
+          : cardPlacement === 'showdown-top'
+            ? 'max-sm:flex-col-reverse max-sm:gap-3 sm:flex-row-reverse sm:items-center sm:gap-4'
+          : cardPlacement === 'left'
+            ? 'max-sm:flex-col max-sm:items-end max-sm:gap-1 sm:flex-row sm:items-center sm:gap-1.5'
+            : cardPlacement === 'right'
+              ? 'max-sm:flex-col max-sm:items-start max-sm:gap-1 sm:flex-row-reverse sm:items-center sm:gap-1.5'
+            : cardPlacement === 'rail-left'
+              ? 'max-sm:flex-col max-sm:items-start max-sm:gap-1 sm:flex-row sm:items-center sm:gap-2'
+            : cardPlacement === 'rail-right'
+              ? 'max-sm:flex-col max-sm:items-end max-sm:gap-1 sm:flex-row-reverse sm:items-center sm:gap-2'
+              : 'flex-col'
+      }`}
+      data-player-seat={seat.playerId}
+    >
       {tellNode}
 
-      {/* Floating reaction bubble */}
       {reaction && (
         <div
           key={reaction.id}
@@ -148,29 +203,47 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
         </div>
       )}
 
-      {/* Floating Showdown Chip Win Gain */}
       {winAmount > 0 && (
         <div
           key={`win-${winAmount}`}
-          className="animate-win-gain pointer-events-none absolute -top-9 z-30 whitespace-nowrap rounded-md border border-emerald-400/60 bg-[#09291B]/95 px-2.5 py-0.5 font-mono-num text-xs font-bold text-[#6EE7B7] shadow-[0_4px_14px_rgba(16,185,129,0.4)]"
+          className={`animate-win-gain pointer-events-none absolute z-30 whitespace-nowrap rounded-md border border-emerald-400/60 bg-[#09291B]/95 px-2.5 py-0.5 font-mono-num text-xs font-bold text-[#6EE7B7] shadow-[0_4px_14px_rgba(16,185,129,0.4)] ${
+            isHero ? '-right-10 top-[42%]' : '-top-11 left-1/2 -translate-x-1/2'
+          }`}
         >
           +{winAmount.toLocaleString()}
         </div>
       )}
 
-      {/* Bet chips pushed toward table center */}
       {seat.betThisRound > 0 && (
         <div className={`pointer-events-none absolute z-20 ${betOffsetClass}`}>
           <ChipStack amount={seat.betThisRound} compact={!isHero} animateToss />
         </div>
       )}
 
-      {/* Hole Cards */}
       {seat.cardCount > 0 && (
-        <div className={`flex items-center justify-center ${isHero ? 'gap-1.5 mb-1.5' : '-space-x-2 mb-1'}`}>
+        <div
+          className={`relative z-[2] flex items-center justify-center ${
+            isHero
+              ? 'gap-1.5 mb-2'
+              : showdownReveal
+                ? 'relative z-[4] gap-1'
+                : cardPlacement === 'above'
+                  ? '-space-x-1.5 mb-1.5'
+                  : '-space-x-1.5'
+          }`}
+          data-hole-cards={isHero ? 'hero' : showdownReveal ? 'opponent-reveal' : 'opponent'}
+        >
           {seat.holeCards ? (
             seat.holeCards.map((card, i) => {
-              const isWinCard = winningCardKeys.size > 0 && winningCardKeys.has(cardKey(card));
+              const key = cardKey(card);
+              const isWinCard = winningCardKeys.size > 0 && winningCardKeys.has(key);
+              const dimmed = shouldDimShowdownHoleCard({
+                street,
+                wonByFold,
+                winningCardKeys,
+                cardKey: key,
+                folded: isFolded,
+              });
               const canSqueeze = isHero && !isFolded && street !== 'SHOWDOWN' && street !== 'WAITING';
               const isCardRevealed =
                 street === 'SHOWDOWN' || isFolded || Boolean(revealedMap[i]);
@@ -180,7 +253,7 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
                   <div
                     key={`${card.rank}-${card.suit}-${i}`}
                     className="animate-card-deal"
-                    style={{ animationDelay: `${i * 80}ms` }}
+                    style={{ animationDelay: `${i * 70}ms` }}
                   >
                     <SqueezePlayingCard
                       card={card}
@@ -202,17 +275,17 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
                 <div
                   key={`${card.rank}-${card.suit}-${i}`}
                   className={isHero ? '' : 'animate-card-deal'}
-                  style={isHero ? undefined : { animationDelay: `${i * 75}ms` }}
+                  style={isHero ? undefined : { animationDelay: `${i * 60}ms` }}
                 >
                   <FlipCard3D
                     card={card}
                     faceDown={false}
-                    size={isHero ? 'md' : 'sm'}
+                    size={isHero ? 'md' : opponentCardSize}
                     fourColor={fourColor}
                     highlighted={isWinCard}
-                    dimmed={isFolded || (winningCardKeys.size > 0 && !isWinCard && !seat.isWinner)}
+                    dimmed={dimmed}
                     flipKey={`${isHero ? 'hero' : 'opp'}-${handNumber}-${card.rank}-${card.suit}`}
-                    delayMs={isHero ? i * 95 : i * 100}
+                    delayMs={isHero ? i * 80 : i * 70}
                   />
                 </div>
               );
@@ -222,34 +295,47 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
               <div
                 key={i}
                 className="animate-card-deal"
-                style={{ animationDelay: `${i * 60}ms` }}
+                style={{ animationDelay: `${i * 50}ms` }}
               >
-                <PlayingCard faceDown size={isHero ? 'md' : 'xs'} dimmed={isFolded} />
+                <PlayingCard faceDown size={isHero ? 'md' : 'sm'} dimmed={isFolded} />
               </div>
             ))
           )}
         </div>
       )}
 
-      {/* Seat Nameplate */}
+      <div className="relative flex flex-col items-center">
       <div
-        className={`relative min-w-[128px] sm:min-w-[150px] rounded-lg px-2.5 py-1.5 transition-colors ${
+        data-seat-plate="true"
+        className={`relative z-[3] min-w-[100px] sm:min-w-[132px] max-w-[148px] rounded-xl px-1.5 py-1.5 sm:px-2 transition-colors ${
           seat.isTurn
-            ? 'bg-[#172C22] border-2 border-[#E6C15A] shadow-[0_0_20px_rgba(230,193,90,0.4)]'
+            ? 'bg-[#172C22] border-2 border-[#E6C15A] shadow-[0_0_20px_rgba(230,193,90,0.45)]'
             : showWinnerHighlight
               ? 'bg-[#1B3325] border-2 border-[#10B981] shadow-[0_0_20px_rgba(16,185,129,0.4)]'
               : seat.allIn
                 ? 'bg-[#291318] border border-rose-500/70 shadow-[0_0_16px_rgba(244,63,94,0.28)]'
                 : isHero
-                  ? 'bg-[#101F18]/95 border border-[#D4AF37]/45 shadow-md'
-                  : 'bg-[#0C1712]/95 border border-white/15 shadow-md'
+                  ? 'bg-[#101F18]/95 border border-[#D4AF37]/55 shadow-[0_8px_18px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(245,224,163,0.18)]'
+                  : 'bg-[#0C1712]/95 border border-[#D4AF37]/28 shadow-[0_8px_16px_rgba(0,0,0,0.38),inset_0_1px_0_rgba(255,255,255,0.06)]'
         } ${isFolded ? 'opacity-50' : ''}`}
       >
-        {/* Top Row: Name + Role/Remove */}
         <div className="flex items-center justify-between gap-1.5">
-          <div className="flex items-center gap-1 min-w-0">
-            {seat.isBot && <Bot className="h-3.5 w-3.5 shrink-0 text-[#8FA89B]" aria-hidden="true" />}
-            <span className={`truncate text-[13px] sm:text-sm font-bold max-w-[96px] sm:max-w-[114px] ${isHero ? 'text-[#F5E0A3]' : 'text-[#F5F2EB]'}`}>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <div
+              className={`relative flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full border-2 ${
+                seat.isTurn
+                  ? 'border-[#F5D76E] shadow-[0_0_14px_rgba(245,196,66,0.7)]'
+                  : showWinnerHighlight
+                    ? 'border-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.45)]'
+                    : 'border-[#D4AF37]/70'
+              } bg-gradient-to-b from-[#1B3328] to-[#0B1611] text-[11px] font-black text-[#F5E0A3]`}
+              data-avatar-frame="true"
+            >
+              {initial}
+              <TurnTimerRing progress={turnProgress} active={Boolean(seat.isTurn)} />
+            </div>
+            {seat.isBot && <Bot className="hidden sm:block h-3.5 w-3.5 shrink-0 text-[#8FA89B]" aria-hidden="true" />}
+            <span className={`truncate text-[12px] sm:text-sm font-bold max-w-[72px] sm:max-w-[96px] ${isHero ? 'text-[#F5E0A3]' : 'text-[#F5F2EB]'}`}>
               {seat.name}
             </span>
           </div>
@@ -257,17 +343,30 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
           <div className="flex items-center gap-1 shrink-0">
             {seat.isDealer && (
               <span
-                className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#F5E0A3] text-[10px] font-extrabold text-[#0B1410] shadow"
+                className="inline-flex h-[18px] w-[18px] items-center justify-center rounded-full border border-[#FFF4D2] bg-gradient-to-b from-[#F8E7A8] to-[#C9A227] text-[10px] font-black text-[#1A1208] shadow"
                 title="딜러 버튼"
+                data-role-chip="D"
               >
                 D
               </span>
             )}
-            {seat.isSB && !seat.isDealer && (
-              <span className="text-[10px] font-bold text-[#93C5FD]">SB</span>
+            {seat.isSB && (
+              <span
+                className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full border border-[#93C5FD]/70 bg-[#0B2744] px-1 text-[9px] font-black text-[#DBEAFE]"
+                title="스몰 블라인드"
+                data-role-chip="SB"
+              >
+                SB
+              </span>
             )}
             {seat.isBB && (
-              <span className="text-[10px] font-bold text-[#FCD34D]">BB</span>
+              <span
+                className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full border border-[#FCD34D]/70 bg-[#3A2A08] px-1 text-[9px] font-black text-[#FDE68A]"
+                title="빅 블라인드"
+                data-role-chip="BB"
+              >
+                BB
+              </span>
             )}
             {isHost && seat.isBot && (
               <button
@@ -283,54 +382,42 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
           </div>
         </div>
 
-        {/* Bottom Row: Chips + Action Status */}
-        <div className="mt-0.5 flex items-center justify-between gap-2">
+          <div className="mt-0.5 flex items-center justify-between gap-1.5">
           <div className="flex items-center gap-1 min-w-0">
             {chipTrickNode}
             <SeatChipTower chips={seat.chips} baseUnit={100} compact />
-            <span className="font-mono-num text-[13px] sm:text-sm font-extrabold text-[#F5F2EB]">
+            <span className="font-mono-num text-[12px] sm:text-sm font-extrabold text-[#F5F2EB] tabular-nums">
               {seat.chips.toLocaleString()}
             </span>
           </div>
-          {actionText && (
-            <span
-              className={`text-[11px] font-bold whitespace-nowrap ${
-                seat.lastAction === 'FOLD'
-                  ? 'text-slate-400'
-                  : seat.lastAction === 'ALL_IN'
-                    ? 'text-rose-400'
-                    : seat.lastAction === 'RAISE' || seat.lastAction === 'BET'
-                      ? 'text-[#F59E0B]'
-                      : 'text-emerald-400'
-              }`}
-            >
-              {actionText}
-            </span>
-          )}
           {!seat.connected && !seat.isBot && (
             <span className="text-[11px] text-rose-400">연결끊김</span>
           )}
         </div>
-
-        {/* Turn countdown progress bar */}
-        {seat.isTurn && (
-          <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-black/50">
-            <div
-              className={`h-full origin-left transition-transform duration-150 ${
-                turnProgress < 0.25 ? 'bg-rose-500' : 'bg-[#E6C15A]'
-              }`}
-              style={{ transform: `scaleX(${Math.max(0.02, turnProgress)})` }}
-            />
-          </div>
-        )}
       </div>
 
-      {/* Evaluated hand label at showdown */}
-      {seat.evaluatedHand && !seat.folded && (
-        <div className="mt-1 text-[11px] font-semibold text-[#F5E0A3] bg-black/80 px-2 py-0.5 rounded border border-[#D4AF37]/35 whitespace-nowrap">
-          {seat.evaluatedHand.nameKo}
+      {actionText && street !== 'SHOWDOWN' && (
+        <div
+          className={`relative z-20 mt-1 max-w-[150px] truncate rounded-full border px-2 py-0.5 text-[10px] sm:text-[11px] font-extrabold tracking-wide shadow-md ${actionTone.bg} ${actionTone.text} ${actionTone.border}`}
+          data-action-badge={seat.lastAction ?? ''}
+        >
+          {actionText}
         </div>
       )}
+
+      {seat.evaluatedHand && !seat.folded && street === 'SHOWDOWN' && (
+        <div
+          className={`z-20 rounded-md border border-[#F5D76E] bg-[#1A1406]/95 px-1.5 py-0.5 text-[10px] sm:text-xs font-black text-[#FFF4C8] shadow-[0_0_12px_rgba(245,196,66,0.35)] whitespace-nowrap ${
+            isHero
+              ? 'pointer-events-none absolute left-[calc(100%+6px)] bottom-1'
+              : 'relative mt-1.5'
+          }`}
+          data-showdown-hand-rank="true"
+        >
+          {formatShowdownHandRankKo(seat.evaluatedHand.nameKo)}
+        </div>
+      )}
+      </div>
     </div>
   );
 };

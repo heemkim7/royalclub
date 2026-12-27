@@ -117,7 +117,7 @@ export const ImpactBurst: React.FC<ImpactBurstProps> = ({
 interface FlipCard3DProps {
   card?: Card | null;
   faceDown?: boolean;
-  size?: 'xs' | 'sm' | 'md' | 'lg';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'hand' | 'reveal';
   fourColor?: boolean;
   highlighted?: boolean;
   dimmed?: boolean;
@@ -204,7 +204,7 @@ export const FlipCard3D: React.FC<FlipCard3DProps> = ({
           {fxLevel === 'high' && (
             <span
               aria-hidden="true"
-              className="animate-card-sheen pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/55 to-transparent"
+              className="animate-card-sheen pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/18 to-transparent"
               style={{ animationDelay: `${delayMs + 130}ms` }}
             />
           )}
@@ -562,7 +562,7 @@ const SqueezeCardSurface: React.FC<SqueezeWrapperProps> = ({
                 {fxLevel === 'high' && (
                   <span
                     aria-hidden="true"
-                    className="animate-card-sheen pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/55 to-transparent"
+                    className="animate-card-sheen pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/16 to-transparent"
                   />
                 )}
                 {fxLevel === 'high' && (teaseLevel === 'gold' || teaseLevel === 'crimson') && (
@@ -687,7 +687,7 @@ const SqueezeCardSurface: React.FC<SqueezeWrapperProps> = ({
 
 interface SqueezePlayingCardProps {
   card: Card;
-  size?: 'xs' | 'sm' | 'md' | 'lg';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'hand' | 'reveal';
   fourColor?: boolean;
   highlighted?: boolean;
   dimmed?: boolean;

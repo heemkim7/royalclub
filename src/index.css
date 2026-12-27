@@ -132,7 +132,7 @@
 }
 
 .animate-card-deal {
-  animation: cardDealIn 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: cardDealIn 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-card-flip {
@@ -634,12 +634,13 @@ input[type="range"].poker-slider::-moz-range-thumb {
 
 .casino-leather-rail {
   background:
-    linear-gradient(180deg, rgba(255, 220, 170, 0.16), transparent 18%),
-    linear-gradient(180deg, #4A2C1E 0%, #2A1710 46%, #160C08 100%);
+    linear-gradient(180deg, rgba(255, 226, 176, 0.2), transparent 16%),
+    linear-gradient(180deg, #5A3424 0%, #3A2116 38%, #24140E 72%, #140B08 100%);
   box-shadow:
-    0 26px 64px rgba(0, 0, 0, 0.85),
-    inset 0 2px 6px rgba(255, 220, 170, 0.18),
-    inset 0 -10px 18px rgba(0, 0, 0, 0.45);
+    0 28px 68px rgba(0, 0, 0, 0.88),
+    inset 0 2px 8px rgba(255, 226, 176, 0.22),
+    inset 0 -14px 22px rgba(0, 0, 0, 0.55),
+    inset 0 0 0 1px rgba(212, 175, 55, 0.28);
 }
 
 .casino-leather-rail-crimson {
@@ -654,10 +655,26 @@ input[type="range"].poker-slider::-moz-range-thumb {
 
 .casino-felt-weave {
   background-image:
-    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.035) 0 1px, transparent 1px 3px),
-    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.08) 0 1px, transparent 1px 4px);
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.045) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.1) 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(45deg, rgba(16, 80, 48, 0.12) 0 1px, transparent 1px 5px);
   mix-blend-mode: overlay;
-  opacity: 0.55;
+  opacity: 0.62;
+}
+
+.casino-felt-spotlight {
+  background: radial-gradient(ellipse 58% 50% at 50% 36%, rgba(255, 236, 190, 0.2) 0%, rgba(255, 220, 150, 0.06) 42%, transparent 68%);
+}
+
+.casino-betting-arc {
+  border: 1.5px solid rgba(212, 175, 55, 0.34);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 236, 179, 0.08),
+    0 0 18px rgba(212, 175, 55, 0.08);
+}
+
+.casino-felt-vignette {
+  background: radial-gradient(ellipse at center, transparent 46%, rgba(3, 12, 8, 0.5) 100%);
 }
 
 .casino-hwatu-weave {
@@ -669,7 +686,7 @@ input[type="range"].poker-slider::-moz-range-thumb {
 }
 
 .casino-lamp-falloff {
-  background: radial-gradient(ellipse 62% 54% at 50% 38%, rgba(255, 236, 190, 0.16) 0%, transparent 58%, rgba(3, 12, 8, 0.42) 100%);
+  background: radial-gradient(ellipse 64% 56% at 50% 36%, rgba(255, 236, 190, 0.2) 0%, transparent 56%, rgba(3, 12, 8, 0.48) 100%);
 }
 
 .casino-lamp-falloff-crimson {
@@ -677,8 +694,10 @@ input[type="range"].poker-slider::-moz-range-thumb {
 }
 
 .casino-brass-inlay {
-  border: 1px solid rgba(212, 175, 55, 0.28);
-  box-shadow: inset 0 0 0 1px rgba(255, 236, 179, 0.08);
+  border: 1.5px solid rgba(232, 196, 90, 0.46);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 236, 179, 0.12),
+    inset 0 10px 18px rgba(0, 0, 0, 0.28);
 }
 
 @keyframes hwatuSlapRipple {
