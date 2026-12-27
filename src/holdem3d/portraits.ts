@@ -5,6 +5,7 @@ export const SEAT_PORTRAITS: Record<string, string> = {
   '서연': '/3d/portraits/seoyeon.webp',
   '도윤': '/3d/portraits/doyun.webp',
   '지우': '/3d/portraits/jiwoo.webp',
+  '하준': '/3d/portraits/hajun.webp',
 };
 
 const VISUAL_PORTRAITS = [

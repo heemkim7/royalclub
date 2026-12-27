@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { DoorOpen, Play, Plus, RefreshCw, Users } from 'lucide-react';
 import { GAME_CATALOG } from '../games/registry';
 import type { GameCategory, GameType } from '../games/registry';
-import { preloadHoldem3DAssets } from '../holdem3d/preload';
 
 interface LobbyRoomSummary {
   roomId: string;
@@ -265,10 +264,6 @@ export const GameSelectScreen: React.FC<GameSelectScreenProps> = ({
     return () => window.clearInterval(timer);
   }, [fetchRooms]);
 
-  useEffect(() => {
-    void preloadHoldem3DAssets();
-  }, []);
-
   const filteredGames = useMemo(
     () => (category === 'all' ? GAME_CATALOG : GAME_CATALOG.filter((g) => g.category === category)),
     [category]
@@ -495,15 +490,15 @@ export const GameSelectScreen: React.FC<GameSelectScreenProps> = ({
                     <path d="M18 16h8v14h-8zM38 16h8v14h-8z" fill="#FFFDF8" opacity="0.9" />
                   </svg>
                   <span className="rounded-md border border-[#D4AF37]/40 bg-[#D4AF37]/15 px-2 py-1 text-[11px] font-semibold text-[#F5E0A3] whitespace-nowrap">
-                    1인칭 · 로열 미라지
+                    2.5D · 로열 미라지
                   </span>
                 </div>
-                <h2 className="mt-3.5 text-xl font-bold text-white tracking-tight">3D 홀덤</h2>
+                <h2 className="mt-3.5 text-xl font-bold text-white tracking-tight">로열 미라지</h2>
                 <div className="text-[11px] font-semibold tracking-wider uppercase text-[#8D9C94]">
-                  First-Person Royal Mirage Hold’em
+                  Royal Mirage 2.5D Premium Hold’em
                 </div>
                 <p className="mt-2.5 text-xs sm:text-sm leading-relaxed text-[#BCC7C1]">
-                  라스베이거스 로열 미라지 카지노 플로어에서 테이블 3에 앉아 즐기는 1인칭 텍사스 홀덤.
+                  라스베이거스 로열 미라지의 2.5D 프리미엄 테이블에서 즐기는 텍사스 홀덤.
                 </p>
               </div>
               <div className="mt-5 pt-3 border-t border-white/10">
