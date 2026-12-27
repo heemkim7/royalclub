@@ -133,8 +133,8 @@ export const Holdem3DHud: React.FC<Holdem3DHudProps> = ({
     <div className="holdem3d-hud pointer-events-none absolute inset-0 z-20 text-[#F5F2EB]">
       {layoutNameplates(
         labels.filter((label) => label.x > -24 && label.x < viewport.w + 24),
-        viewport.w,
-        viewport.h,
+        typeof window === 'undefined' ? viewport.w : window.innerWidth,
+        typeof window === 'undefined' ? viewport.h : window.innerHeight,
       ).map((place) => {
         const label = labels.find((item) => item.id === place.id);
         if (!label) return null;

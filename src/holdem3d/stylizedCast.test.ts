@@ -77,7 +77,10 @@ test('first-person hands include both cuffs and fingers', () => {
   assert.ok(sleeve, 'forearm includes a tailored sleeve');
   leftForearm!.updateWorldMatrix(true, true);
   const box = new THREE.Box3().setFromObject(leftForearm!);
-  assert.ok(box.max.z - box.min.z > 0.45, `forearm length ${box.max.z - box.min.z}`);
+  assert.ok(box.max.z - box.min.z > 0.55, `forearm length ${box.max.z - box.min.z}`);
+  assert.ok(box.max.x - box.min.x < 0.28, `forearm stayed slim, width ${box.max.x - box.min.x}`);
+  const knuckle = hands.left.getObjectByName('finger_1_j0');
+  assert.ok(knuckle, 'index finger keeps a visible knuckle joint');
 });
 
 test('resting first-person hands lie on the rail with the backs facing the seated camera', () => {

@@ -926,8 +926,8 @@ export class Holdem3DWorld {
           mat.needsUpdate = true;
         }
         // The curved cyclorama wings otherwise fill the right edge as a giant tan dome.
-        mesh.scale.set(1.42, 1.08, 1.42);
-        mesh.position.z -= 2.4;
+        mesh.scale.set(1.55, 1.1, 1.55);
+        mesh.position.z -= 3.2;
       }
       let chairNode: THREE.Object3D | null = mesh;
       while (chairNode) {
@@ -2383,6 +2383,10 @@ export class Holdem3DWorld {
       const holdPeek = (window as unknown as { __holdem3dQa?: { holdPeek?: boolean | number } }).__holdem3dQa?.holdPeek;
       if (holdPeek) {
         this.peekProgress = typeof holdPeek === 'number' ? holdPeek : 0.54;
+        if (this.snapshot) this.layoutCards(this.snapshot);
+      } else if (holdPeek === false && this.peekProgress > 0 && !this.squeezeDragging) {
+        this.peekProgress = 0;
+        if (this.handsRig.mode === 'peek') playHandMode(this.handsRig, 'idle');
         if (this.snapshot) this.layoutCards(this.snapshot);
       } else if (this.handsRig.mode === 'peek' && this.peekProgress < 0.99 && !this.squeezeDragging) {
         this.peekProgress = Math.min(1, this.peekProgress + dt * 1.6);

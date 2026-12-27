@@ -16,7 +16,7 @@ export function seatedCameraPose(width: number, height: number): CameraPose {
   if (portrait) {
     // Closer than the old pull-back so the felt fills the tall frame and the
     // red carpet does not open a void under the near rail.
-    return { x: 0, y: 0.84, z: 1.42, fov: 70, lookX: 0, lookY: 0.14, lookZ: -0.22 };
+    return { x: 0, y: 0.86, z: 1.5, fov: 74, lookX: 0, lookY: 0.16, lookZ: -0.24 };
   }
   if (landscapePhone) {
     return { x: 0, y: 0.92, z: 1.78, fov: 58, lookX: 0, lookY: 0.22, lookZ: -0.48 };

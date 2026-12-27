@@ -94,7 +94,7 @@ export function layoutNameplates(
   viewportW: number,
   viewportH: number,
 ): Array<NameplateAnchor & { left: number; top: number; width: number; height: number }> {
-  const portrait = viewportH > viewportW && viewportW <= 430;
+  const portrait = viewportH > viewportW && viewportW <= 520;
   const placed = anchors.map((anchor) => {
     const plate = nameplateAboveHead(anchor.x, anchor.y, viewportW, viewportH);
     if (!portrait) return { ...anchor, ...plate };
@@ -103,17 +103,17 @@ export function layoutNameplates(
       left: plate.left,
       top: plate.top,
       width: 64,
-      height: 26,
+      height: 18,
     };
   });
   if (!portrait) return placed;
   const ordered = [...placed].sort((a, b) => a.x - b.x);
   ordered.forEach((plate, index) => {
-    plate.width = 64;
-    plate.height = 26;
-    plate.top = index % 2 === 0 ? 58 : 90;
+    plate.width = 62;
+    plate.height = 18;
+    plate.top = index % 2 === 0 ? 56 : 92;
     const slot = (index + 0.5) / Math.max(1, ordered.length);
-    plate.left = Math.max(8, Math.min(viewportW - plate.width - 8, slot * viewportW - plate.width / 2));
+    plate.left = Math.max(6, Math.min(viewportW - plate.width - 6, slot * viewportW - plate.width / 2));
   });
   for (let i = 1; i < ordered.length; i++) {
     const prev = ordered[i - 1];

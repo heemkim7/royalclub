@@ -90,6 +90,7 @@ test('portrait nameplates stay compact and never overlap', () => {
   assert.equal(plates.length, 4);
   for (const plate of plates) {
     assert.ok(plate.width <= 68);
+    assert.ok(plate.height <= 20);
     assert.ok(plate.left >= 8);
     assert.ok(plate.left + plate.width <= 382);
   }

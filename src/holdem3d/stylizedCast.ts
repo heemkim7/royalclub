@@ -198,15 +198,32 @@ export function seatDropFor(id: CastId): number {
   return castHipHeight(id) + castSeatY(id);
 }
 
+/** Quaternius bones sit under a 100x armature. Accessories authored in metres need that cancelled. */
+function metreAnchor(bone: THREE.Object3D): THREE.Group {
+  const anchor = new THREE.Group();
+  anchor.name = 'metre_anchor';
+  let scale = 1;
+  let node: THREE.Object3D | null = bone;
+  while (node) {
+    scale *= node.scale.x || 1;
+    node = node.parent;
+  }
+  anchor.scale.setScalar(1 / Math.max(scale, 1e-6));
+  bone.add(anchor);
+  return anchor;
+}
+
 function dressAccessories(id: CastId, head: THREE.Object3D, chest: THREE.Object3D): void {
+  const headAnchor = metreAnchor(head);
+  const chestAnchor = metreAnchor(chest);
   if (id === 'sophia') {
     const bow = new THREE.Group();
     bow.position.set(0, 0.12, 0.1);
     addMesh(bow, new THREE.BoxGeometry(0.055, 0.022, 0.016), mat(0x141414, 0.35), -0.024, 0, 0);
     addMesh(bow, new THREE.BoxGeometry(0.055, 0.022, 0.016), mat(0x141414, 0.35), 0.024, 0, 0);
     addMesh(bow, new THREE.SphereGeometry(0.01, 8, 6), mat(0x1a1a1a, 0.3), 0, 0, 0.006);
-    chest.add(bow);
-    const vest = addMesh(chest, new THREE.BoxGeometry(0.2, 0.18, 0.03), mat(0x16141c, 0.62), 0, 0.01, 0.09);
+    chestAnchor.add(bow);
+    const vest = addMesh(chestAnchor, new THREE.BoxGeometry(0.2, 0.18, 0.03), mat(0x16141c, 0.62), 0, 0.01, 0.09);
     vest.scale.set(1, 1, 0.55);
   }
   if (id === 'marcus' || id === 'jack') {
@@ -218,16 +235,16 @@ function dressAccessories(id: CastId, head: THREE.Object3D, chest: THREE.Object3
       lens.rotation.x = 0;
     }
     addMesh(glasses, new THREE.BoxGeometry(0.02, 0.004, 0.004), frame, 0, 0.002, 0);
-    head.add(glasses);
+    headAnchor.add(glasses);
   }
   if (id === 'jack') {
-    const brim = addMesh(head, new THREE.CylinderGeometry(0.13, 0.13, 0.012, 16), mat(0x3a2a1c, 0.7), 0, 0.12, 0.01);
+    const brim = addMesh(headAnchor, new THREE.CylinderGeometry(0.13, 0.13, 0.012, 16), mat(0x3a2a1c, 0.7), 0, 0.12, 0.01);
     brim.rotation.x = 0.04;
-    addMesh(head, new THREE.CylinderGeometry(0.075, 0.085, 0.07, 14), mat(0x4a3424, 0.66), 0, 0.155, 0);
+    addMesh(headAnchor, new THREE.CylinderGeometry(0.075, 0.085, 0.07, 14), mat(0x4a3424, 0.66), 0, 0.155, 0);
   }
   if (id === 'elena') {
-    addMesh(head, new THREE.SphereGeometry(0.018, 8, 6), mat(0xd4af37, 0.35), 0.07, -0.02, 0.02);
-    addMesh(head, new THREE.SphereGeometry(0.018, 8, 6), mat(0xd4af37, 0.35), -0.07, -0.02, 0.02);
+    addMesh(headAnchor, new THREE.SphereGeometry(0.018, 8, 6), mat(0xd4af37, 0.35), 0.07, -0.02, 0.02);
+    addMesh(headAnchor, new THREE.SphereGeometry(0.018, 8, 6), mat(0xd4af37, 0.35), -0.07, -0.02, 0.02);
   }
 }
 
@@ -307,15 +324,18 @@ function smoothMesh(parent: THREE.Object3D, geo: THREE.BufferGeometry, material:
 function addFinger(parent: THREE.Object3D, skin: THREE.Material, name: string, x: number, lengths: number[], radius: number): THREE.Group {
   const finger = new THREE.Group();
   finger.name = name;
-  finger.position.set(x, 0.006, -0.042);
+  finger.position.set(x, 0.01, -0.046);
   let cursor = finger;
   lengths.forEach((len, index) => {
     const joint = new THREE.Group();
     joint.name = `${name}_j${index}`;
-    const shaft = smoothMesh(joint, new THREE.CapsuleGeometry(radius * (1 - index * 0.1), len * 0.62, 6, 12), skin, 0, 0, -len * 0.42);
+    const taper = radius * (1 - index * 0.14);
+    const shaft = smoothMesh(joint, new THREE.CapsuleGeometry(taper, len * 0.7, 8, 14), skin, 0, 0, -len * 0.46);
     shaft.rotation.x = Math.PI / 2;
-    smoothMesh(joint, new THREE.SphereGeometry(radius * (1.08 - index * 0.06), 12, 10), skin, 0, 0, 0);
-    joint.rotation.x = 0.16 + index * 0.1;
+    // Knuckle sits proud of the shaft so the finger reads as jointed, not a stick.
+    const knuckle = smoothMesh(joint, new THREE.SphereGeometry(taper * (index === 0 ? 1.28 : 1.12), 14, 12), skin, 0, taper * 0.15, 0);
+    knuckle.scale.set(1.05, 0.92, 1);
+    joint.rotation.x = 0.28 + index * 0.16;
     cursor.add(joint);
     const next = new THREE.Group();
     next.position.z = -len;
@@ -328,40 +348,46 @@ function addFinger(parent: THREE.Object3D, skin: THREE.Material, name: string, x
 
 function handMesh(skin: THREE.Material, cuff: THREE.Material, mirror: number): THREE.Group {
   const hand = new THREE.Group();
-  const palm = smoothMesh(hand, new THREE.SphereGeometry(0.044, 20, 16), skin, 0, 0.004, -0.004);
-  palm.scale.set(1.08, 0.4, 1.22);
-  const heel = smoothMesh(hand, new THREE.SphereGeometry(0.032, 16, 12), skin, 0, 0.002, 0.03);
-  heel.scale.set(1.02, 0.46, 0.92);
-  addFinger(hand, skin, 'finger_0', -0.027, [0.03, 0.022, 0.016], 0.0082);
-  addFinger(hand, skin, 'finger_1', -0.009, [0.034, 0.026, 0.018], 0.0086);
-  addFinger(hand, skin, 'finger_2', 0.01, [0.033, 0.025, 0.017], 0.0084);
-  addFinger(hand, skin, 'finger_3', 0.027, [0.026, 0.02, 0.015], 0.0074);
+  const palm = smoothMesh(hand, new THREE.SphereGeometry(0.05, 24, 18), skin, 0, 0.008, -0.004);
+  palm.scale.set(1.18, 0.62, 1.22);
+  const heel = smoothMesh(hand, new THREE.SphereGeometry(0.038, 18, 14), skin, 0, 0.004, 0.034);
+  heel.scale.set(1.12, 0.58, 0.98);
+  const thenar = smoothMesh(hand, new THREE.SphereGeometry(0.022, 14, 12), skin, mirror * 0.028, 0.006, 0.012);
+  thenar.scale.set(1.15, 0.7, 1.35);
+  addFinger(hand, skin, 'finger_0', -0.03, [0.03, 0.022, 0.016], 0.0102);
+  addFinger(hand, skin, 'finger_1', -0.01, [0.034, 0.026, 0.018], 0.0106);
+  addFinger(hand, skin, 'finger_2', 0.011, [0.033, 0.025, 0.017], 0.0104);
+  addFinger(hand, skin, 'finger_3', 0.03, [0.026, 0.02, 0.015], 0.0092);
   const thumb = new THREE.Group();
   thumb.name = 'thumb';
-  thumb.position.set(mirror * 0.04, 0.002, 0.01);
-  const thumbBase = smoothMesh(thumb, new THREE.CapsuleGeometry(0.01, 0.028, 6, 12), skin, 0, 0, -0.012);
+  thumb.position.set(mirror * 0.042, 0.004, 0.012);
+  const thumbBase = smoothMesh(thumb, new THREE.CapsuleGeometry(0.011, 0.03, 8, 14), skin, 0, 0, -0.012);
   thumbBase.rotation.x = Math.PI / 2;
+  smoothMesh(thumb, new THREE.SphereGeometry(0.012, 12, 10), skin, 0, 0.002, 0);
   const thumbTip = new THREE.Group();
-  thumbTip.position.set(0, 0, -0.03);
-  const tipMesh = smoothMesh(thumbTip, new THREE.CapsuleGeometry(0.0084, 0.018, 6, 12), skin, 0, 0, -0.01);
+  thumbTip.position.set(0, 0, -0.032);
+  const tipMesh = smoothMesh(thumbTip, new THREE.CapsuleGeometry(0.009, 0.02, 8, 12), skin, 0, 0, -0.01);
   tipMesh.rotation.x = Math.PI / 2;
-  thumbTip.rotation.x = 0.22;
+  thumbTip.rotation.x = 0.32;
   thumb.add(thumbTip);
-  thumb.rotation.z = mirror * 0.62;
-  thumb.rotation.y = mirror * -0.42;
+  thumb.rotation.z = mirror * 0.7;
+  thumb.rotation.y = mirror * -0.48;
+  thumb.rotation.x = 0.18;
   hand.add(thumb);
 
   const forearm = new THREE.Group();
   forearm.name = 'forearm';
-  forearm.position.set(0, -0.006, 0.052);
-  const wrist = smoothMesh(forearm, new THREE.CylinderGeometry(0.024, 0.028, 0.05, 16), skin, 0, 0, 0.02);
+  forearm.position.set(0, -0.004, 0.054);
+  const wrist = smoothMesh(forearm, new THREE.CylinderGeometry(0.023, 0.027, 0.05, 18), skin, 0, 0, 0.02);
   wrist.rotation.x = Math.PI / 2;
-  const cuffRing = smoothMesh(forearm, new THREE.CylinderGeometry(0.033, 0.033, 0.026, 18), mat(0xf4f1ea, 0.42), 0, 0.001, 0.056);
+  const cuffRing = smoothMesh(forearm, new THREE.CylinderGeometry(0.031, 0.031, 0.024, 20), mat(0xf4f1ea, 0.42), 0, 0.001, 0.054);
   cuffRing.rotation.x = Math.PI / 2;
-  const sleeve = smoothMesh(forearm, new THREE.CylinderGeometry(0.036, 0.046, 0.74, 20), cuff, 0, -0.006, 0.43);
-  sleeve.rotation.x = Math.PI / 2;
-  const elbow = smoothMesh(forearm, new THREE.SphereGeometry(0.046, 16, 12), cuff, 0, -0.006, 0.8);
-  elbow.scale.set(1, 0.82, 1.05);
+  // Long tailored sleeve angles down and continues past the bottom of the seated
+  // and peek views, so the cuff never floats free of an arm.
+  const sleeve = smoothMesh(forearm, new THREE.CylinderGeometry(0.032, 0.04, 0.7, 22), cuff, 0, -0.055, 0.39);
+  sleeve.rotation.x = Math.PI / 2 + 0.2;
+  const elbow = smoothMesh(forearm, new THREE.SphereGeometry(0.04, 16, 12), cuff, 0, -0.12, 0.72);
+  elbow.scale.set(1, 0.84, 1.05);
   hand.add(forearm);
   return hand;
 }
