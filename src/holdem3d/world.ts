@@ -1571,7 +1571,7 @@ export class Holdem3DWorld {
       const hingePose = faceUp
         ? squeezeRevealPose(bend, pose.z, HOLDEM3D_TABLE_FELT_Y)
         : squeezeHingePose(bend, pose.z, HOLDEM3D_TABLE_FELT_Y);
-      const lift = 1.7 + bend * 0.85;
+      const lift = 2.05 + bend * 0.7;
       this.placeCard(view, new THREE.Vector3(pose.x, hingePose.y + pose.y + bend * 0.04, hingePose.z + bend * 0.02), faceUp, pose.yaw);
       view.mesh.rotation.x = hingePose.rotationX;
       view.mesh.scale.set(scale.x * lift, scale.y, scale.z * lift);
@@ -1580,8 +1580,8 @@ export class Holdem3DWorld {
     const faceUp = Boolean(view.card) && showFace;
     view.mesh.scale.set(scale.x, scale.y, scale.z);
     this.placeCard(view, new THREE.Vector3(pose.x, pose.y, pose.z), faceUp, pose.yaw);
-    if (faceUp) this.presentCard(view, 1.38, THREE.MathUtils.degToRad(16));
-    else this.presentCard(view, 1.22, 0);
+    if (faceUp) this.presentCard(view, 1.55, THREE.MathUtils.degToRad(16));
+    else this.presentCard(view, 1.48, 0);
   }
 
   private placeHeroPeek(snapshot: TableSnapshot): void {
