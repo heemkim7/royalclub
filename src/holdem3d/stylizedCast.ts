@@ -203,6 +203,15 @@ export function applyLegPose(root: THREE.Object3D): void {
   }
 }
 
+/** Hide the separate leg and foot meshes. The table and rail then cover the seated lower body. */
+export function hideOccludedLegs(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    if (/(?:Legs|Feet)$/.test(mesh.name)) mesh.visible = false;
+  });
+}
+
 /** Seated rest pose measured on the Quaternius modular rig.
  * Thighs swing forward, knees bend the shins down, and both hands rest
  * in front of the chest at rail height instead of staying in the bind T-pose. */
@@ -402,6 +411,7 @@ export async function loadSeatedCharacter(id: CastId): Promise<CastRig> {
   model.userData.male = isMaleCast(id);
   dressCastMaterials(model);
   applySeatedPose(model);
+  hideOccludedLegs(model);
   const head = bone(model, 'Head');
   const chest = bone(model, 'Chest');
   dressAccessories(id, head, chest);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applySeatedPose, buildFirstPersonHands, buildSeatedCharacter, castActionMs, castSeatY, playCastAction, updateCast, updateHands } from './stylizedCast.ts';
+import { applySeatedPose, buildFirstPersonHands, buildSeatedCharacter, castActionMs, castSeatY, hideOccludedLegs, playCastAction, updateCast, updateHands } from './stylizedCast.ts';
 import * as THREE from 'three';
 
 test('each seated character keeps the head on the chest above the torso', () => {
@@ -33,6 +33,21 @@ test('the seated pose bends both knees and drops both arms', () => {
   // Forearms stay folded toward the rail instead of hanging through it.
   assert.ok(male.forearmL.rotation.x < -0.3);
   assert.ok(castSeatY('sophia') < 0);
+});
+
+test('seated leg and foot meshes stay hidden under the table', () => {
+  const root = new THREE.Group();
+  const legs = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshBasicMaterial());
+  legs.name = 'Suit_Legs';
+  const feet = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshBasicMaterial());
+  feet.name = 'Casual2_Feet';
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshBasicMaterial());
+  body.name = 'Suit_Body';
+  root.add(legs, feet, body);
+  hideOccludedLegs(root);
+  assert.equal(legs.visible, false);
+  assert.equal(feet.visible, false);
+  assert.equal(body.visible, true);
 });
 
 test('peek lifts the left first-person hand toward the hero cards', () => {
