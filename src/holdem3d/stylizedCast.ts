@@ -324,41 +324,51 @@ function smoothMesh(parent: THREE.Object3D, geo: THREE.BufferGeometry, material:
 function addFinger(parent: THREE.Object3D, skin: THREE.Material, name: string, x: number, lengths: number[], radius: number): THREE.Group {
   const finger = new THREE.Group();
   finger.name = name;
-  finger.position.set(x, 0.016, -0.046);
-  finger.rotation.z = x * 1.6;
+  finger.position.set(x, 0.016, -0.048);
+  finger.rotation.z = x * 1.45;
   let cursor = finger;
+  // Keep the shafts in the camera view. Only the outer joints bend, so the
+  // fingers read as jointed digits and stay visible from above.
+  const curl = [0.04, -0.16, -0.38];
   lengths.forEach((len, index) => {
     const joint = new THREE.Group();
     joint.name = `${name}_j${index}`;
-    const taper = radius * (1 - index * 0.14);
-    const shaft = smoothMesh(joint, new THREE.CapsuleGeometry(taper, len * 0.7, 8, 14), skin, 0, 0, -len * 0.46);
+    const taper = radius * (1 - index * 0.16);
+    const shaft = smoothMesh(joint, new THREE.CapsuleGeometry(taper, len * 0.78, 8, 16), skin, 0, 0, -len * 0.48);
     shaft.rotation.x = Math.PI / 2;
-    // Knuckle sits proud of the shaft so the finger reads as jointed, not a stick.
-    const knuckle = smoothMesh(joint, new THREE.SphereGeometry(taper * (index === 0 ? 1.28 : 1.12), 14, 12), skin, 0, taper * 0.15, 0);
-    knuckle.scale.set(1.05, 0.92, 1);
-    joint.rotation.x = 0.42 + index * 0.22;
+    const knuckle = smoothMesh(joint, new THREE.SphereGeometry(taper * (index === 0 ? 1.34 : 1.16), 16, 12), skin, 0, taper * 0.22, 0);
+    knuckle.scale.set(1.08, 0.78, 1.02);
+    joint.rotation.x = curl[index] ?? 0.5;
     cursor.add(joint);
     const next = new THREE.Group();
     next.position.z = -len;
     joint.add(next);
     cursor = next;
   });
+  const tip = smoothMesh(cursor, new THREE.SphereGeometry(radius * 0.72, 12, 10), skin, 0, 0, -0.002);
+  tip.scale.set(0.92, 0.78, 1.05);
   parent.add(finger);
   return finger;
 }
 
 function handMesh(skin: THREE.Material, cuff: THREE.Material, mirror: number): THREE.Group {
   const hand = new THREE.Group();
-  const palm = smoothMesh(hand, new THREE.SphereGeometry(0.05, 24, 18), skin, 0, 0.012, -0.004);
-  palm.scale.set(1.16, 0.78, 1.18);
-  const heel = smoothMesh(hand, new THREE.SphereGeometry(0.038, 18, 14), skin, 0, 0.006, 0.034);
-  heel.scale.set(1.1, 0.7, 0.98);
-  const thenar = smoothMesh(hand, new THREE.SphereGeometry(0.022, 14, 12), skin, mirror * 0.028, 0.006, 0.012);
-  thenar.scale.set(1.15, 0.7, 1.35);
-  addFinger(hand, skin, 'finger_0', -0.03, [0.03, 0.022, 0.016], 0.0102);
-  addFinger(hand, skin, 'finger_1', -0.01, [0.034, 0.026, 0.018], 0.0106);
-  addFinger(hand, skin, 'finger_2', 0.011, [0.033, 0.025, 0.017], 0.0104);
-  addFinger(hand, skin, 'finger_3', 0.03, [0.026, 0.02, 0.015], 0.0092);
+  // Flattened palm, not a ball: the seated camera sees the back of the hand.
+  const palm = smoothMesh(hand, new THREE.SphereGeometry(0.042, 28, 18), skin, 0, 0.006, 0.006);
+  palm.scale.set(1.18, 0.5, 0.96);
+  const heel = smoothMesh(hand, new THREE.SphereGeometry(0.034, 18, 14), skin, 0, 0.002, 0.03);
+  heel.scale.set(1.18, 0.4, 0.92);
+  const thenar = smoothMesh(hand, new THREE.SphereGeometry(0.02, 14, 12), skin, mirror * 0.03, 0.002, 0.01);
+  thenar.scale.set(1.2, 0.48, 1.25);
+  for (const [index, x] of [-0.028, -0.009, 0.011, 0.028].entries()) {
+    const ridge = smoothMesh(hand, new THREE.SphereGeometry(0.009, 12, 10), skin, x, 0.016, -0.034);
+    ridge.name = `knuckle_ridge_${index}`;
+    ridge.scale.set(1.05, 0.7, 0.9);
+  }
+  addFinger(hand, skin, 'finger_0', -0.03, [0.034, 0.026, 0.02], 0.0094);
+  addFinger(hand, skin, 'finger_1', -0.01, [0.04, 0.03, 0.022], 0.0098);
+  addFinger(hand, skin, 'finger_2', 0.011, [0.038, 0.028, 0.021], 0.0096);
+  addFinger(hand, skin, 'finger_3', 0.03, [0.03, 0.023, 0.018], 0.0086);
   const thumb = new THREE.Group();
   thumb.name = 'thumb';
   thumb.position.set(mirror * 0.042, 0.004, 0.012);
@@ -411,8 +421,8 @@ export function buildFirstPersonHands(): HandRig {
   // Hands lie flat on the near rail. Backs face the seated camera, fingers reach the hero cards.
   left.position.set(-0.062, 0.05, 0.468);
   right.position.set(0.07, 0.05, 0.474);
-  left.rotation.set(-0.12, 0.16, 0.06);
-  right.rotation.set(-0.1, -0.14, -0.06);
+  left.rotation.set(-0.1, 0.16, 0.06);
+  right.rotation.set(-0.08, -0.14, -0.06);
   root.add(left, right);
   return { root, left, right, mode: 'idle', modeT: 0 };
 }
@@ -575,16 +585,16 @@ export function updateHands(hands: HandRig, dt: number, now: number, peek: numbe
 
   // Left hand reaches the near corner of the hero pair and lifts with the peel.
   hands.left.position.set(-0.062 + peekU * 0.016, 0.05 + breath + peekU * 0.042, 0.468 - peekU * 0.03);
-  hands.left.rotation.set(-0.12 - peekU * 0.32, 0.16 + peekU * 0.08, 0.06);
+  hands.left.rotation.set(-0.1 - peekU * 0.2, 0.16 + peekU * 0.08, 0.06);
   hands.left.traverse((child) => {
-    if (child.name.startsWith('finger_') && child.name.split('_').length === 2) child.rotation.x = 0.08 + peekU * 0.28;
+    if (child.name.startsWith('finger_') && child.name.split('_').length === 2) child.rotation.x = -0.04 - peekU * 0.12;
   });
   hands.right.position.set(
     0.07 - pushU * 0.012,
     0.05 + breath + checkU * 0.016 + foldU * 0.01,
     0.474 - pushU * 0.12 - foldU * 0.07,
   );
-  hands.right.rotation.set(-0.1 - pushU * 0.08 - checkU * 0.12, -0.14, -0.06);
+  hands.right.rotation.set(-0.08 - pushU * 0.08 - checkU * 0.12, -0.14, -0.06);
 
   if ((checking && hands.modeT > 0.75) || (folding && hands.modeT > 0.85)) {
     hands.mode = 'idle';

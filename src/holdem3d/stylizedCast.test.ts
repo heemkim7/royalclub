@@ -81,6 +81,16 @@ test('first-person hands include both cuffs and fingers', () => {
   assert.ok(box.max.x - box.min.x < 0.28, `forearm stayed slim, width ${box.max.x - box.min.x}`);
   const knuckle = hands.left.getObjectByName('finger_1_j0');
   assert.ok(knuckle, 'index finger keeps a visible knuckle joint');
+  hands.left.updateWorldMatrix(true, true);
+  const tip = new THREE.Vector3();
+  const base = new THREE.Vector3();
+  knuckle!.getWorldPosition(base);
+  const distal = hands.left.getObjectByName('finger_1_j2');
+  assert.ok(distal, 'index finger keeps a distal joint');
+  distal!.getWorldPosition(tip);
+  assert.ok(Math.abs(tip.y - base.y) > 0.006, `fingertip should leave the knuckle plane, tip ${tip.y} base ${base.y}`);
+  const palm = hands.left.children.find((child) => child instanceof THREE.Mesh) as THREE.Mesh;
+  assert.ok(palm.scale.y < 0.55, `palm stayed flat, y scale ${palm.scale.y}`);
 });
 
 test('resting first-person hands lie on the rail with the backs facing the seated camera', () => {
