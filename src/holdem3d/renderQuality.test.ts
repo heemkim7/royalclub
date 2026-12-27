@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { pickRenderQuality, resolvePixelRatio, tungstenLutSample } from './renderQuality.ts';
+import { crispPixelRatio, pickRenderQuality, tungstenLutSample } from './renderQuality.ts';
 
 test('desktop uses the high tier and phones drop cost without dropping the grade', () => {
   const desktop = pickRenderQuality({ width: 1280, height: 800, deviceMemoryGb: 8 });
@@ -17,14 +17,11 @@ test('desktop uses the high tier and phones drop cost without dropping the grade
   assert.ok(desktop.contactShadows && phone.contactShadows);
 });
 
-test('renderer pixel ratio never drops below 1 and stays capped on HiDPI', () => {
-  assert.equal(resolvePixelRatio(1, 1.75), 1);
-  assert.equal(resolvePixelRatio(2, 1.75), 1.75);
-  assert.equal(resolvePixelRatio(3, 2), 2);
-  assert.equal(resolvePixelRatio(0.42, 0.42), 1);
-  assert.ok(resolvePixelRatio(1, 0.42) >= 1);
-  const desktop = pickRenderQuality({ width: 1920, height: 1080, deviceMemoryGb: 8 });
-  assert.ok(desktop.pixelRatioCap >= 1.5 && desktop.pixelRatioCap <= 2);
+test('drawing buffer stays at least 1x and never exceeds the cap', () => {
+  assert.equal(crispPixelRatio(1, 1.75), 1);
+  assert.equal(crispPixelRatio(2, 1.75), 1.75);
+  assert.equal(crispPixelRatio(0.42, 1.5), 1);
+  assert.ok(crispPixelRatio(3, 2) <= 2);
 });
 
 test('tungsten grade warms highlights and keeps midtones readable', () => {

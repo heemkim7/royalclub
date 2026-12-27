@@ -343,7 +343,10 @@ export const Holdem3DMode: React.FC<Holdem3DModeProps> = ({
             onExitMode();
           }}
           onRebuy={onRebuy}
-          onRevealCards={onRevealCards}
+          onRevealCards={() => {
+            setHoleRevealed(true);
+            onRevealCards();
+          }}
         />
       )}
     </div>

@@ -132,9 +132,9 @@ export const Holdem3DHud: React.FC<Holdem3DHudProps> = ({
   return (
     <div className="holdem3d-hud pointer-events-none absolute inset-0 z-20 text-[#F5F2EB]">
       {layoutNameplates(
-        labels.filter((label) => label.x > -24 && label.x < viewport.w + 24),
-        typeof window === 'undefined' ? viewport.w : window.innerWidth,
-        typeof window === 'undefined' ? viewport.h : window.innerHeight,
+        labels.filter((label) => label.x > -24 && label.x < viewport.w + 24).map((label) => ({ id: label.id, x: label.x, y: label.y })),
+        viewport.w,
+        viewport.h,
       ).map((place) => {
         const label = labels.find((item) => item.id === place.id);
         if (!label) return null;
@@ -142,7 +142,7 @@ export const Holdem3DHud: React.FC<Holdem3DHudProps> = ({
           <div
             key={label.id}
             data-nameplate="true"
-            className={`absolute rounded-md border px-1.5 py-0.5 shadow-md backdrop-blur-md ${
+            className={`absolute box-border overflow-hidden rounded-md border px-1.5 py-0.5 shadow-md backdrop-blur-md ${
               label.active
                 ? 'border-[#D4AF37]/80 bg-[#1A1408]/62 text-[#F5E0A3]'
                 : 'border-white/15 bg-black/40 text-white'

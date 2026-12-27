@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export type CastId = 'sophia' | 'marcus' | 'elena' | 'minsu' | 'jack';
 export type CastAction =
@@ -53,6 +54,9 @@ export interface HandRig {
   right: THREE.Group;
   mode: 'idle' | 'peek' | 'chip_push' | 'check' | 'fold';
   modeT: number;
+  mixer?: THREE.AnimationMixer;
+  actions?: Partial<Record<'idle' | 'squeeze_peek' | 'chip_push' | 'fold_muck', THREE.AnimationAction>>;
+  restY?: number;
 }
 
 const CAST_URL: Record<CastId, string> = {
@@ -99,35 +103,26 @@ export function castHipHeight(id: CastId): number {
 
 /** Chair-seat height that puts the resting hands on the table rail. */
 export function castSeatY(id: CastId): number {
-  return id === 'sophia' || id === 'elena' ? -0.22 : -0.24;
-}
-
-/** World seat just outside the leather rail so thighs and feet stay under the table. */
-export function castSeatWorld(visual: number): { x: number; y: number; z: number } {
-  if (visual < 0) return { x: 0, y: castSeatY('sophia') - 0.02, z: -1.34 };
-  if (visual === 1) return { x: -1.36, y: castSeatY('marcus') - 0.04, z: -0.62 };
-  if (visual === 2) return { x: -0.7, y: castSeatY('elena') - 0.02, z: -1.16 };
-  if (visual === 3) return { x: 0.7, y: castSeatY('minsu') - 0.04, z: -1.16 };
-  return { x: 1.36, y: castSeatY('jack') - 0.04, z: -0.62 };
+  return id === 'sophia' || id === 'elena' ? -0.12 : -0.14;
 }
 
 const SOPHIA_ARM = {
-  upperL: [1.12, 0.18, -1.48] as const,
-  upperR: [1.12, -0.18, 1.48] as const,
-  foreL: [0.92, 0, 0] as const,
-  foreR: [0.92, 0, 0] as const,
+  upperL: [1.05, 0.22, -1.55] as const,
+  upperR: [1.05, -0.22, 1.55] as const,
+  foreL: [0.85, 0, 0] as const,
+  foreR: [0.85, 0, 0] as const,
 };
 const ELENA_ARM = {
-  upperL: [-1.22, -0.28, -1.08] as const,
-  upperR: [-1.22, 0.28, 1.08] as const,
-  foreL: [-1.22, 0, 0] as const,
-  foreR: [-1.22, 0, 0] as const,
+  upperL: [-1.15, -0.35, -1.15] as const,
+  upperR: [-1.15, 0.35, 1.15] as const,
+  foreL: [-1.15, 0, 0] as const,
+  foreR: [-1.15, 0, 0] as const,
 };
 const MALE_ARM = {
-  upperL: [-1.38, 0.72, -0.12] as const,
-  upperR: [-1.38, -0.72, 0.12] as const,
-  foreL: [-0.72, 0, 0] as const,
-  foreR: [-0.72, 0, 0] as const,
+  upperL: [-1.45, 0.85, -0.15] as const,
+  upperR: [-1.45, -0.85, 0.15] as const,
+  foreL: [-0.55, 0, 0] as const,
+  foreR: [-0.55, 0, 0] as const,
 };
 
 function armRest(id: CastId) {
@@ -165,19 +160,55 @@ function curlFingers(root: THREE.Object3D): void {
   }
 }
 
+const LEG_BONES = ['UpperLegL', 'UpperLegR', 'LowerLegL', 'LowerLegR', 'FootL', 'FootR'] as const;
+
+function rememberBind(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    if (!(obj as THREE.Bone).isBone && obj.type !== 'Bone' && obj.type !== 'Object3D') return;
+    if (!obj.userData.bindQ) obj.userData.bindQ = obj.quaternion.clone();
+  });
+}
+
+function restoreBind(node: THREE.Object3D): void {
+  const bind = node.userData.bindQ as THREE.Quaternion | undefined;
+  if (bind) node.quaternion.copy(bind);
+}
+
+/** Thighs swing forward from the bind pose and the shins drop under the seat.
+ * Male and female Quaternius rigs flex on different local axes, so each family
+ * gets the rotation that keeps knees and feet below the rail. */
+export function applyLegPose(root: THREE.Object3D): void {
+  rememberBind(root);
+  const male = root.userData.male === true || isMaleCast(castIdOf(root));
+  for (const name of LEG_BONES) {
+    const node = root.getObjectByName(name);
+    if (node) restoreBind(node);
+  }
+  const upperL = root.getObjectByName('UpperLegL');
+  const upperR = root.getObjectByName('UpperLegR');
+  const lowerL = root.getObjectByName('LowerLegL');
+  const lowerR = root.getObjectByName('LowerLegR');
+  if (!upperL || !upperR || !lowerL || !lowerR) return;
+  if (male) {
+    // Drop the knees under the rail and fold the shins back toward the chair.
+    upperL.rotateZ(0.72);
+    upperR.rotateZ(-0.72);
+    lowerL.rotateX(2.05);
+    lowerR.rotateX(2.05);
+  } else {
+    upperL.rotateX(-0.92);
+    upperR.rotateX(-0.92);
+    lowerL.rotateX(1.95);
+    lowerR.rotateX(1.95);
+  }
+}
+
 /** Seated rest pose measured on the Quaternius modular rig.
  * Thighs swing forward, knees bend the shins down, and both hands rest
  * in front of the chest at rail height instead of staying in the bind T-pose. */
 export function applySeatedPose(root: THREE.Object3D): void {
-  // Thighs drop under the rail and the knees fold the shins straight down.
-  bone(root, 'UpperLegL').rotation.set(1.28, 0.04, 0.1);
-  bone(root, 'UpperLegR').rotation.set(1.28, -0.04, -0.1);
-  bone(root, 'LowerLegL').rotation.set(1.62, 0, 0);
-  bone(root, 'LowerLegR').rotation.set(1.62, 0, 0);
-  const footL = root.getObjectByName('FootL');
-  const footR = root.getObjectByName('FootR');
-  if (footL) footL.rotation.set(0.18, 0, 0);
-  if (footR) footR.rotation.set(0.18, 0, 0);
+  rememberBind(root);
+  applyLegPose(root);
   const rest = armRest(castIdOf(root));
   bone(root, 'UpperArmL').rotation.set(rest.upperL[0], rest.upperL[1], rest.upperL[2]);
   bone(root, 'UpperArmR').rotation.set(rest.upperR[0], rest.upperR[1], rest.upperR[2]);
@@ -198,32 +229,26 @@ export function seatDropFor(id: CastId): number {
   return castHipHeight(id) + castSeatY(id);
 }
 
-/** Quaternius bones sit under a 100x armature. Accessories authored in metres need that cancelled. */
-function metreAnchor(bone: THREE.Object3D): THREE.Group {
-  const anchor = new THREE.Group();
-  anchor.name = 'metre_anchor';
-  let scale = 1;
-  let node: THREE.Object3D | null = bone;
-  while (node) {
-    scale *= node.scale.x || 1;
-    node = node.parent;
-  }
-  anchor.scale.setScalar(1 / Math.max(scale, 1e-6));
-  bone.add(anchor);
-  return anchor;
-}
+/** Quaternius bones inherit the armature's 100x scale. Accessories are authored in metres. */
+export const CAST_ACCESSORY_SCALE = 0.01;
 
 function dressAccessories(id: CastId, head: THREE.Object3D, chest: THREE.Object3D): void {
-  const headAnchor = metreAnchor(head);
-  const chestAnchor = metreAnchor(chest);
+  const headMount = new THREE.Group();
+  headMount.name = 'cast_accessories_head';
+  headMount.scale.setScalar(CAST_ACCESSORY_SCALE);
+  head.add(headMount);
+  const chestMount = new THREE.Group();
+  chestMount.name = 'cast_accessories_chest';
+  chestMount.scale.setScalar(CAST_ACCESSORY_SCALE);
+  chest.add(chestMount);
   if (id === 'sophia') {
     const bow = new THREE.Group();
     bow.position.set(0, 0.12, 0.1);
     addMesh(bow, new THREE.BoxGeometry(0.055, 0.022, 0.016), mat(0x141414, 0.35), -0.024, 0, 0);
     addMesh(bow, new THREE.BoxGeometry(0.055, 0.022, 0.016), mat(0x141414, 0.35), 0.024, 0, 0);
     addMesh(bow, new THREE.SphereGeometry(0.01, 8, 6), mat(0x1a1a1a, 0.3), 0, 0, 0.006);
-    chestAnchor.add(bow);
-    const vest = addMesh(chestAnchor, new THREE.BoxGeometry(0.2, 0.18, 0.03), mat(0x16141c, 0.62), 0, 0.01, 0.09);
+    chestMount.add(bow);
+    const vest = addMesh(chestMount, new THREE.BoxGeometry(0.2, 0.18, 0.03), mat(0x16141c, 0.62), 0, 0.01, 0.09);
     vest.scale.set(1, 1, 0.55);
   }
   if (id === 'marcus' || id === 'jack') {
@@ -231,21 +256,125 @@ function dressAccessories(id: CastId, head: THREE.Object3D, chest: THREE.Object3
     glasses.position.set(0, 0.03, 0.1);
     const frame = mat(id === 'jack' ? 0x2a2118 : 0x1a1a1a, 0.3);
     for (const side of [-1, 1]) {
-      const lens = addMesh(glasses, new THREE.TorusGeometry(0.028, 0.004, 6, 12), frame, side * 0.038, 0, 0);
+      const lens = addMesh(glasses, new THREE.TorusGeometry(0.028, 0.004, 8, 16), frame, side * 0.038, 0, 0);
       lens.rotation.x = 0;
     }
     addMesh(glasses, new THREE.BoxGeometry(0.02, 0.004, 0.004), frame, 0, 0.002, 0);
-    headAnchor.add(glasses);
+    headMount.add(glasses);
   }
   if (id === 'jack') {
-    const brim = addMesh(headAnchor, new THREE.CylinderGeometry(0.13, 0.13, 0.012, 16), mat(0x3a2a1c, 0.7), 0, 0.12, 0.01);
+    const brim = addMesh(headMount, new THREE.CylinderGeometry(0.13, 0.13, 0.012, 20), mat(0x3a2a1c, 0.7), 0, 0.12, 0.01);
     brim.rotation.x = 0.04;
-    addMesh(headAnchor, new THREE.CylinderGeometry(0.075, 0.085, 0.07, 14), mat(0x4a3424, 0.66), 0, 0.155, 0);
+    addMesh(headMount, new THREE.CylinderGeometry(0.075, 0.085, 0.07, 16), mat(0x4a3424, 0.66), 0, 0.155, 0);
   }
   if (id === 'elena') {
-    addMesh(headAnchor, new THREE.SphereGeometry(0.018, 8, 6), mat(0xd4af37, 0.35), 0.07, -0.02, 0.02);
-    addMesh(headAnchor, new THREE.SphereGeometry(0.018, 8, 6), mat(0xd4af37, 0.35), -0.07, -0.02, 0.02);
+    addMesh(headMount, new THREE.SphereGeometry(0.018, 10, 8), mat(0xd4af37, 0.35), 0.07, -0.02, 0.02);
+    addMesh(headMount, new THREE.SphereGeometry(0.018, 10, 8), mat(0xd4af37, 0.35), -0.07, -0.02, 0.02);
   }
+}
+
+/** Average normals across duplicated corners so the low-poly cast shades smoothly. */
+function smoothSharedNormals(geometry: THREE.BufferGeometry): void {
+  const position = geometry.getAttribute('position');
+  if (!position) return;
+  if (!geometry.getAttribute('normal')) geometry.computeVertexNormals();
+  const normal = geometry.getAttribute('normal');
+  if (!normal) return;
+  const buckets = new Map<string, number[]>();
+  for (let i = 0; i < position.count; i++) {
+    const key = `${position.getX(i).toFixed(4)},${position.getY(i).toFixed(4)},${position.getZ(i).toFixed(4)}`;
+    const bucket = buckets.get(key);
+    if (bucket) bucket.push(i);
+    else buckets.set(key, [i]);
+  }
+  for (const ids of buckets.values()) {
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    for (const i of ids) {
+      x += normal.getX(i);
+      y += normal.getY(i);
+      z += normal.getZ(i);
+    }
+    const len = Math.hypot(x, y, z) || 1;
+    x /= len;
+    y /= len;
+    z /= len;
+    for (const i of ids) normal.setXYZ(i, x, y, z);
+  }
+  normal.needsUpdate = true;
+}
+
+/** Blend normals across nearby corners so low-poly faces stop reading as flat facets. */
+function softenNearbyNormals(geometry: THREE.BufferGeometry): void {
+  const position = geometry.getAttribute('position');
+  const normal = geometry.getAttribute('normal');
+  if (!position || !normal || position.count > 6000) return;
+  geometry.computeBoundingBox();
+  const size = geometry.boundingBox?.getSize(new THREE.Vector3()) ?? new THREE.Vector3(0.01, 0.01, 0.01);
+  // Quaternius meshes live in armature space (~0.01 across), so the blend radius
+  // has to follow the mesh instead of a metre-scale constant.
+  const radius = Math.max(1e-5, Math.min(size.x, size.y, size.z) * 0.18);
+  const radiusSq = radius * radius;
+  const next = new Float32Array(normal.count * 3);
+  for (let i = 0; i < position.count; i++) {
+    const px = position.getX(i);
+    const py = position.getY(i);
+    const pz = position.getZ(i);
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    let w = 0;
+    for (let j = 0; j < position.count; j++) {
+      const dx = position.getX(j) - px;
+      const dy = position.getY(j) - py;
+      const dz = position.getZ(j) - pz;
+      const d = dx * dx + dy * dy + dz * dz;
+      if (d > radiusSq) continue;
+      const weight = 1 - Math.sqrt(d) / radius;
+      x += normal.getX(j) * weight;
+      y += normal.getY(j) * weight;
+      z += normal.getZ(j) * weight;
+      w += weight;
+    }
+    const len = Math.hypot(x, y, z) || 1;
+    next[i * 3] = x / len;
+    next[i * 3 + 1] = y / len;
+    next[i * 3 + 2] = z / len;
+    void w;
+  }
+  for (let i = 0; i < normal.count; i++) normal.setXYZ(i, next[i * 3], next[i * 3 + 1], next[i * 3 + 2]);
+  normal.needsUpdate = true;
+}
+
+/** Smooth the low-poly cast so faces and suits read as stylized PBR, not flat facets. */
+export function dressCastMaterials(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    if (mesh.geometry) {
+      const skinned = Boolean((mesh as THREE.SkinnedMesh).isSkinnedMesh);
+      if (!skinned) {
+        try {
+          mesh.geometry = mergeVertices(mesh.geometry, 1e-4);
+        } catch {
+          // Keep the authored buffers if a weld cannot preserve every attribute.
+        }
+      }
+      mesh.geometry.computeVertexNormals();
+      smoothSharedNormals(mesh.geometry);
+      softenNearbyNormals(mesh.geometry);
+    }
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const material of mats) {
+      const mat = material as THREE.MeshStandardMaterial;
+      if (!mat) continue;
+      mat.flatShading = false;
+      if ('roughness' in mat && typeof mat.roughness === 'number') mat.roughness = Math.min(0.68, Math.max(0.42, mat.roughness || 0.55));
+      if ('metalness' in mat && typeof mat.metalness === 'number') mat.metalness = Math.min(mat.metalness, 0.06);
+      mat.needsUpdate = true;
+    }
+  });
 }
 
 function makeChair(): THREE.Group {
@@ -268,18 +397,10 @@ export async function loadSeatedCharacter(id: CastId): Promise<CastRig> {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.frustumCulled = false;
-    if (!mesh.geometry.getAttribute('normal')) mesh.geometry.computeVertexNormals();
-    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    for (const material of mats) {
-      const std = material as THREE.MeshStandardMaterial;
-      if (std && 'flatShading' in std) {
-        std.flatShading = false;
-        std.needsUpdate = true;
-      }
-    }
   });
   model.name = id;
   model.userData.male = isMaleCast(id);
+  dressCastMaterials(model);
   applySeatedPose(model);
   const head = bone(model, 'Head');
   const chest = bone(model, 'Chest');
@@ -315,90 +436,171 @@ export async function loadSeatedCharacter(id: CastId): Promise<CastRig> {
   };
 }
 
-function smoothMesh(parent: THREE.Object3D, geo: THREE.BufferGeometry, material: THREE.Material, x = 0, y = 0, z = 0): THREE.Mesh {
-  const mesh = addMesh(parent, geo, material, x, y, z);
-  mesh.receiveShadow = true;
-  return mesh;
+/** One tapered, curved phalanx. The tip closes so the digit does not read as an open pipe. */
+function taperedFingerGeometry(length: number, radius: number, tipScale = 0.72): THREE.BufferGeometry {
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.001, 0.002),
+    new THREE.Vector3(0, -length * 0.1, -length * 0.3),
+    new THREE.Vector3(0, -length * 0.28, -length * 0.64),
+    new THREE.Vector3(0, -length * 0.48, -length * 0.9),
+  ]);
+  const tubular = 16;
+  const radial = 12;
+  const frames = curve.computeFrenetFrames(tubular, false);
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  for (let i = 0; i <= tubular; i++) {
+    const u = i / tubular;
+    const point = curve.getPointAt(u);
+    const swell = 1 + 0.1 * Math.sin(u * Math.PI) ;
+    const ring = radius * (1 - u * (1 - tipScale)) * swell;
+    const normal = frames.normals[i];
+    const binormal = frames.binormals[i];
+    for (let j = 0; j <= radial; j++) {
+      const v = (j / radial) * Math.PI * 2;
+      const cx = Math.cos(v);
+      const sy = Math.sin(v);
+      const nx = cx * normal.x + sy * binormal.x;
+      const ny = cx * normal.y + sy * binormal.y;
+      const nz = cx * normal.z + sy * binormal.z;
+      positions.push(point.x + ring * nx * 0.9, point.y + ring * ny * 0.72, point.z + ring * nz);
+      normals.push(nx, ny, nz);
+      uvs.push(j / radial, u);
+    }
+  }
+  for (let i = 0; i < tubular; i++) {
+    for (let j = 0; j < radial; j++) {
+      const a = i * (radial + 1) + j;
+      const b = a + radial + 1;
+      indices.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  }
+  const tip = curve.getPointAt(1);
+  const tipIndex = positions.length / 3;
+  positions.push(tip.x, tip.y - radius * 0.08, tip.z - radius * tipScale * 0.85);
+  normals.push(0, -0.2, -1);
+  uvs.push(0.5, 1);
+  const lastRing = tubular * (radial + 1);
+  for (let j = 0; j < radial; j++) indices.push(lastRing + j, tipIndex, lastRing + j + 1);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
 }
 
-function addFinger(parent: THREE.Object3D, skin: THREE.Material, name: string, x: number, lengths: number[], radius: number): THREE.Group {
-  const finger = new THREE.Group();
-  finger.name = name;
-  finger.position.set(x, 0.016, -0.048);
-  finger.rotation.z = x * 1.45;
-  let cursor = finger;
-  // Keep the shafts in the camera view. Only the outer joints bend, so the
-  // fingers read as jointed digits and stay visible from above.
-  const curl = [0.04, -0.16, -0.38];
-  lengths.forEach((len, index) => {
+function sculptedPalmGeometry(): THREE.BufferGeometry {
+  const width = 0.092;
+  const depth = 0.07;
+  const thick = 0.02;
+  const geo = new THREE.SphereGeometry(1, 28, 18);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i);
+    let y = pos.getY(i);
+    let z = pos.getZ(i);
+    const knuckle = THREE.MathUtils.clamp((-z + 0.15) / 1.15, 0, 1);
+    x *= width * 0.5 * (0.7 + knuckle * 0.42);
+    z *= depth * 0.5;
+    y *= thick * 0.5;
+    // A shallow dome across the back of the hand, flatter toward the wrist.
+    y += Math.max(0, y) * 0.22;
+    // Thenar and heel pads keep the silhouette from reading as a flat paddle.
+    const pad = Math.exp(-((x * 18) ** 2) - ((z + 0.01) * 16) ** 2);
+    y -= pad * 0.004;
+    pos.setXYZ(i, x, y, z);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function sculptFinger(
+  parent: THREE.Object3D,
+  skin: THREE.Material,
+  nail: THREE.Material,
+  length: number,
+  radius: number,
+): void {
+  const shares = [0.4, 0.33, 0.27];
+  const radii = [radius, radius * 0.84, radius * 0.66];
+  let mount: THREE.Object3D = parent;
+  let traveled = 0;
+  for (let i = 0; i < 3; i++) {
     const joint = new THREE.Group();
-    joint.name = `${name}_j${index}`;
-    const taper = radius * (1 - index * 0.16);
-    const shaft = smoothMesh(joint, new THREE.CapsuleGeometry(taper, len * 0.78, 8, 16), skin, 0, 0, -len * 0.48);
-    shaft.rotation.x = Math.PI / 2;
-    const knuckle = smoothMesh(joint, new THREE.SphereGeometry(taper * (index === 0 ? 1.34 : 1.16), 16, 12), skin, 0, taper * 0.22, 0);
-    knuckle.scale.set(1.08, 0.78, 1.02);
-    joint.rotation.x = curl[index] ?? 0.5;
-    cursor.add(joint);
-    const next = new THREE.Group();
-    next.position.z = -len;
-    joint.add(next);
-    cursor = next;
-  });
-  const tip = smoothMesh(cursor, new THREE.SphereGeometry(radius * 0.72, 12, 10), skin, 0, 0, -0.002);
-  tip.scale.set(0.92, 0.78, 1.05);
-  parent.add(finger);
-  return finger;
+    joint.name = `phalanx_${i}`;
+    const segLen = length * shares[i];
+    joint.position.set(0, i === 0 ? 0 : -0.001, i === 0 ? 0 : -traveled);
+    // Positive X lifts a -Z fingertip. Curl downward so the seated camera sees an arc.
+    joint.rotation.x = -(0.16 + i * 0.14);
+    const shaft = new THREE.Mesh(taperedFingerGeometry(segLen, radii[i], i === 2 ? 0.55 : 0.86), skin);
+    shaft.castShadow = true;
+    joint.add(shaft);
+    if (i === 2) {
+      const tip = addMesh(joint, new THREE.SphereGeometry(radii[i] * 0.72, 10, 8), skin, 0, -segLen * 0.16, -segLen * 0.92);
+      tip.scale.set(0.92, 0.7, 1.05);
+      const nailPlate = addMesh(joint, new THREE.SphereGeometry(radii[i] * 0.48, 10, 8), nail, 0, -segLen * 0.12, -segLen * 0.7);
+      nailPlate.scale.set(0.78, 0.18, 1.2);
+    }
+    mount.add(joint);
+    mount = joint;
+    traveled = segLen * 0.9;
+  }
 }
 
 function handMesh(skin: THREE.Material, cuff: THREE.Material, mirror: number): THREE.Group {
   const hand = new THREE.Group();
-  // Flattened palm, not a ball: the seated camera sees the back of the hand.
-  const palm = smoothMesh(hand, new THREE.SphereGeometry(0.042, 28, 18), skin, 0, 0.006, 0.006);
-  palm.scale.set(1.18, 0.5, 0.96);
-  const heel = smoothMesh(hand, new THREE.SphereGeometry(0.034, 18, 14), skin, 0, 0.002, 0.03);
-  heel.scale.set(1.18, 0.4, 0.92);
-  const thenar = smoothMesh(hand, new THREE.SphereGeometry(0.02, 14, 12), skin, mirror * 0.03, 0.002, 0.01);
-  thenar.scale.set(1.2, 0.48, 1.25);
-  for (const [index, x] of [-0.028, -0.009, 0.011, 0.028].entries()) {
-    const ridge = smoothMesh(hand, new THREE.SphereGeometry(0.009, 12, 10), skin, x, 0.016, -0.034);
-    ridge.name = `knuckle_ridge_${index}`;
-    ridge.scale.set(1.05, 0.7, 0.9);
+  const nail = mat(0xf0d2c4, 0.38);
+  const palm = addMesh(hand, sculptedPalmGeometry(), skin, 0, 0, -0.004);
+  palm.name = 'palm';
+  const knuckleRidge = addMesh(hand, new THREE.SphereGeometry(0.03, 16, 12), skin, 0, 0.005, -0.028);
+  knuckleRidge.scale.set(1.2, 0.22, 0.32);
+  const heel = addMesh(hand, new THREE.SphereGeometry(0.03, 16, 12), skin, 0, -0.005, 0.028);
+  heel.scale.set(1.22, 0.36, 0.82);
+  const thenar = addMesh(hand, new THREE.SphereGeometry(0.02, 14, 12), skin, mirror * 0.032, -0.004, 0.002);
+  thenar.scale.set(0.9, 0.42, 1.25);
+  const hypothenar = addMesh(hand, new THREE.SphereGeometry(0.016, 12, 10), skin, -mirror * 0.03, -0.003, 0.01);
+  hypothenar.scale.set(0.8, 0.38, 1.05);
+  for (let i = 0; i < 4; i++) {
+    const finger = new THREE.Group();
+    finger.name = `finger_${i}`;
+    const spread = (i - 1.5) * 0.024;
+    finger.position.set(spread, 0.003, -0.036);
+    const len = i === 1 || i === 2 ? 0.108 : i === 0 ? 0.094 : 0.078;
+    const radius = i === 3 ? 0.006 : i === 0 ? 0.0066 : 0.007;
+    sculptFinger(finger, skin, nail, len, radius);
+    finger.rotation.z = spread * 1.35;
+    finger.rotation.y = spread * 0.4;
+    finger.rotation.x = -0.1;
+    hand.add(finger);
   }
-  addFinger(hand, skin, 'finger_0', -0.03, [0.034, 0.026, 0.02], 0.0094);
-  addFinger(hand, skin, 'finger_1', -0.01, [0.04, 0.03, 0.022], 0.0098);
-  addFinger(hand, skin, 'finger_2', 0.011, [0.038, 0.028, 0.021], 0.0096);
-  addFinger(hand, skin, 'finger_3', 0.03, [0.03, 0.023, 0.018], 0.0086);
   const thumb = new THREE.Group();
   thumb.name = 'thumb';
-  thumb.position.set(mirror * 0.042, 0.004, 0.012);
-  const thumbBase = smoothMesh(thumb, new THREE.CapsuleGeometry(0.011, 0.03, 8, 14), skin, 0, 0, -0.012);
-  thumbBase.rotation.x = Math.PI / 2;
-  smoothMesh(thumb, new THREE.SphereGeometry(0.012, 12, 10), skin, 0, 0.002, 0);
-  const thumbTip = new THREE.Group();
-  thumbTip.position.set(0, 0, -0.032);
-  const tipMesh = smoothMesh(thumbTip, new THREE.CapsuleGeometry(0.009, 0.02, 8, 12), skin, 0, 0, -0.01);
-  tipMesh.rotation.x = Math.PI / 2;
-  thumbTip.rotation.x = 0.32;
-  thumb.add(thumbTip);
-  thumb.rotation.z = mirror * 0.7;
-  thumb.rotation.y = mirror * -0.48;
-  thumb.rotation.x = 0.18;
+  thumb.position.set(mirror * 0.042, -0.001, 0.006);
+  sculptFinger(thumb, skin, nail, 0.066, 0.0082);
+  thumb.rotation.z = mirror * 0.95;
+  thumb.rotation.y = mirror * -0.35;
+  thumb.rotation.x = -0.22;
   hand.add(thumb);
 
-  const forearm = new THREE.Group();
-  forearm.name = 'forearm';
-  forearm.position.set(0, -0.004, 0.054);
-  const wrist = smoothMesh(forearm, new THREE.CylinderGeometry(0.023, 0.027, 0.05, 18), skin, 0, 0, 0.02);
+  const wrist = addMesh(hand, new THREE.CylinderGeometry(0.02, 0.024, 0.05, 16), skin, 0, 0, 0.062);
+  wrist.name = 'wrist';
   wrist.rotation.x = Math.PI / 2;
-  const cuffRing = smoothMesh(forearm, new THREE.CylinderGeometry(0.031, 0.031, 0.024, 20), mat(0xf4f1ea, 0.42), 0, 0.001, 0.054);
+  const cuffRing = addMesh(hand, new THREE.CylinderGeometry(0.028, 0.03, 0.022, 16), mat(0xf4f1ea, 0.42), 0, 0, 0.096);
   cuffRing.rotation.x = Math.PI / 2;
-  // Long tailored sleeve angles down and continues past the bottom of the seated
-  // and peek views, so the cuff never floats free of an arm.
-  const sleeve = smoothMesh(forearm, new THREE.CylinderGeometry(0.032, 0.04, 0.7, 22), cuff, 0, -0.055, 0.39);
-  sleeve.rotation.x = Math.PI / 2 + 0.2;
-  const elbow = smoothMesh(forearm, new THREE.SphereGeometry(0.04, 16, 12), cuff, 0, -0.12, 0.72);
-  elbow.scale.set(1, 0.84, 1.05);
+  // Sleeve starts inside the cuff and runs back toward the seated camera, dropping
+  // just enough to leave the bottom of the viewport instead of ending in mid-air.
+  const forearm = new THREE.Group();
+  forearm.name = 'fp_forearm';
+  const sleeve = addMesh(forearm, new THREE.CylinderGeometry(0.026, 0.034, 0.36, 20), cuff, 0, -0.014, 0.27);
+  sleeve.rotation.x = Math.PI / 2 + 0.1;
+  const upper = addMesh(forearm, new THREE.CylinderGeometry(0.034, 0.04, 0.44, 20), cuff, 0, -0.058, 0.62);
+  upper.rotation.x = Math.PI / 2 + 0.18;
+  const elbow = addMesh(forearm, new THREE.SphereGeometry(0.036, 14, 12), cuff, 0, -0.1, 0.82);
+  elbow.scale.set(1, 0.88, 1.12);
   hand.add(forearm);
   return hand;
 }
@@ -406,35 +608,28 @@ function handMesh(skin: THREE.Material, cuff: THREE.Material, mirror: number): T
 export function buildFirstPersonHands(): HandRig {
   const root = new THREE.Group();
   root.name = 'fp_hands';
-  const skin = new THREE.MeshStandardMaterial({
-    color: 0xe0b089,
-    roughness: 0.48,
-    metalness: 0.02,
-    emissive: 0x3a2418,
-    emissiveIntensity: 0.12,
-    flatShading: false,
-  });
-  const cuff = new THREE.MeshStandardMaterial({ color: 0x1c1a22, roughness: 0.58, metalness: 0.04, flatShading: false });
+  const skin = new THREE.MeshStandardMaterial({ color: 0xe0b089, roughness: 0.52, metalness: 0.02, emissive: 0x2a1810, emissiveIntensity: 0.06 });
+  const cuff = mat(0x1c1a22, 0.55);
   const left = handMesh(skin, cuff, 1);
   const right = handMesh(skin, cuff, -1);
-  root.scale.setScalar(1.36);
+  root.scale.setScalar(1.42);
   // Hands lie flat on the near rail. Backs face the seated camera, fingers reach the hero cards.
-  left.position.set(-0.062, 0.05, 0.468);
-  right.position.set(0.07, 0.05, 0.474);
-  left.rotation.set(-0.1, 0.16, 0.06);
-  right.rotation.set(-0.08, -0.14, -0.06);
+  left.position.set(-0.07, 0.05, 0.468);
+  right.position.set(0.078, 0.05, 0.474);
+  left.rotation.set(-0.12, 0.1, 0.04);
+  right.rotation.set(-0.1, -0.1, -0.04);
   root.add(left, right);
   return { root, left, right, mode: 'idle', modeT: 0 };
 }
 
 const ACTION_MS: Record<CastAction, number> = {
   idle: 0,
-  deal_left: 1500,
-  deal_right: 1500,
-  deal_player: 1500,
-  deal_board: 1600,
-  burn: 1100,
-  push_pot: 1500,
+  deal_left: 1100,
+  deal_right: 1100,
+  deal_player: 1100,
+  deal_board: 1200,
+  burn: 900,
+  push_pot: 900,
   check: 900,
   call_raise: 1100,
   fold: 1000,
@@ -472,28 +667,38 @@ function pulse(t: number): number {
 }
 
 export function updateCast(rig: CastRig, dt: number, now: number, lookYaw: number, lookPitch: number): void {
-  rig.lookYaw += (lookYaw - rig.lookYaw) * Math.min(1, dt * 3.2);
-  rig.lookPitch += (lookPitch - rig.lookPitch) * Math.min(1, dt * 3.2);
+  // A software hitch must not skip the dealer sweep or the seated idle.
+  const step = Math.min(0.1, Math.max(0, dt));
+  rig.lookYaw += (lookYaw - rig.lookYaw) * Math.min(1, step * 3.2);
+  rig.lookPitch += (lookPitch - rig.lookPitch) * Math.min(1, step * 3.2);
   const breath = Math.sin(now * 1.7 + rig.phase);
 
+  const dealer = rig.id === 'sophia';
   let yaw = rig.lookYaw;
-  let pitch = rig.lookPitch + breath * 0.025;
+  let pitch = rig.lookPitch + breath * (dealer ? 0.16 : 0.04);
   let reach = 0;
   let side = 0;
   let tap = 0;
   let fold = 0;
   let cheer = 0;
   let slump = 0;
+  let push = 0;
 
   if (rig.action !== 'idle') {
-    rig.actionT += dt * 1000;
+    rig.actionT += step * 1000;
     const dur = castActionMs(rig.action);
     const t = Math.min(1, rig.actionT / dur);
     const beat = pulse(t);
     if (rig.action.startsWith('deal') || rig.action === 'burn' || rig.action === 'push_pot') {
       reach = beat;
-      side = rig.action === 'deal_left' ? -0.55 : rig.action === 'deal_right' ? 0.55 : 0;
-      pitch = -0.16 * beat;
+      side = rig.action === 'deal_left' ? -1 : rig.action === 'deal_right' ? 1 : rig.action === 'deal_player' ? 0.15 : 0;
+      pitch = -0.22 * beat;
+      if (rig.action === 'push_pot') {
+        // Hold the forward sweep through the middle of the clip so the pot slide
+        // stays synced even when a slow frame lands on the ease-in.
+        push = t < 0.18 ? ease(t / 0.18) : t > 0.82 ? ease((1 - t) / 0.18) : 1;
+        reach = push;
+      }
     } else if (rig.action === 'call_raise') {
       reach = beat;
     } else if (rig.action === 'check') {
@@ -522,48 +727,47 @@ export function updateCast(rig: CastRig, dt: number, now: number, lookYaw: numbe
     }
   }
 
+  if (dealer && rig.action === 'idle') {
+    yaw += Math.sin(now * 0.65 + rig.phase) * 0.18;
+    pitch += Math.sin(now * 1.05 + rig.phase * 0.7) * 0.05;
+  }
   rig.head.rotation.y = yaw;
   rig.head.rotation.x = rig.headRestX + pitch + slump * 0.25;
-  rig.chest.rotation.x = rig.chestRestX + 0.06 + breath * 0.018 - slump * 0.08;
-  rig.chest.rotation.z = cheer * 0.04;
+  rig.chest.rotation.x = rig.chestRestX + 0.06 + breath * (dealer ? 0.12 : 0.03) - slump * 0.08;
+  rig.chest.rotation.y = dealer ? yaw * 0.55 : Math.sin(now * 0.8 + rig.phase) * 0.03;
+  const idleSway = rig.action === 'idle' ? Math.sin(now * 1.15 + rig.phase) * (dealer ? 0.1 : 0.035) : 0;
+  rig.chest.rotation.z = cheer * 0.04 + (dealer ? breath * 0.03 : 0);
   // Armature scale is 100, so a 0.004 local offset would lift the head by 40cm.
-  rig.torso.position.y = rig.torsoRestY + breath * 0.000035 + cheer * 0.00005;
+  rig.torso.position.y = rig.torsoRestY + breath * 0.00008 + cheer * 0.00005;
   const model = rig.root.getObjectByName(rig.id);
-  if (model) {
-    bone(model, 'UpperLegL').rotation.set(1.28, 0.04, 0.1);
-    bone(model, 'UpperLegR').rotation.set(1.28, -0.04, -0.1);
-    bone(model, 'LowerLegL').rotation.set(1.62, 0, 0);
-    bone(model, 'LowerLegR').rotation.set(1.62, 0, 0);
-  }
+  if (model) applyLegPose(model);
 
   const rest = armRest(rig.id);
-  const dealer = rig.id === 'sophia';
-  const sweep = dealer ? reach * 0.42 : reach * 0.16;
+  const male = isMaleCast(rig.id);
+  const dealLift = dealer ? reach * 0.55 : reach * 0.28;
+  const dealSwing = side * reach * (dealer ? 0.72 : 0.35);
   const targetL = {
-    x: rest.upperL[0] - fold * 0.1 - cheer * 0.18,
-    y: rest.upperL[1],
-    z: rest.upperL[2] + fold * 0.06,
+    x: rest.upperL[0] - fold * 0.12 - cheer * 0.22 - push * 0.95 - (dealer ? breath * 0.05 : 0) - idleSway * 0.4,
+    y: rest.upperL[1] - push * 0.38,
+    z: rest.upperL[2] + fold * 0.08 + push * 0.18,
   };
   const targetR = {
-    x: rest.upperR[0] - sweep - tap * 0.08 - fold * 0.1 - cheer * 0.18,
-    y: rest.upperR[1] + side * (dealer ? 0.85 : 0.55) * reach,
-    z: rest.upperR[2] - fold * 0.06,
+    x: rest.upperR[0] - dealLift - tap * 0.16 - fold * 0.12 - cheer * 0.22 - push * 1.02 + idleSway,
+    y: rest.upperR[1] + dealSwing + push * 0.38,
+    z: rest.upperR[2] - fold * 0.08 + (dealer ? -reach * 0.34 : 0) - push * 0.18,
   };
-  const blend = Math.min(1, dt * 9);
+  const foreL = rest.foreL[0] - fold * 0.16 - push * 0.85;
+  const foreR = rest.foreR[0] - reach * (dealer ? 0.58 : 0.32) - tap * 0.28 - push * 0.9;
+  const blend = Math.min(1, step * 12);
   rig.armL.rotation.x += (targetL.x - rig.armL.rotation.x) * blend;
   rig.armL.rotation.y += (targetL.y - rig.armL.rotation.y) * blend;
   rig.armL.rotation.z += (targetL.z - rig.armL.rotation.z) * blend;
   rig.armR.rotation.x += (targetR.x - rig.armR.rotation.x) * blend;
   rig.armR.rotation.y += (targetR.y - rig.armR.rotation.y) * blend;
   rig.armR.rotation.z += (targetR.z - rig.armR.rotation.z) * blend;
-  const foreLx = rest.foreL[0] - fold * 0.12;
-  const foreRx = rest.foreR[0] - (dealer ? reach * 0.38 : reach * 0.18) - tap * 0.22;
-  rig.forearmL.rotation.x += (foreLx - rig.forearmL.rotation.x) * blend;
-  rig.forearmL.rotation.y += (rest.foreL[1] - rig.forearmL.rotation.y) * blend;
-  rig.forearmL.rotation.z += (rest.foreL[2] - rig.forearmL.rotation.z) * blend;
-  rig.forearmR.rotation.x += (foreRx - rig.forearmR.rotation.x) * blend;
-  rig.forearmR.rotation.y += (rest.foreR[1] - rig.forearmR.rotation.y) * blend;
-  rig.forearmR.rotation.z += (rest.foreR[2] - rig.forearmR.rotation.z) * blend;
+  rig.forearmL.rotation.x += (foreL - rig.forearmL.rotation.x) * blend;
+  rig.forearmR.rotation.x += (foreR - rig.forearmR.rotation.x) * blend;
+  void male;
 }
 
 export function playHandMode(hands: HandRig, mode: HandRig['mode']): void {
@@ -571,8 +775,82 @@ export function playHandMode(hands: HandRig, mode: HandRig['mode']): void {
   hands.modeT = 0;
 }
 
+/** Seat the authored first-person rig on the dropped felt plane. */
+export function bindAuthoredHands(
+  root: THREE.Object3D,
+  clips: THREE.AnimationClip[],
+): HandRig {
+  const mixer = new THREE.AnimationMixer(root);
+  const actions: HandRig['actions'] = {};
+  for (const name of ['idle', 'squeeze_peek', 'chip_push', 'fold_muck'] as const) {
+    const clip = clips.find((item) => item.name === name);
+    if (!clip) continue;
+    const action = mixer.clipAction(clip);
+    action.enabled = true;
+    action.setLoop(name === 'idle' ? THREE.LoopRepeat : THREE.LoopOnce, name === 'idle' ? Infinity : 1);
+    action.clampWhenFinished = name !== 'idle';
+    actions[name] = action;
+  }
+  actions.idle?.play();
+  // The casino room was dropped so the felt sits near y=-0.06. The hand rig was
+  // authored against the old felt height, so lower it onto the current rail.
+  root.position.set(0, -0.86, 0.1);
+  root.scale.setScalar(1.08);
+  root.name = 'fp_hands';
+  // The authored sleeves end in open cuts. Carry each forearm back past the
+  // camera so those cuts never sit in the middle of the viewport.
+  const sleeve = new THREE.MeshStandardMaterial({ color: 0x2a2c33, roughness: 0.62, metalness: 0.04 });
+  for (const side of [-1, 1]) {
+    const ext = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.55, 18), sleeve);
+    ext.name = side < 0 ? 'fp_forearm_l' : 'fp_forearm_r';
+    ext.rotation.x = Math.PI / 2 + 0.55;
+    ext.position.set(side * 0.2, 0.78, 1.12);
+    ext.castShadow = true;
+    root.add(ext);
+  }
+  const left = new THREE.Group();
+  const right = new THREE.Group();
+  root.add(left, right);
+  return { root: root as THREE.Group, left, right, mode: 'idle', modeT: 0, mixer, actions, restY: root.position.y };
+}
+
+function scrubHandClip(hands: HandRig, name: 'idle' | 'squeeze_peek' | 'chip_push' | 'fold_muck', time: number, weight: number): void {
+  const action = hands.actions?.[name];
+  if (!action) return;
+  action.enabled = true;
+  action.setEffectiveWeight(weight);
+  // Paused actions are skipped by the mixer, so freeze the clip with timeScale 0.
+  action.paused = false;
+  action.timeScale = name === 'idle' ? 1 : 0;
+  if (name !== 'idle') action.time = Math.min(action.getClip().duration, Math.max(0, time));
+  if (!action.isRunning()) action.play();
+}
+
 export function updateHands(hands: HandRig, dt: number, now: number, peek: number, push: number): number {
   hands.modeT += dt;
+  if (hands.mixer && hands.actions) {
+    const peeking = hands.mode === 'peek' || peek > 0.02;
+    const pushing = hands.mode === 'chip_push' || push >= 0;
+    const folding = hands.mode === 'fold';
+    const peekU = peeking ? Math.min(1, Math.max(peek, hands.modeT / 0.55)) : 0;
+    const pushU = pushing ? Math.min(1, Math.max(push, hands.modeT / 0.7)) : 0;
+    const foldU = folding ? Math.min(1, hands.modeT / 0.7) : 0;
+    const idleW = peeking || pushing || folding ? 0 : 1;
+    scrubHandClip(hands, 'idle', 0, idleW);
+    scrubHandClip(hands, 'squeeze_peek', peekU * (hands.actions.squeeze_peek?.getClip().duration ?? 1), peeking ? 1 : 0);
+    scrubHandClip(hands, 'chip_push', pushU * (hands.actions.chip_push?.getClip().duration ?? 1), pushing ? 1 : 0);
+    scrubHandClip(hands, 'fold_muck', foldU * (hands.actions.fold_muck?.getClip().duration ?? 1), folding ? 1 : 0);
+    hands.mixer.update(dt);
+    const breath = Math.sin(now * 1.6) * 0.003;
+    hands.root.position.y = (hands.restY ?? hands.root.position.y) + breath;
+    if (folding && hands.modeT > 0.75) {
+      hands.mode = 'idle';
+      hands.modeT = 0;
+    }
+    if (hands.mode === 'peek' && peek <= 0.02 && hands.modeT > 0.2) hands.mode = 'idle';
+    if (hands.mode === 'chip_push' && push < 0 && hands.modeT > 0.2) hands.mode = 'idle';
+    return peekU;
+  }
   const breath = Math.sin(now * 1.6) * 0.004;
   const peeking = hands.mode === 'peek' || peek > 0.02;
   const pushing = hands.mode === 'chip_push' || push >= 0;
@@ -584,17 +862,21 @@ export function updateHands(hands: HandRig, dt: number, now: number, peek: numbe
   const foldU = folding ? pulse(Math.min(1, hands.modeT / 0.8)) : 0;
 
   // Left hand reaches the near corner of the hero pair and lifts with the peel.
-  hands.left.position.set(-0.062 + peekU * 0.016, 0.05 + breath + peekU * 0.042, 0.468 - peekU * 0.03);
-  hands.left.rotation.set(-0.1 - peekU * 0.2, 0.16 + peekU * 0.08, 0.06);
-  hands.left.traverse((child) => {
-    if (child.name.startsWith('finger_') && child.name.split('_').length === 2) child.rotation.x = -0.04 - peekU * 0.12;
-  });
+  hands.left.position.set(-0.07 + peekU * 0.016, 0.05 + breath + peekU * 0.042, 0.468 - peekU * 0.03);
+  hands.left.rotation.set(-0.12 - peekU * 0.32, 0.1 + peekU * 0.06, 0.04);
+  const curl = (hand: THREE.Group, amount: number) => {
+    hand.traverse((child) => {
+      if (child.name.startsWith('finger_')) child.rotation.x = amount;
+    });
+  };
+  curl(hands.left, -0.16 - peekU * 0.2);
+  curl(hands.right, -0.14 - pushU * 0.08);
   hands.right.position.set(
-    0.07 - pushU * 0.012,
+    0.078 - pushU * 0.012,
     0.05 + breath + checkU * 0.016 + foldU * 0.01,
     0.474 - pushU * 0.12 - foldU * 0.07,
   );
-  hands.right.rotation.set(-0.08 - pushU * 0.08 - checkU * 0.12, -0.14, -0.06);
+  hands.right.rotation.set(-0.1 - pushU * 0.08 - checkU * 0.12, -0.1, -0.04);
 
   if ((checking && hands.modeT > 0.75) || (folding && hands.modeT > 0.85)) {
     hands.mode = 'idle';

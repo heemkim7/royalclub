@@ -139,6 +139,13 @@ export function muckPose(index: number): CardPose {
 }
 
 export const MUCK_SLIDE_MS = 600;
+/** A hitch must not finish a felt slide in one painted frame. */
+export const SLIDE_CLOCK_MAX_STEP_MS = 100;
+
+export function advanceSlideClock(clockMs: number, wallDeltaMs: number): number {
+  const step = Math.min(SLIDE_CLOCK_MAX_STEP_MS, Math.max(0, wallDeltaMs));
+  return clockMs + step;
+}
 
 /** Folded hole cards stay on the felt and slide from the seat into the muck. */
 export function muckSlidePose(from: CardPose, to: CardPose, t: number): CardPose {

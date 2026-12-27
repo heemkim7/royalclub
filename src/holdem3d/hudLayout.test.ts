@@ -67,16 +67,42 @@ test('nameplates sit beside the face and stay inside the viewport', () => {
   assert.ok(elena.top + elena.height <= 228 - 48);
 });
 
+test('portrait nameplates separate instead of covering each other', () => {
+  const plates = layoutNameplates(
+    [
+      { id: 'minsu', x: 70, y: 250 },
+      { id: 'seoyeon', x: 118, y: 246 },
+      { id: 'doyun', x: 250, y: 246 },
+      { id: 'jiwoo', x: 300, y: 250 },
+    ],
+    390,
+    844,
+  );
+  for (let i = 0; i < plates.length; i++) {
+    for (let j = i + 1; j < plates.length; j++) {
+      const a = plates[i];
+      const b = plates[j];
+      const overlap = a.left < b.left + b.width && a.left + a.width > b.left && a.top < b.top + b.height && a.top + a.height > b.top;
+      assert.equal(overlap, false, `${a.id} overlaps ${b.id}`);
+    }
+    assert.ok(plates[i].left >= 8);
+    assert.ok(plates[i].left + plates[i].width <= 382);
+    assert.ok(plates[i].top >= 108);
+  }
+});
+
 test('3D nameplates sit above the projected head', () => {
   const plate = nameplateAboveHead(640, 220, 1280, 800);
   assert.ok(plate.top + plate.height <= 220 - 4);
   assert.ok(Math.abs(plate.left + plate.width / 2 - 640) < 2);
   const edge = nameplateAboveHead(20, 40, 390, 844);
   assert.ok(edge.left >= 8);
-  assert.ok(edge.top >= 52);
+  assert.ok(edge.left + edge.width <= 382);
+  assert.ok(edge.top >= 108, `portrait plate top ${edge.top} covers the status pill`);
+  assert.ok(edge.height >= 28);
 });
 
-test('portrait nameplates stay compact and never overlap', () => {
+test('portrait nameplates stay readable and never overlap', () => {
   const plates = layoutNameplates(
     [
       { id: 'a', x: 70, y: 280 },
@@ -89,10 +115,11 @@ test('portrait nameplates stay compact and never overlap', () => {
   );
   assert.equal(plates.length, 4);
   for (const plate of plates) {
-    assert.ok(plate.width <= 68);
-    assert.ok(plate.height <= 20);
+    assert.ok(plate.width >= 68 && plate.width <= 78, `plate width ${plate.width}`);
+    assert.ok(plate.height >= 28 && plate.height <= 34, `plate height ${plate.height}`);
     assert.ok(plate.left >= 8);
     assert.ok(plate.left + plate.width <= 382);
+    assert.ok(plate.top >= 108);
   }
   for (let i = 0; i < plates.length; i++) {
     for (let j = i + 1; j < plates.length; j++) {

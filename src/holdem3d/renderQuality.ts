@@ -14,6 +14,13 @@ export interface RenderQuality {
   pixelRatioCap: number;
 }
 
+/** Drawing-buffer scale. Never drop below 1, and never exceed the quality cap. */
+export function crispPixelRatio(devicePixelRatio: number, cap: number): number {
+  const dpr = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
+  const ceiling = Math.min(2, Math.max(1, cap || 1));
+  return Math.max(1, Math.min(dpr, ceiling));
+}
+
 export function pickRenderQuality(input: {
   width: number;
   height: number;

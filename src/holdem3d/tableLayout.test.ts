@@ -8,6 +8,7 @@ import {
   chipPushPose,
   heroHolePose,
   holeCardsFaceUp,
+  advanceSlideClock,
   muckPose,
   muckSlidePose,
   opponentBetPlate,
@@ -52,6 +53,11 @@ test('opponent hole cards rest together just in front of the rail, overlapped an
   const jack = projectFeltToPlate(opponentHolePose(4, 0).x, opponentHolePose(4, 0).z);
   assert.ok(marcus.x < 280);
   assert.ok(jack.x > 1000);
+});
+
+test('a stalled frame cannot finish a felt slide in one step', () => {
+  assert.equal(advanceSlideClock(0, 900), 100);
+  assert.equal(advanceSlideClock(100, 16), 116);
 });
 
 test('a folded hole card slides across the felt into the muck', () => {

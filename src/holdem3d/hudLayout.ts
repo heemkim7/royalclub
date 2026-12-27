@@ -75,54 +75,70 @@ export function nameplateAboveHead(
   viewportH: number,
 ): { left: number; top: number; width: number; height: number } {
   const compact = viewportW < 700 || viewportH < 500;
-  const width = compact ? 72 : HUD_NAMEPLATE_WIDTH;
-  const height = compact ? 28 : HUD_NAMEPLATE_HEIGHT;
+  const portrait = viewportH > viewportW;
+  const width = portrait ? 70 : compact ? 72 : HUD_NAMEPLATE_WIDTH;
+  const height = portrait ? 30 : compact ? 36 : HUD_NAMEPLATE_HEIGHT;
+  const minTop = portrait ? 108 : 52;
   const left = Math.max(8, Math.min(viewportW - width - 8, headX - width / 2));
-  const top = Math.max(52, Math.min(viewportH - height - 8, headY - height - 8));
+  // Prefer the gap above the hair. The portrait status pill ends near y=108.
+  const top = Math.max(minTop, Math.min(viewportH - height - 8, headY - height - 10));
   return { left, top, width, height };
 }
 
-export interface NameplateAnchor {
+export interface NameplateBox {
   id: string;
-  x: number;
-  y: number;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
 }
 
-/** Compact portrait plates, staggered onto two rows so neighboring badges never touch. */
+/** Place every plate above its head, then separate overlaps. Portrait staggers a colliding pair. */
 export function layoutNameplates(
-  anchors: NameplateAnchor[],
+  heads: Array<{ id: string; x: number; y: number }>,
   viewportW: number,
   viewportH: number,
-): Array<NameplateAnchor & { left: number; top: number; width: number; height: number }> {
-  const portrait = viewportH > viewportW && viewportW <= 520;
-  const placed = anchors.map((anchor) => {
-    const plate = nameplateAboveHead(anchor.x, anchor.y, viewportW, viewportH);
-    if (!portrait) return { ...anchor, ...plate };
-    return {
-      ...anchor,
-      left: plate.left,
-      top: plate.top,
-      width: 64,
-      height: 18,
-    };
-  });
-  if (!portrait) return placed;
-  const ordered = [...placed].sort((a, b) => a.x - b.x);
-  ordered.forEach((plate, index) => {
-    plate.width = 62;
-    plate.height = 18;
-    plate.top = index % 2 === 0 ? 56 : 92;
-    const slot = (index + 0.5) / Math.max(1, ordered.length);
-    plate.left = Math.max(6, Math.min(viewportW - plate.width - 6, slot * viewportW - plate.width / 2));
-  });
-  for (let i = 1; i < ordered.length; i++) {
-    const prev = ordered[i - 1];
-    const cur = ordered[i];
-    const overlapX = prev.left + prev.width + 6 - cur.left;
-    const overlapY = !(prev.top + prev.height + 4 <= cur.top || cur.top + cur.height + 4 <= prev.top);
-    if (overlapX > 0 && overlapY) cur.left = Math.min(viewportW - cur.width - 8, prev.left + prev.width + 6);
+): NameplateBox[] {
+  const plates = heads.map((head) => ({ id: head.id, ...nameplateAboveHead(head.x, head.y, viewportW, viewportH) }));
+  const gap = 8;
+  const portrait = viewportH > viewportW;
+  if (portrait && plates.length > 0) {
+    // One row under the status pill. A second row drops the outer plate onto a face.
+    plates.sort((a, b) => a.left - b.left);
+    const rowTop = 108;
+    const total = plates.reduce((sum, plate) => sum + plate.width, 0) + gap * (plates.length - 1);
+    let cursor = Math.max(8, Math.min(viewportW - total - 8, (viewportW - total) / 2));
+    for (const plate of plates) {
+      plate.top = rowTop;
+      plate.left = cursor;
+      cursor += plate.width + gap;
+    }
+    return plates;
   }
-  return ordered;
+  for (let pass = 0; pass < 6; pass++) {
+    plates.sort((a, b) => a.left - b.left || a.top - b.top);
+    for (let i = 1; i < plates.length; i++) {
+      const prev = plates[i - 1];
+      const cur = plates[i];
+      const overlapX = prev.left + prev.width + gap - cur.left;
+      const overlapY = Math.min(prev.top + prev.height, cur.top + cur.height) - Math.max(prev.top, cur.top);
+      if (overlapX <= 0 || overlapY <= 0) continue;
+      // Separate sideways first so a portrait plate stays above its own head.
+      prev.left -= overlapX / 2;
+      cur.left += overlapX / 2;
+      const stillX = prev.left + prev.width + gap - cur.left;
+      const stillY = Math.min(prev.top + prev.height, cur.top + cur.height) - Math.max(prev.top, cur.top);
+      if (portrait && stillX > 0 && stillY > 0) {
+        cur.top = Math.min(viewportH - cur.height - 8, prev.top + prev.height + 6);
+      }
+    }
+    for (const plate of plates) {
+      const minTop = portrait ? 108 : 52;
+      plate.left = Math.max(8, Math.min(viewportW - plate.width - 8, plate.left));
+      plate.top = Math.max(minTop, Math.min(viewportH - plate.height - 8, plate.top));
+    }
+  }
+  return plates;
 }
 
 export function nameplatePlacement(

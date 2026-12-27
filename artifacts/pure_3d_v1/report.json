@@ -1,0 +1,81 @@
+{
+  "sawShowdown": true,
+  "peeked": true,
+  "peekShot": true,
+  "raised": false,
+  "folded": true,
+  "tableShot": true,
+  "fps": 3.484320557491289,
+  "frameMs": 287,
+  "renderer": "ANGLE (Mesa, llvmpipe (LLVM 20.1.2 256 bits), OpenGL 4.5)",
+  "drawing": [
+    1920,
+    1080
+  ],
+  "duration": "45.095700",
+  "videos": 0,
+  "heroFaceUp": 0,
+  "maxLegY": -0.18506979077956598,
+  "portraitPlates": [
+    {
+      "text": "민준 (AI)9,950",
+      "left": 43,
+      "top": 108,
+      "w": 70,
+      "h": 35
+    },
+    {
+      "text": "서연 (AI)9,900",
+      "left": 121,
+      "top": 108,
+      "w": 70,
+      "h": 35
+    },
+    {
+      "text": "도윤 (AI)9,900",
+      "left": 199,
+      "top": 108,
+      "w": 70,
+      "h": 35
+    },
+    {
+      "text": "지우 (AI)9,900",
+      "left": 277,
+      "top": 108,
+      "w": 70,
+      "h": 35
+    }
+  ],
+  "landscapePlates": [
+    {
+      "text": "민준 (AI)9,950",
+      "left": 166,
+      "top": 92,
+      "w": 72,
+      "h": 36
+    },
+    {
+      "text": "서연 (AI)9,900",
+      "left": 311,
+      "top": 92,
+      "w": 72,
+      "h": 36
+    },
+    {
+      "text": "도윤 (AI)9,900",
+      "left": 461,
+      "top": 83,
+      "w": 72,
+      "h": 36
+    },
+    {
+      "text": "지우 (AI)9,900",
+      "left": 605,
+      "top": 90,
+      "w": 72,
+      "h": 36
+    }
+  ],
+  "portraitVideos": 0,
+  "landscapeVideos": 0
+}
