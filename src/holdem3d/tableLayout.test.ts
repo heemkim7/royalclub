@@ -140,7 +140,7 @@ test('peek lifts the hero pair into the left-hand pinch and bends with the clip'
   const pinch = projectFeltToPlate(lifted.x, lifted.z);
   // Peak palm sits near plate (422, 492). The pair stays under that palm,
   // not out on the open felt toward the pot.
-  assert.ok(pinch.x > 400 && pinch.x < 456, `peek card x ${pinch.x}`);
+  assert.ok(pinch.x > 430 && pinch.x < 470, `peek card x ${pinch.x}`);
   assert.ok(pinch.y > 456 && pinch.y < 486, `peek card y ${pinch.y}`);
   // Peak knuckles sit at plate y 424. The hinged corner has to clear that
   // line far enough to read the index, and stay close enough that the card
@@ -163,16 +163,21 @@ test('peek lifts the hero pair into the left-hand pinch and bends with the clip'
   assert.ok(sliding.x < restPlate.x - 40, `pair slides under the arriving fist ${sliding.x}`);
   assert.ok(sliding.y > 520, `arriving pair stays down by the hand ${sliding.y}`);
   const lowered = projectFeltToPlate(peekHolePose(0, 0.64).x, peekHolePose(0, 0.64).z);
-  assert.ok(lowered.x > 396 && lowered.x < 450, `lowered peek x ${lowered.x}`);
+  // As the fist drops, the open hand covers plate x 414–540 at the card line.
+  // A pair left of x 448 sits on the felt beside the fingers.
+  assert.ok(lowered.x > 448 && lowered.x < 490, `lowered peek x ${lowered.x}`);
   assert.ok(lowered.y > 488 && lowered.y < 528, `lowered peek y ${lowered.y}`);
-  assert.ok(peekHolePose(0, 0.64).peel < 0.8, 'bend eases as the fist drops');
+  assert.ok(peekHolePose(0, 0.64).peel < 0.5, 'bend eases as the fist drops');
   const settling = projectFeltToPlate(peekHolePose(0, 0.84).x, peekHolePose(0, 0.84).z);
-  assert.ok(settling.x > 410 && settling.x < 470, `settling peek x ${settling.x}`);
-  assert.ok(settling.y > 530, `settling pair stays under the hand ${settling.y}`);
-  assert.ok(peekHolePose(0, 0.84).peel < 0.55, 'corner settles with the fist');
+  assert.ok(settling.x > 450 && settling.x < 500, `settling peek x ${settling.x}`);
+  assert.ok(settling.y > 520, `settling pair stays under the hand ${settling.y}`);
+  assert.ok(peekHolePose(0, 0.84).peel < 0.2, 'corner settles with the fist');
   const held = projectFeltToPlate(peekHolePose(1, 0.88).x, peekHolePose(1, 0.88).z);
-  assert.ok(held.x < 500, `held card stays under the open hand ${held.x}`);
+  assert.ok(held.x > 450 && held.x < 510, `held card stays under the open hand ${held.x}`);
   assert.ok(held.y > 530, `held card stays down with the hand ${held.y}`);
+  const returning = projectFeltToPlate(peekHolePose(0, 0.74).x, peekHolePose(0, 0.74).z);
+  assert.ok(returning.x > 452 && returning.x < 500, `return card stays under the palm ${returning.x}`);
+  assert.ok(returning.y > 510 && returning.y < 545, `return card stays with the hand ${returning.y}`);
 });
 
 test('chip push starts under the right fingers and ends on the hero bet line', () => {

@@ -160,20 +160,22 @@ const PEEK_PINCH: Array<{ t: number; px: number; py: number }> = [
   { t: 0.28, px: 616, py: 550 },
   // Follow the left palm. The pair stays under the fingertips instead of
   // sliding out onto the open felt toward the pot.
-  { t: 0.35, px: 470, py: 548 },
-  { t: 0.39, px: 436, py: 542 },
-  { t: 0.44, px: 432, py: 516 },
+  { t: 0.35, px: 478, py: 548 },
+  { t: 0.39, px: 456, py: 540 },
+  { t: 0.44, px: 454, py: 516 },
   // Peak knuckles sit at plate y 424. The hinged corner has to clear that
   // line by enough pixels for the rank index to read, while the card body
   // stays under the palm.
-  { t: 0.49, px: 436, py: 482 },
-  { t: 0.54, px: 438, py: 462 },
-  { t: 0.59, px: 436, py: 476 },
-  { t: 0.64, px: 432, py: 508 },
-  { t: 0.72, px: 424, py: 534 },
-  { t: 0.80, px: 438, py: 546 },
-  { t: 0.88, px: 448, py: 552 },
-  { t: 0.94, px: 520, py: 550 },
+  { t: 0.49, px: 456, py: 482 },
+  { t: 0.54, px: 458, py: 464 },
+  { t: 0.59, px: 456, py: 478 },
+  // The fist opens on the way back. Keep the pair under the palm and
+  // fingers; the open hand's left edge sits near plate x 434 at this height.
+  { t: 0.64, px: 462, py: 508 },
+  { t: 0.72, px: 472, py: 528 },
+  { t: 0.80, px: 478, py: 540 },
+  { t: 0.88, px: 472, py: 550 },
+  { t: 0.94, px: 530, py: 550 },
   { t: 1, px: 616, py: 550 },
 ];
 
@@ -192,11 +194,12 @@ export function peekBend(progress: number): number {
     [0.5, 0.82],
     [0.54, 1],
     [0.58, 0.96],
-    // Fist drops after the peak. Ease the corner down with the knuckles.
-    [0.64, 0.68],
-    [0.72, 0.55],
-    [0.83, 0.46],
-    [0.92, 0.08],
+    // Fist drops and opens after the peak. Lay the face back under the
+    // fingers so the pair does not stand on the felt beside the hand.
+    [0.64, 0.38],
+    [0.72, 0.16],
+    [0.83, 0.06],
+    [0.92, 0.02],
     [1, 0],
   ];
   let i = 0;
