@@ -1580,8 +1580,8 @@ export class Holdem3DWorld {
     const faceUp = Boolean(view.card) && showFace;
     view.mesh.scale.set(scale.x, scale.y, scale.z);
     this.placeCard(view, new THREE.Vector3(pose.x, pose.y, pose.z), faceUp, pose.yaw);
-    if (faceUp) this.presentCard(view, 1.55, THREE.MathUtils.degToRad(16));
-    else this.presentCard(view, 1.48, 0);
+    if (faceUp) this.presentCard(view, 1.7, THREE.MathUtils.degToRad(16));
+    else this.presentCard(view, 1.72, 0);
   }
 
   private placeHeroPeek(snapshot: TableSnapshot): void {
