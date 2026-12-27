@@ -65,6 +65,8 @@ import {
   opponentHolePose,
   peekBend,
   peekHolePose,
+  POT_AWARD_MS,
+  potAwardPose,
   potStackLayout,
   stackedChipCount,
 } from './tableLayout.ts';
@@ -228,6 +230,7 @@ export class Holdem3DWorld {
     t0: number;
   }> = [];
   private muckSettled = new Set<number>();
+  private potAward: { t0: number; toX: number; toZ: number; progress: number } | null = null;
 
   constructor(opts: Holdem3DWorldOptions) {
     this.canvas = opts.canvas;
@@ -1177,6 +1180,14 @@ export class Holdem3DWorld {
     this.muckSlides.push({ visual, views, from, to, t0: performance.now() });
   }
 
+  private tickPotAward(): void {
+    if (!this.potAward || !this.snapshot) return;
+    const next = Math.min(1, (performance.now() - this.potAward.t0) / POT_AWARD_MS);
+    if (Math.abs(next - this.potAward.progress) < 0.001 && next < 1) return;
+    this.potAward.progress = next;
+    this.layoutChips(this.snapshot);
+  }
+
   private tickMuckSlides(): void {
     if (this.muckSlides.length === 0) return;
     const now = performance.now();
@@ -1463,8 +1474,15 @@ export class Holdem3DWorld {
     });
     if (snapshot.totalPot > 0) {
       const pot = PLATE_ANCHORS.pot;
+      const award = this.potAward;
+      const dest = award
+        ? potAwardPose({ x: pot[0], z: pot[2] }, { x: award.toX, z: award.toZ }, award.progress)
+        : { x: pot[0], z: pot[2] };
       for (const stack of potStackLayout(snapshot.totalPot)) {
-        this.spawnChipStack(stack.amount, new THREE.Vector3(pot[0] + stack.dx, HOLDEM3D_TABLE_FELT_Y, pot[2] + stack.dz));
+        this.spawnChipStack(
+          stack.amount,
+          new THREE.Vector3(dest.x + stack.dx, HOLDEM3D_TABLE_FELT_Y, dest.z + stack.dz),
+        );
       }
     }
     if (this.buttonTemplate) {
@@ -1496,6 +1514,7 @@ export class Holdem3DWorld {
       this.dealtCommunity = 0;
       this.muckSlides = [];
       this.muckSettled.clear();
+      this.potAward = null;
       this.enqueueDeal(snapshot);
     } else if (snapshot.communityCards.length > prev.communityCards.length) {
       this.pendingBoard = {
@@ -1525,12 +1544,18 @@ export class Holdem3DWorld {
       this.squeezeDragging = false;
       this.squeezeSpringing = false;
       this.characterLayer.play(-1, 'push_pot');
+      let winnerVisual = 0;
       snapshot.seats.forEach((seat, idx) => {
         if (!seat) return;
         const visual = mapServerSeatToVisual(idx, snapshot.youSeatIndex, maxSeats);
+        if (seat.isWinner) winnerVisual = visual;
         if (visual === 0) return;
         this.characterLayer.play(visual, seat.isWinner ? 'win' : 'lose');
       });
+      const dest = winnerVisual === 0
+        ? { x: PLATE_ANCHORS.myChips[0], z: PLATE_ANCHORS.myChips[2] }
+        : { x: chipBetAnchor(winnerVisual)[0], z: chipBetAnchor(winnerVisual)[2] };
+      this.potAward = { t0: performance.now(), toX: dest.x, toZ: dest.z, progress: 0 };
     }
 
     if (!this.dealing && !this.pendingBoard) {
@@ -2093,6 +2118,9 @@ export class Holdem3DWorld {
         z: chip.position.z,
       }));
       qa.__holdem3dQa.push = { progress: this.chipPushProgress, amount: this.chipPushAmount };
+      (qa.__holdem3dQa as { potAward?: unknown }).potAward = this.potAward
+        ? { progress: this.potAward.progress, x: this.potAward.toX, z: this.potAward.toZ }
+        : null;
       (qa.__holdem3dQa as { peek?: unknown }).peek = {
         progress: this.peekProgress,
         dealing: this.dealing,
@@ -2140,6 +2168,7 @@ export class Holdem3DWorld {
     }
     this.syncHandClips();
     this.tickMuckSlides();
+    this.tickPotAward();
     this.updatePortraitPan(dt);
     if (this.squeezeSpringing) {
       this.squeezePeel = Math.max(0, this.squeezePeel - dt * 4.4);

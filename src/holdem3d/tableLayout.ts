@@ -318,6 +318,22 @@ export function stackedChipCount(amount: number): number {
 }
 
 /** Pot sits as a tight cluster of smaller stacks, spaced by one chip diameter. */
+export const POT_AWARD_MS = 1600;
+
+/** Showdown pot stays on the felt and slides from the center to the winner. */
+export function potAwardPose(
+  from: { x: number; z: number },
+  to: { x: number; z: number },
+  t: number,
+): { x: number; z: number } {
+  const u = Math.min(1, Math.max(0, t));
+  const eased = u * u * (3 - 2 * u);
+  return {
+    x: from.x + (to.x - from.x) * eased,
+    z: from.z + (to.z - from.z) * eased,
+  };
+}
+
 export function potStackLayout(totalPot: number): Array<{ amount: number; dx: number; dz: number }> {
   if (totalPot <= 0) return [];
   const step = CHIP_DIAMETER_M * 1.15;

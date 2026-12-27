@@ -11,6 +11,7 @@ import {
   muckPose,
   muckSlidePose,
   opponentBetPlate,
+  potAwardPose,
   opponentHolePose,
   peekBend,
   peekHolePose,
@@ -86,6 +87,19 @@ test('a folded hole card slides across the felt into the muck', () => {
   const traveled = Math.hypot(mid.x - from.x, mid.z - from.z);
   const total = Math.hypot(to.x - from.x, to.z - from.z);
   assert.ok(traveled > total * 0.35 && traveled < total * 0.65, `mid slide traveled ${traveled} of ${total}`);
+});
+
+test('the pot slides across the felt to the winner', () => {
+  const from = { x: 0, z: -0.12 };
+  const to = { x: 0.39, z: 0.2 };
+  const start = potAwardPose(from, to, 0);
+  const mid = potAwardPose(from, to, 0.5);
+  const end = potAwardPose(from, to, 1);
+  assert.ok(Math.hypot(start.x - from.x, start.z - from.z) < 1e-6);
+  assert.ok(Math.hypot(end.x - to.x, end.z - to.z) < 1e-6);
+  const traveled = Math.hypot(mid.x - from.x, mid.z - from.z);
+  const total = Math.hypot(to.x - from.x, to.z - from.z);
+  assert.ok(traveled > total * 0.35 && traveled < total * 0.65, `mid award traveled ${traveled} of ${total}`);
 });
 
 test('folded hands go to the muck and showdown turns every live hand face up', () => {
