@@ -160,23 +160,28 @@ const PEEK_PINCH: Array<{ t: number; px: number; py: number }> = [
   { t: 0.28, px: 616, py: 550 },
   // Follow the left palm. The pair stays under the fingertips instead of
   // sliding out onto the open felt toward the pot.
-  { t: 0.35, px: 478, py: 548 },
-  { t: 0.39, px: 456, py: 540 },
-  { t: 0.44, px: 454, py: 516 },
+  { t: 0.35, px: 490, py: 548 },
+  { t: 0.39, px: 484, py: 536 },
+  { t: 0.44, px: 480, py: 508 },
   // Peak knuckles sit at plate y 424. The hinged corner has to clear that
   // line by enough pixels for the rank index to read, while the card body
-  // stays under the palm.
-  { t: 0.49, px: 456, py: 482 },
-  { t: 0.54, px: 458, py: 464 },
-  { t: 0.59, px: 456, py: 478 },
+  // stays under the palm. The fist center sits near plate x 480.
+  { t: 0.49, px: 480, py: 458 },
+  { t: 0.54, px: 482, py: 442 },
+  { t: 0.59, px: 480, py: 456 },
   // The fist opens on the way back. Keep the pair under the palm and
-  // fingers; the open hand's left edge sits near plate x 434 at this height.
-  { t: 0.64, px: 462, py: 508 },
-  { t: 0.72, px: 472, py: 528 },
-  { t: 0.80, px: 478, py: 540 },
-  { t: 0.88, px: 472, py: 550 },
-  { t: 0.94, px: 530, py: 550 },
-  { t: 1, px: 616, py: 550 },
+  // fingers until the hand is over the rest seat again.
+  { t: 0.64, px: 478, py: 508 },
+  // The fist opens and stays left of the rest seat until the clip ends.
+  // Keep the pair under that palm; sliding toward rest early parks the
+  // cards on the open felt beside the fingers.
+  { t: 0.72, px: 470, py: 532 },
+  { t: 0.80, px: 462, py: 544 },
+  { t: 0.88, px: 478, py: 548 },
+  { t: 0.94, px: 488, py: 550 },
+  // Stay under the returning palm through the last peek frame. The rest seat
+  // is applied only after the idle hand is back over that corner.
+  { t: 1, px: 500, py: 550 },
 ];
 
 /**
@@ -227,7 +232,9 @@ function samplePath(path: Array<{ t: number; px: number; py: number }>, progress
 export function peekHolePose(index: 0 | 1, progress: number): CardPose {
   const t = Math.max(0, Math.min(1, progress));
   const rest = heroHolePose(index);
-  if (t <= 0.28 || t >= 1) return rest;
+  // Hold the rest seat until the fist covers the pair. The last peek frame
+  // stays under the palm; idle layout puts the pair back on the rest corner.
+  if (t <= 0.28) return rest;
   const pinch = samplePath(PEEK_PINCH, t);
   // Pair stays together under the left palm. A tight fan keeps both cards
   // inside the fist while the hinged far corner clears the knuckle line.

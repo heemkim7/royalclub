@@ -1909,9 +1909,18 @@ export class Holdem3DWorld {
         if (this.snapshot) this.layoutCards(this.snapshot);
       }
     } else if (this.peekProgress !== 0 && !this.squeezeDragging) {
-      this.peekProgress = 0;
-      if (this.peekRevealPending) this.finishPeekReveal();
-      if (this.snapshot) this.layoutCards(this.snapshot);
+      // The clip flag can flip to idle while the returning palm is still left
+      // of the rest seat. Keep the pair under that palm until the idle hand
+      // is back over the rest corner.
+      const idleReady = clip === 'idle' && Boolean(video && video.readyState >= 2 && video.currentTime >= 0.05);
+      if (!idleReady) {
+        this.peekProgress = Math.max(this.peekProgress, 0.99);
+        if (this.snapshot) this.layoutCards(this.snapshot);
+      } else {
+        this.peekProgress = 0;
+        if (this.peekRevealPending) this.finishPeekReveal();
+        if (this.snapshot) this.layoutCards(this.snapshot);
+      }
     }
     if (clip === 'chip_push') {
       this.chipPushProgress = progress;
