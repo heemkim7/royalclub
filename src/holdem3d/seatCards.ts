@@ -18,9 +18,9 @@ export interface SeatCardBox {
 export function seatCardSize(viewportW: number, viewportH: number, dealer = false): { width: number; height: number } {
   const portrait = viewportH > viewportW;
   const short = viewportH < 500;
-  if (portrait) return { width: dealer ? 112 : 86, height: dealer ? 78 : 84 };
-  if (short) return { width: dealer ? 118 : 100, height: 50 };
-  return { width: dealer ? 156 : 138, height: dealer ? 78 : 74 };
+  if (portrait) return { width: dealer ? 118 : 88, height: dealer ? 112 : 148 };
+  if (short) return { width: dealer ? 132 : 118, height: 72 };
+  return { width: dealer ? 176 : 162, height: dealer ? 96 : 108 };
 }
 
 function overlaps(a: SeatCardBox, b: SeatCardBox, gap: number): boolean {

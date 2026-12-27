@@ -16,6 +16,8 @@ import {
   portraitRaiseDrawerBottomPx,
 } from '../../holdem3d/hudLayout';
 import { layoutSeatCards, seatActionLabel } from '../../holdem3d/seatCards';
+import { formatCardLabel } from '../../holdem3d/cardFace';
+import { portraitForSeat } from '../../holdem3d/portraits';
 
 interface Holdem3DHudProps {
   snapshot: TableSnapshot;
@@ -33,22 +35,28 @@ interface Holdem3DHudProps {
 const glass =
   'border border-[#D4AF37]/35 bg-[#120E0A]/55 shadow-lg backdrop-blur-md';
 
-const AVATAR_TONES = ['#C4A574', '#8E6B4A', '#D7B48A', '#6E4E38', '#B08968'];
-
-function SeatAvatar({ seed, dealer }: { seed: number; dealer?: boolean }) {
-  const tone = dealer ? '#E4C48A' : AVATAR_TONES[Math.abs(seed) % AVATAR_TONES.length];
-  const hair = dealer ? '#2A2118' : seed % 2 === 0 ? '#1C140E' : '#3A2A1C';
+function SeatAvatar({ name, visual, dealer }: { name: string; visual: number; dealer?: boolean }) {
   return (
-    <svg viewBox="0 0 64 64" className="h-full w-full" aria-hidden="true">
-      <circle cx="32" cy="32" r="32" fill="#1A140E" />
-      <circle cx="32" cy="32" r="29" fill="none" stroke="#D4AF37" strokeWidth="2" />
-      <ellipse cx="32" cy="40" rx="16" ry="14" fill={tone} />
-      <circle cx="32" cy="26" r="12" fill={tone} />
-      <path d="M18 24c2-12 26-12 28 0-6-4-22-4-28 0z" fill={hair} />
-      <circle cx="27" cy="27" r="1.6" fill="#1A120C" />
-      <circle cx="37" cy="27" r="1.6" fill="#1A120C" />
-      <path d="M28 33c2.4 2 5.6 2 8 0" fill="none" stroke="#6A4030" strokeWidth="1.4" strokeLinecap="round" />
-    </svg>
+    <img
+      src={portraitForSeat(name, visual, dealer)}
+      alt=""
+      className="h-full w-full object-cover"
+      draggable={false}
+    />
+  );
+}
+
+function CardPill({ label }: { label: string }) {
+  const red = label.includes('♥') || label.includes('♦');
+  return (
+    <span
+      data-card-pill="true"
+      className={`inline-flex min-w-[1.7rem] items-center justify-center rounded-md border border-[#E7D7B0] bg-[#F7F1E4] px-1 py-0.5 text-[12px] font-black leading-none ${
+        red ? 'text-[#C4122E]' : 'text-[#1A1A1A]'
+      }`}
+    >
+      {label}
+    </span>
   );
 }
 
@@ -158,13 +166,12 @@ export const Holdem3DHud: React.FC<Holdem3DHudProps> = ({
         const label = labels.find((item) => item.id === place.id);
         if (!label) return null;
         const pill = label.dealer ? '딜러' : seatActionLabel(label.action, label.winner);
-        const compact = place.height <= 54;
         return (
           <div
             key={label.id}
             data-nameplate="true"
             data-seat-card={label.dealer ? 'dealer' : 'opponent'}
-            className={`absolute box-border flex ${viewport.h > viewport.w ? 'flex-col justify-center' : 'items-center'} gap-1 overflow-hidden rounded-2xl border px-1.5 py-1 shadow-lg backdrop-blur-md ${
+            className={`absolute box-border flex ${viewport.h > viewport.w ? 'flex-col justify-start' : 'items-center'} gap-1 overflow-visible rounded-2xl border px-1.5 py-1.5 shadow-lg backdrop-blur-md ${
               label.active
                 ? 'border-[#F0D78C] bg-[#1A1408]/78 text-[#F5E0A3]'
                 : 'border-[#D4AF37]/35 bg-[#120E0A]/72 text-white'
@@ -172,11 +179,11 @@ export const Holdem3DHud: React.FC<Holdem3DHudProps> = ({
             style={{ left: place.left, top: place.top, width: place.width, height: place.height }}
           >
             <div
-              className={`relative shrink-0 overflow-hidden rounded-full ${compact ? 'h-8 w-8' : 'h-11 w-11'} ${
-                label.active ? 'shadow-[0_0_0_2px_#F0D78C]' : ''
-              }`}
+              className={`relative shrink-0 overflow-hidden rounded-full ring-2 ring-[#D4AF37] ${
+                viewport.w < 500 ? 'h-[42px] w-[42px]' : 'h-[52px] w-[52px]'
+              } ${label.active ? 'shadow-[0_0_0_2px_#F0D78C]' : ''}`}
             >
-              <SeatAvatar seed={label.visual ?? 0} dealer={label.dealer} />
+              <SeatAvatar name={label.name} visual={label.visual ?? 0} dealer={label.dealer} />
               {label.active && remain !== null && (
                 <span className="absolute inset-x-0 bottom-0 bg-black/55 text-center text-[8px] font-extrabold tabular-nums text-[#F5E0A3]">
                   {remain}
@@ -190,9 +197,16 @@ export const Holdem3DHud: React.FC<Holdem3DHudProps> = ({
               <div className="truncate text-[10px] font-bold tabular-nums text-[#F5E0A3]">
                 {label.dealer ? '딜러' : label.chips.toLocaleString()}
               </div>
-              {pill && !compact && (
-                <div className="mt-0.5 inline-flex rounded-full bg-[#D4AF37]/18 px-1.5 text-[9px] font-extrabold text-[#F5E0A3]">
+              {pill && (
+                <div data-seat-pill="true" className="mt-0.5 inline-flex rounded-full bg-[#D4AF37]/18 px-1.5 text-[9px] font-extrabold text-[#F5E0A3]">
                   {pill}
+                </div>
+              )}
+              {label.cards && label.cards.length === 2 && (
+                <div className="mt-0.5 flex gap-0.5">
+                  {label.cards.map((card) => (
+                    <CardPill key={card} label={card} />
+                  ))}
                 </div>
               )}
             </div>
@@ -237,6 +251,18 @@ export const Holdem3DHud: React.FC<Holdem3DHudProps> = ({
           style={{ bottom: viewport.h > viewport.w ? 78 : 58 }}
         >
           {toast}
+        </div>
+      )}
+
+      {holeRevealed && hero?.holeCards && hero.holeCards.length === 2 && (
+        <div
+          data-hero-hand="true"
+          className={`absolute left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-2xl px-2 py-1.5 ${glass}`}
+          style={{ bottom: viewport.h > viewport.w ? 78 : 58 }}
+        >
+          {hero.holeCards.map((card) => (
+            <CardPill key={`${card.rank}${card.suit}`} label={formatCardLabel(card)} />
+          ))}
         </div>
       )}
 

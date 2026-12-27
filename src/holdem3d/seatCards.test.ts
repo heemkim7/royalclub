@@ -52,8 +52,8 @@ test('portrait seat cards use two clear rows', () => {
   const dealer = boxes.find((box) => box.id === 'dealer')!;
   const others = boxes.filter((box) => box.id !== 'dealer');
   assert.ok(others.every((box) => box.top >= dealer.top + dealer.height));
-  assert.ok(seatCardSize(390, 844).width <= 88);
-  assert.ok(seatCardSize(390, 844).height >= 80);
+  assert.ok(seatCardSize(390, 844).width <= 90);
+  assert.ok(seatCardSize(390, 844).height >= 120);
 });
 
 test('landscape phone seat cards stay inside the short frame', () => {

@@ -8,6 +8,11 @@ export const HOLDEM3D_PRELOAD_URLS = [
   '/3d/textures/casino_backdrop_warm.webp',
   '/3d/glb/casino_env.glb',
   '/3d/glb/props.glb',
+  '/3d/portraits/sophia.webp',
+  '/3d/portraits/minjun.webp',
+  '/3d/portraits/seoyeon.webp',
+  '/3d/portraits/doyun.webp',
+  '/3d/portraits/jiwoo.webp',
 ] as const;
 
 let preloadPromise: Promise<void> | null = null;

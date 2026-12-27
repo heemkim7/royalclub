@@ -34,6 +34,7 @@ import {
   squeezeRevealPose,
 } from './cardPose.ts';
 import { CARD_ATLAS_SRC } from './cardAtlas.ts';
+import { formatCardLabel, paintCardFace, paintFeltCanvas } from './cardFace.ts';
 import { holeCardsMayShowRank, nextHoleRevealState, resolveSqueezeRelease } from './squeeze3d.ts';
 import { computeSlidePeel } from '../utils/tableUxLogic.ts';
 import { isHoldem3DDebugEnabled, logHoldem3DClip, logHoldem3DMixer } from './debug.ts';
@@ -113,6 +114,7 @@ export interface Holdem3DLabel {
   action?: string | null;
   winner?: boolean;
   visual?: number;
+  cards?: string[];
 }
 
 export interface Holdem3DWorldOptions {
@@ -272,10 +274,11 @@ export class Holdem3DWorld {
     const softwareGl = /llvmpipe|swiftshader|software/i.test(previewName);
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
-      antialias: !softwareGl,
+      antialias: true,
       alpha: false,
       powerPreference: 'high-performance',
     });
+    void softwareGl;
     this.renderer.setClearColor(0x120c08, 1);
     this.quality = pickRenderQuality({
       width: window.innerWidth,
@@ -292,12 +295,12 @@ export class Holdem3DWorld {
     }
     this.characterLayer = new CallbackCharacterLayer((seat, clip) => this.playSeatClip(seat, clip));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.AgXToneMapping;
-    this.renderer.toneMappingExposure = 0.96;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
     this.renderer.shadowMap.enabled = this.quality.shadowMapSize > 256;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.localClippingEnabled = false;
-    this.pixelRatio = crispPixelRatio(window.devicePixelRatio || 1, this.quality.pixelRatioCap);
+    this.pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
     this.renderer.setPixelRatio(this.pixelRatio);
     this.camera = new THREE.PerspectiveCamera(PLATE_CAMERA.fovVerticalDeg, 1280 / 720, 0.05, 28);
     this.camera.position.copy(CAMERA_POS);
@@ -334,7 +337,7 @@ export class Holdem3DWorld {
       });
 
     this.onProgress?.(0.04, '텍스처');
-    const [atlas, back, felt, bump, lightmap, backdrop] = await Promise.all([
+    const [atlas, back, feltLoaded, bump, lightmap, backdrop] = await Promise.all([
       loadTex(CARD_ATLAS_SRC, true),
       loadTex('/3d/textures/card_back_art.webp', true),
       loadTex('/3d/textures/felt_albedo.webp', true),
@@ -346,6 +349,7 @@ export class Holdem3DWorld {
     this.cardBack = back;
     atlas.wrapS = atlas.wrapT = THREE.ClampToEdgeWrapping;
     back.wrapS = back.wrapT = THREE.ClampToEdgeWrapping;
+    let felt = feltLoaded;
     felt.wrapS = felt.wrapT = THREE.ClampToEdgeWrapping;
     lightmap.wrapS = lightmap.wrapT = THREE.ClampToEdgeWrapping;
     // GLTF UVs already face the seated camera. The loader default flip turns
@@ -353,6 +357,18 @@ export class Holdem3DWorld {
     felt.flipY = false;
     bump.flipY = false;
     lightmap.flipY = false;
+    const feltCanvas = paintFeltCanvas();
+    const sharpFelt = new THREE.CanvasTexture(feltCanvas);
+    sharpFelt.colorSpace = THREE.SRGBColorSpace;
+    sharpFelt.flipY = false;
+    sharpFelt.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    sharpFelt.generateMipmaps = true;
+    sharpFelt.minFilter = THREE.LinearMipmapLinearFilter;
+    sharpFelt.magFilter = THREE.LinearFilter;
+    sharpFelt.wrapS = sharpFelt.wrapT = THREE.ClampToEdgeWrapping;
+    sharpFelt.needsUpdate = true;
+    felt.dispose();
+    felt = sharpFelt;
     felt.needsUpdate = true;
     bump.needsUpdate = true;
     lightmap.needsUpdate = true;
@@ -649,7 +665,10 @@ export class Holdem3DWorld {
     const peekingNow = this.peekProgress > 0.02 || this.squeezeDragging;
     this.camera.fov = peekingNow ? peekCameraPose(width, height).fov : seatedCameraPose(width, height).fov;
     this.camera.updateProjectionMatrix();
+    this.pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(width, height, false);
+    this.composer?.setPixelRatio(this.pixelRatio);
     this.composer?.setSize(width, height);
   }
 
@@ -1211,33 +1230,12 @@ export class Holdem3DWorld {
     const key = `${card.rank}${card.suit}`;
     const cached = this.bakedFaces.get(key);
     if (cached) return cached;
-    const image = this.atlas?.image as (CanvasImageSource & { width: number; height: number }) | undefined;
-    const canvas = document.createElement('canvas');
-    const srcW = image?.width || 3328;
-    const srcH = image?.height || 1432;
-    const cellW = srcW / CARD_ATLAS_COLS;
-    const cellH = srcH / CARD_ATLAS_ROWS;
-    canvas.width = Math.round(cellW);
-    canvas.height = Math.round(cellH);
-    const ctx = canvas.getContext('2d');
-    if (ctx && image) {
-      const { col, row } = cardAtlasCell(card);
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(image, col * cellW, row * cellH, cellW, cellH, 0, 0, canvas.width, canvas.height);
-      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      for (let i = 0; i < pixels.data.length; i += 4) {
-        pixels.data[i] = Math.max(0, Math.min(255, (pixels.data[i] - 128) * 1.18 + 128));
-        pixels.data[i + 1] = Math.max(0, Math.min(255, (pixels.data[i + 1] - 128) * 1.18 + 128));
-        pixels.data[i + 2] = Math.max(0, Math.min(255, (pixels.data[i + 2] - 128) * 1.18 + 128));
-      }
-      ctx.putImageData(pixels, 0, 0);
-    }
+    const canvas = paintCardFace(card);
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
-    // Board cards are only a few dozen pixels wide; mipmaps wash the corner index.
-    tex.generateMipmaps = false;
-    tex.minFilter = THREE.LinearFilter;
+    tex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
     tex.wrapS = THREE.ClampToEdgeWrapping;
     tex.wrapT = THREE.ClampToEdgeWrapping;
@@ -1287,9 +1285,18 @@ export class Holdem3DWorld {
     });
   }
 
+  private presentCard(view: CardView, scale: number, tiltRad: number): void {
+    const base = cardMeshScale();
+    view.mesh.scale.set(base.x * scale, base.y, base.z * scale);
+    if (view.faceUp) view.mesh.rotation.x = cardRestRotationX(true) + tiltRad;
+    view.mesh.position.y += Math.sin(Math.abs(tiltRad)) * 0.03 * scale;
+  }
+
   private placeCard(view: CardView, pos: THREE.Vector3, faceUp: boolean, yaw = 0): void {
     view.mesh.position.copy(pos);
     view.mesh.rotation.set(cardRestRotationX(faceUp), yaw, 0);
+    const base = cardMeshScale();
+    view.mesh.scale.set(base.x, base.y, base.z);
     view.shadow.position.set(pos.x, HOLDEM3D_CARD_SHADOW_Y, pos.z);
     view.shadow.visible = this.quality.contactShadows;
     view.faceUp = faceUp;
@@ -1564,7 +1571,7 @@ export class Holdem3DWorld {
       const hingePose = faceUp
         ? squeezeRevealPose(bend, pose.z, HOLDEM3D_TABLE_FELT_Y)
         : squeezeHingePose(bend, pose.z, HOLDEM3D_TABLE_FELT_Y);
-      const lift = 1.15 + bend * 1.05;
+      const lift = 1.7 + bend * 0.85;
       this.placeCard(view, new THREE.Vector3(pose.x, hingePose.y + pose.y + bend * 0.04, hingePose.z + bend * 0.02), faceUp, pose.yaw);
       view.mesh.rotation.x = hingePose.rotationX;
       view.mesh.scale.set(scale.x * lift, scale.y, scale.z * lift);
@@ -1573,6 +1580,8 @@ export class Holdem3DWorld {
     const faceUp = Boolean(view.card) && showFace;
     view.mesh.scale.set(scale.x, scale.y, scale.z);
     this.placeCard(view, new THREE.Vector3(pose.x, pose.y, pose.z), faceUp, pose.yaw);
+    if (faceUp) this.presentCard(view, 1.38, THREE.MathUtils.degToRad(16));
+    else this.presentCard(view, 1.22, 0);
   }
 
   private placeHeroPeek(snapshot: TableSnapshot): void {
@@ -1605,6 +1614,7 @@ export class Holdem3DWorld {
       const view = this.makeCard(card, true);
       const [x, y, z] = communityCardAnchor(i);
       this.placeCard(view, new THREE.Vector3(x, y, z), true, 0);
+      this.presentCard(view, 1.45, THREE.MathUtils.degToRad(18));
       this.cards.push(view);
     });
     snapshot.seats.forEach((seat, serverSeat) => {
@@ -1670,6 +1680,7 @@ export class Holdem3DWorld {
           const pose = opponentHolePose(visual, i === 0 ? 0 : 1);
           const faceUp = showFace && Boolean(seat.holeCards?.[i]);
           this.placeCard(view, new THREE.Vector3(pose.x, pose.y, pose.z), faceUp, pose.yaw);
+          if (faceUp) this.presentCard(view, 1.4, THREE.MathUtils.degToRad(18));
         }
         if (seat.folded) {
           const muck = muckPose(i);
@@ -2361,6 +2372,10 @@ export class Holdem3DWorld {
         action: seat.lastAction,
         winner: Boolean(seat.isWinner),
         visual,
+        cards:
+          this.snapshot!.street === 'SHOWDOWN' && seat.holeCards && seat.holeCards.length === 2 && !seat.folded
+            ? seat.holeCards.map((card) => formatCardLabel(card))
+            : undefined,
       });
     });
     labels.sort((a, b) => a.x - b.x);
@@ -2516,16 +2531,6 @@ export class Holdem3DWorld {
       if (qa.__holdem3dQa) {
         qa.__holdem3dQa.fps = fps;
         qa.__holdem3dQa.frameMs = 1000 / Math.max(1, fps);
-      }
-      if (fps < 38 && this.pixelRatio > 1) {
-        this.pixelRatio = Math.max(1, this.pixelRatio - 0.15);
-        this.renderer.setPixelRatio(this.pixelRatio);
-        this.resize();
-      }
-      if (this.pixelRatio < 1) {
-        this.pixelRatio = 1;
-        this.renderer.setPixelRatio(this.pixelRatio);
-        this.resize();
       }
       this.fpsFrames = 0;
       this.fpsTime = 0;
