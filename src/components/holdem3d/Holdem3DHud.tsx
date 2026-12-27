@@ -12,10 +12,10 @@ import { isHoldem3DDebugEnabled } from '../../holdem3d/debug';
 import {
   HUD_TAP_MIN_PX,
   HUD_TOAST_MS,
-  layoutNameplates,
   nextRaiseDrawer,
   portraitRaiseDrawerBottomPx,
 } from '../../holdem3d/hudLayout';
+import { layoutSeatCards, seatActionLabel } from '../../holdem3d/seatCards';
 
 interface Holdem3DHudProps {
   snapshot: TableSnapshot;
@@ -32,6 +32,25 @@ interface Holdem3DHudProps {
 
 const glass =
   'border border-[#D4AF37]/35 bg-[#120E0A]/55 shadow-lg backdrop-blur-md';
+
+const AVATAR_TONES = ['#C4A574', '#8E6B4A', '#D7B48A', '#6E4E38', '#B08968'];
+
+function SeatAvatar({ seed, dealer }: { seed: number; dealer?: boolean }) {
+  const tone = dealer ? '#E4C48A' : AVATAR_TONES[Math.abs(seed) % AVATAR_TONES.length];
+  const hair = dealer ? '#2A2118' : seed % 2 === 0 ? '#1C140E' : '#3A2A1C';
+  return (
+    <svg viewBox="0 0 64 64" className="h-full w-full" aria-hidden="true">
+      <circle cx="32" cy="32" r="32" fill="#1A140E" />
+      <circle cx="32" cy="32" r="29" fill="none" stroke="#D4AF37" strokeWidth="2" />
+      <ellipse cx="32" cy="40" rx="16" ry="14" fill={tone} />
+      <circle cx="32" cy="26" r="12" fill={tone} />
+      <path d="M18 24c2-12 26-12 28 0-6-4-22-4-28 0z" fill={hair} />
+      <circle cx="27" cy="27" r="1.6" fill="#1A120C" />
+      <circle cx="37" cy="27" r="1.6" fill="#1A120C" />
+      <path d="M28 33c2.4 2 5.6 2 8 0" fill="none" stroke="#6A4030" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  );
+}
 
 export const Holdem3DHud: React.FC<Holdem3DHudProps> = ({
   snapshot,
@@ -131,35 +150,52 @@ export const Holdem3DHud: React.FC<Holdem3DHudProps> = ({
 
   return (
     <div className="holdem3d-hud pointer-events-none absolute inset-0 z-20 text-[#F5F2EB]">
-      {layoutNameplates(
-        labels.filter((label) => label.x > -24 && label.x < viewport.w + 24).map((label) => ({ id: label.id, x: label.x, y: label.y })),
+      {layoutSeatCards(
+        labels.map((label) => ({ id: label.id, x: label.x, y: label.y, dealer: label.dealer })),
         viewport.w,
         viewport.h,
       ).map((place) => {
         const label = labels.find((item) => item.id === place.id);
         if (!label) return null;
+        const pill = label.dealer ? '딜러' : seatActionLabel(label.action, label.winner);
+        const compact = place.height <= 54;
         return (
           <div
             key={label.id}
             data-nameplate="true"
-            className={`absolute box-border overflow-hidden rounded-md border px-1.5 py-0.5 shadow-md backdrop-blur-md ${
+            data-seat-card={label.dealer ? 'dealer' : 'opponent'}
+            className={`absolute box-border flex items-center gap-1.5 overflow-hidden rounded-2xl border px-1.5 shadow-lg backdrop-blur-md ${
               label.active
-                ? 'border-[#D4AF37]/80 bg-[#1A1408]/62 text-[#F5E0A3]'
-                : 'border-white/15 bg-black/40 text-white'
-            } ${label.folded ? 'opacity-45' : ''}`}
-            style={{ left: place.left, top: place.top, width: place.width, minHeight: place.height }}
+                ? 'border-[#F0D78C] bg-[#1A1408]/78 text-[#F5E0A3]'
+                : 'border-[#D4AF37]/35 bg-[#120E0A]/72 text-white'
+            } ${label.folded ? 'opacity-50' : ''}`}
+            style={{ left: place.left, top: place.top, width: place.width, height: place.height }}
           >
-            {place.height <= 20 ? (
-              <div className="flex items-baseline justify-between gap-1 truncate text-[10px] font-extrabold leading-none">
-                <span className="truncate">{label.name}</span>
-                <span className="tabular-nums text-[#F5E0A3]">{label.chips.toLocaleString()}</span>
+            <div
+              className={`relative shrink-0 overflow-hidden rounded-full ${compact ? 'h-8 w-8' : 'h-11 w-11'} ${
+                label.active ? 'shadow-[0_0_0_2px_#F0D78C]' : ''
+              }`}
+            >
+              <SeatAvatar seed={label.visual ?? 0} dealer={label.dealer} />
+              {label.active && remain !== null && (
+                <span className="absolute inset-x-0 bottom-0 bg-black/55 text-center text-[8px] font-extrabold tabular-nums text-[#F5E0A3]">
+                  {remain}
+                </span>
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className={`truncate font-extrabold leading-tight ${compact ? 'text-[10px]' : 'text-[11px]'}`}>
+                {label.dealer ? 'Sophia' : label.name}
               </div>
-            ) : (
-              <>
-                <div className="truncate text-[11px] font-extrabold leading-tight">{label.name}</div>
-                <div className="tabular-nums text-[10px] font-bold text-[#F5E0A3]">{label.chips.toLocaleString()}</div>
-              </>
-            )}
+              <div className="truncate text-[10px] font-bold tabular-nums text-[#F5E0A3]">
+                {label.dealer ? '딜러' : label.chips.toLocaleString()}
+              </div>
+              {pill && !compact && (
+                <div className="mt-0.5 inline-flex rounded-full bg-[#D4AF37]/18 px-1.5 text-[9px] font-extrabold text-[#F5E0A3]">
+                  {pill}
+                </div>
+              )}
+            </div>
           </div>
         );
       })}
@@ -323,6 +359,43 @@ export const Holdem3DHud: React.FC<Holdem3DHudProps> = ({
                 {valid.isBet ? '벳' : '레이즈'} {raiseAmount.toLocaleString()}
               </button>
             </div>
+          </div>
+        )}
+
+        {valid && (
+          <div data-hud-presets="true" className="flex gap-1.5">
+            {[
+              {
+                label: '1/2 팟',
+                amount: Math.min(
+                  valid.maxRaiseTo,
+                  Math.max(valid.minRaiseTo, Math.round((snapshot.currentBet + snapshot.totalPot * 0.5) / 10) * 10),
+                ),
+              },
+              {
+                label: '팟',
+                amount: Math.min(
+                  valid.maxRaiseTo,
+                  Math.max(valid.minRaiseTo, Math.round((snapshot.currentBet + snapshot.totalPot) / 10) * 10),
+                ),
+              },
+            ].map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                data-preset={preset.label}
+                disabled={!valid.canRaise}
+                onClick={() => {
+                  if (!valid.canRaise) return;
+                  const kind: ActionKind = preset.amount >= valid.maxRaiseTo ? 'ALL_IN' : valid.isBet ? 'BET' : 'RAISE';
+                  pokerSound.playBettingAction(kind, true, true);
+                  onAction(kind === 'ALL_IN' ? 'RAISE' : kind, preset.amount);
+                }}
+                className="min-h-[44px] rounded-full border border-[#D4AF37]/45 bg-[#1A1408]/80 px-3 text-[12px] font-extrabold text-[#F5E0A3] disabled:opacity-40"
+              >
+                {preset.label}
+              </button>
+            ))}
           </div>
         )}
 

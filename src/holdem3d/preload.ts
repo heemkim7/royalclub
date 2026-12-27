@@ -1,3 +1,4 @@
+/** Table textures and the two environment meshes. Character GLBs stay out of the preload. */
 export const HOLDEM3D_PRELOAD_URLS = [
   '/3d/textures/card_atlas_52.png',
   '/3d/textures/card_back_art.webp',
@@ -7,11 +8,6 @@ export const HOLDEM3D_PRELOAD_URLS = [
   '/3d/textures/casino_backdrop_warm.webp',
   '/3d/glb/casino_env.glb',
   '/3d/glb/props.glb',
-  '/3d/glb/cast/sophia.glb',
-  '/3d/glb/cast/marcus.glb',
-  '/3d/glb/cast/elena.glb',
-  '/3d/glb/cast/minsu.glb',
-  '/3d/glb/cast/jack.glb',
 ] as const;
 
 let preloadPromise: Promise<void> | null = null;

@@ -134,7 +134,7 @@ export function resolveHoldem3DSeat(
       serverSeat,
       visualIndex,
       character: 'Local Player',
-      glb: '/3d/glb/fp_hands.glb',
+      glb: null,
       dealClip: 'deal_player',
       pose,
     };

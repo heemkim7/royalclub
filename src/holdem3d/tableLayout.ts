@@ -138,7 +138,7 @@ export function muckPose(index: number): CardPose {
   );
 }
 
-export const MUCK_SLIDE_MS = 600;
+export const MUCK_SLIDE_MS = 500;
 /** A hitch must not finish a felt slide in one painted frame. */
 export const SLIDE_CLOCK_MAX_STEP_MS = 100;
 
@@ -251,10 +251,10 @@ export function peekHolePose(index: 0 | 1, progress: number): CardPose {
   const lift = peekBend(t);
   const side = index === 0 ? -1 : 1;
   return {
-    x: rest.x - lift * 0.01,
-    y: rest.y + lift * 0.012,
-    z: rest.z - lift * 0.02,
-    yaw: side * 0.08,
+    x: rest.x + side * lift * 0.012,
+    y: rest.y + lift * 0.046,
+    z: rest.z + lift * 0.035,
+    yaw: side * (0.08 - lift * 0.04),
     peel: lift,
   };
 }
@@ -320,9 +320,9 @@ export function stackedChipCount(amount: number): number {
 }
 
 /** Pot sits as a tight cluster of smaller stacks, spaced by one chip diameter. */
-export const POT_AWARD_MS = 900;
+export const POT_AWARD_MS = 800;
 
-export const STREET_BET_MS = 500;
+export const STREET_BET_MS = 450;
 
 /** Street bets leave the betting line and slide into the center pot. */
 export function streetBetPose(
