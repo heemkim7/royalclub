@@ -208,7 +208,7 @@ export function hideOccludedLegs(root: THREE.Object3D): void {
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
-    if (/(?:Legs|Feet)$/.test(mesh.name)) mesh.visible = false;
+    if (/(?:Legs|Feet)(?:_\d+)?$/.test(mesh.name)) mesh.visible = false;
   });
 }
 

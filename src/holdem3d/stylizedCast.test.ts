@@ -40,7 +40,7 @@ test('seated leg and foot meshes stay hidden under the table', () => {
   const legs = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshBasicMaterial());
   legs.name = 'Suit_Legs';
   const feet = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshBasicMaterial());
-  feet.name = 'Casual2_Feet';
+  feet.name = 'Casual_Legs_2';
   const body = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshBasicMaterial());
   body.name = 'Suit_Body';
   root.add(legs, feet, body);
