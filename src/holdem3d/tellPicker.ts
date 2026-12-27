@@ -1,4 +1,4 @@
-const WAITING = ['idle', 'neutral', 'glance_player', 'glance_chips', 'confident'] as const;
+const WAITING = ['glance_player', 'glance_chips', 'confident', 'nervous'] as const;
 const FACING_BET = ['tank', 'glance_player', 'glance_chips', 'nervous', 'confident'] as const;
 const FRIEND_SAFE = ['idle', 'neutral'] as const;
 

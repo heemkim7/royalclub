@@ -106,28 +106,39 @@ test('dealer can restart the same pitch clip', () => {
   assert.deepEqual(queue.request(-1, 'deal_left'), { seat: -1, clip: 'deal_left' });
 });
 
-test('action queue never starts a second overlapping clip', () => {
+test('an opponent action starts even while the dealer is pitching', () => {
   const queue = new ActionQueue();
-  const first = queue.request(2, 'fold');
   const dealer = queue.request(-1, 'deal_left');
-  assert.equal(first?.clip, 'fold');
+  const fold = queue.request(2, 'fold');
+  const call = queue.request(4, 'call_raise');
   assert.equal(dealer?.clip, 'deal_left');
+  assert.deepEqual(fold, { seat: 2, clip: 'fold' });
+  assert.deepEqual(call, { seat: 4, clip: 'call_raise' });
   assert.equal(queue.current?.clip, 'deal_left');
+  assert.equal(queue.seatClip(2)?.clip, 'fold');
+  assert.equal(queue.seatClip(4)?.clip, 'call_raise');
 });
 
-test('showdown reactions are not stuck behind stale betting clips', () => {
+test('showdown reactions start while the dealer pushes the pot', () => {
   const queue = new ActionQueue();
   queue.request(-1, 'push_pot');
-  queue.request(1, 'check');
-  queue.request(4, 'call_raise');
-  queue.request(3, 'check');
-  // Folds and showdown reactions jump the stale check backlog so they still play.
-  queue.request(2, 'fold');
-  queue.request(1, 'lose');
-  queue.request(2, 'win');
-  assert.deepEqual(queue.finish(-1, 'push_pot'), { seat: 2, clip: 'fold' });
-  assert.deepEqual(queue.finish(2, 'fold'), { seat: 1, clip: 'lose' });
-  assert.deepEqual(queue.finish(1, 'lose'), { seat: 2, clip: 'win' });
+  assert.deepEqual(queue.request(1, 'lose'), { seat: 1, clip: 'lose' });
+  assert.deepEqual(queue.request(2, 'win'), { seat: 2, clip: 'win' });
+  assert.equal(queue.current?.clip, 'push_pot');
+  assert.equal(queue.seatClip(1)?.clip, 'lose');
+  queue.finish(1, 'lose');
+  assert.equal(queue.seatClip(1), null);
+  assert.equal(queue.current?.clip, 'push_pot');
+});
+
+test('practice tells are visible reactions, not another idle loop', () => {
+  const waiting = new Set(['confident', 'nervous', 'glance_player', 'glance_chips']);
+  const facing = new Set(['confident', 'nervous', 'tank', 'glance_player', 'glance_chips']);
+  for (let i = 0; i < 8; i++) {
+    const roll = i / 8;
+    assert.equal(waiting.has(pickTell({ friendRoom: false, facingBet: false, rng: () => roll })), true);
+    assert.equal(facing.has(pickTell({ friendRoom: false, facingBet: true, rng: () => roll })), true);
+  }
 });
 
 test('friend-room tells stay on idle or neutral', () => {

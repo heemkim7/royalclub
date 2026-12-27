@@ -286,21 +286,28 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
       if (!seatId) return;
       const video = seatVideoRef.current[seatId];
       if (!video) return;
+      if (seat > 0) {
+        // Opponent reactions play on their own seat immediately. Waiting for the
+        // dealer left checks, folds, and showdown clips unseen.
+        if (isLoopClip(normalized)) {
+          if (queue.seatClip(seat)) return;
+          playVideo(video, seatClipUrl(seatId, normalized, variant ?? pickIdleVariant()), true);
+          video.dataset.clip = normalized;
+          return;
+        }
+        if (!isLoopClip(video.dataset.clip || 'idle')) video.pause();
+        const started = queue.request(seat, normalized);
+        if (!started) return;
+        playQueued(seat, normalized);
+        return;
+      }
       if (isLoopClip(normalized) && !queue.current) {
         playVideo(video, seatClipUrl(seatId, normalized, variant ?? pickIdleVariant()), true);
         video.dataset.clip = normalized;
         return;
       }
-      // A real action replaces an ambient tell immediately so the pitch is not queued behind it.
-      if ((!queue.current || queue.current.seat === seat) && !isLoopClip(video.dataset.clip || 'idle')) {
-        video.pause();
-      }
       const previous = queue.current;
-      const released =
-        seat < 0 && previous?.seat === seat
-          ? finishReplacedClip(queue, seat, previous.clip, normalized)
-          : null;
-      if (released && released.seat >= 0) playQueued(released.seat, released.clip);
+      if (previous?.seat === seat) finishReplacedClip(queue, seat, previous.clip, normalized);
       const started = queue.request(seat, normalized);
       if (!started || started.seat !== seat || started.clip !== normalized) return;
       playQueued(seat, normalized);
@@ -423,9 +430,8 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
         }
       }
       bus.notifyEnded(clip);
-      const next = queue.finish(seat, clip);
+      queue.finish(seat, clip);
       returnIdle(seatId);
-      if (next) playQueued(next.seat, next.clip);
     };
 
     const cleanups: Array<() => void> = [];
@@ -472,7 +478,7 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
         // The wide dealer action box covers Elena and Minsu. A tell there would
         // composite over the pitch, and a queued tell would delay the next deal.
         if (dealerBusy && (seat === 2 || seat === 3)) return false;
-        if (queue.current?.seat === seat) return false;
+        if (queue.seatClip(seat)) return false;
         const seatId = seatIdForVisual(seat);
         const clip = seatId ? seatVideoRef.current[seatId]?.dataset.clip || 'idle' : 'idle';
         return isLoopClip(clip);
@@ -509,6 +515,12 @@ export const VideoTableLayer: React.FC<VideoTableLayerProps> = ({
         const seat = open[Math.floor(Math.random() * open.length)];
         const clip = pickTell({ friendRoom: friendRoomRef.current, facingBet: facingBetRef.current });
         playTell(seat, clip);
+        // A second seat can glance while the first tell is still playing.
+        const other = open.filter((item) => item !== seat);
+        if (other.length > 0 && Math.random() < 0.55) {
+          const second = other[Math.floor(Math.random() * other.length)];
+          playTell(second, pickTell({ friendRoom: friendRoomRef.current, facingBet: facingBetRef.current }));
+        }
         scheduleTell();
       }, delay);
     };
