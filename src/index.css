@@ -20,6 +20,47 @@
   font-family: var(--font-display);
 }
 
+.holdem3d-root,
+.holdem3d-hud {
+  font-family: Pretendard, "Noto Sans KR", sans-serif;
+  font-weight: 800;
+}
+
+.holdem3d-hud [data-exit-lobby="true"] span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+.holdem3d-hud [data-exit-lobby="true"],
+.holdem3d-hud [data-audio-control="true"] {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.holdem3d-push {
+  animation: holdem3dPush 3.2s ease-out forwards;
+}
+
+@keyframes holdem3dPush {
+  from { transform: scale(1.08); }
+  to { transform: scale(1.18); }
+}
+
+.holdem3d-intro-fade {
+  animation: holdem3dIntroFade 0.72s ease-out forwards;
+}
+
+@keyframes holdem3dIntroFade {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
 .font-mono-num {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
