@@ -54,6 +54,7 @@ import {
 import type { TableRippleItem } from './CasinoAtmosphere';
 import { AudioControlButton } from './AudioControls';
 import { ChipStack, PotChipPile } from './ChipStack';
+import { WinnerCelebration } from './WinnerCelebration';
 import { DramaticOverlay } from './DramaticOverlay';
 import {
   DealerPuck,
@@ -92,7 +93,9 @@ import {
   formatShowdownHandRankKo,
   getBetSpotAnchor,
   holdemQuickBetPresets,
+  holdemSeatBetOffsetClass,
   holdemSeatCardPlacement,
+  isPremiumWinHand,
 } from '../utils/holdemTablePolish';
 
 interface PokerTableProps {
@@ -182,6 +185,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
   const [raiseAmount, setRaiseAmount] = useState(snapshot.settings.bigBlind * 2);
   const [preAction, setPreAction] = useState<PreActionKind>('NONE');
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [emoteOpen, setEmoteOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<'chat' | 'log'>('chat');
   const [chatText, setChatText] = useState('');
   const [nowMs, setNowMs] = useState(Date.now());
@@ -360,6 +364,17 @@ export const PokerTable: React.FC<PokerTableProps> = ({
     participantIds
   );
   const heroWon = snapshot.street === 'SHOWDOWN' && winnerIds.includes(snapshot.youPlayerId);
+  const celebrationOrigins = useMemo(
+    () =>
+      winnerIds.flatMap((id) => {
+        const seatIdx = snapshot.seats.findIndex((s) => s?.playerId === id);
+        if (seatIdx < 0) return [];
+        const visIdx = (seatIdx - anchorSeatIndex + maxSeats) % maxSeats;
+        const pos = getOvalSeatAnchor(visIdx, maxSeats);
+        return [{ xPct: pos.x, yPct: pos.y, hero: id === snapshot.youPlayerId }];
+      }),
+    [winnerIds, snapshot.seats, anchorSeatIndex, maxSeats, snapshot.youPlayerId]
+  );
   const tipVisible = useDealerTipOffer(heroWon, snapshot.handNumber);
   const moneyRainKey = useBigHandFinisher(
     snapshot.street === 'SHOWDOWN' ? snapshot.handNumber : null,
@@ -634,8 +649,8 @@ export const PokerTable: React.FC<PokerTableProps> = ({
       }
       triggerImpact(snapshot.wonByFold ? '승리!' : '쇼다운!', 'emerald', !snapshot.wonByFold);
       const won = snapshot.winners.some((w) => w.winnerIds.includes(snapshot.youPlayerId));
-      if (won) pokerSound.playWinFanfare();
-      else if (snapshot.winners.length > 0) pokerSound.playChipSweep();
+      if (won) pokerSound.playHeroWinCelebration(isPremiumWinHand(snapshot.winners[0]?.handNameKo));
+      else if (snapshot.winners.length > 0) pokerSound.playOpponentWinResolution();
 
       // Staggered chip sweep from center pot toward each winner seat
       const sweepItems: Omit<FlightItem, 'id'>[] = [];
@@ -925,6 +940,11 @@ export const PokerTable: React.FC<PokerTableProps> = ({
           <FoldMuckLayer flights={muckFlights} />
           <ThrowFlightLayer throws={throws} getAnchor={seatAnchor} />
           <MoneyRainCanvas burstKey={moneyRainKey} />
+          <WinnerCelebration
+            burstKey={snapshot.street === 'SHOWDOWN' ? `win-${snapshot.handNumber}` : ''}
+            heroWin={heroWon}
+            origins={celebrationOrigins}
+          />
           <DealerShoe variant="playing" />
           <DealerTipButton visible={tipVisible} />
           <div className="hidden sm:block">
@@ -979,11 +999,14 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                   <>
                     {/* Total Pot with Stacked Chip Pile */}
                     <div className="mb-3 short:mb-1.5 flex flex-col items-center gap-1 sm:mb-4" data-testid="pot-display">
-                      <div className="inline-flex max-w-[92%] items-center gap-2 rounded-lg border border-[#D4AF37]/45 bg-black/70 px-2.5 py-1 sm:gap-2.5 sm:px-3.5 short:px-2.5 short:py-0.5 shadow-md">
+                      <div
+                        data-pot-pill="true"
+                        className="inline-flex w-fit max-w-none items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#D4AF37]/45 bg-black/70 px-2.5 py-0.5 shadow-md"
+                      >
                         <PotChipPile totalPot={snapshot.totalPot} baseUnit={bb} />
                         <div className="flex items-baseline gap-1.5 whitespace-nowrap">
                           <span className="text-[10px] sm:text-[11px] short:text-[10px] font-semibold text-[#D4AF37] tracking-wider">POT</span>
-                          <span className="font-mono-num text-sm sm:text-base short:text-xs font-bold text-[#FFF6DC]">
+                          <span className="font-mono-num text-sm sm:text-base short:text-xs font-bold tabular-nums text-[#FFF6DC] whitespace-nowrap">
                             <AnimatedChipCount value={snapshot.totalPot} />
                           </span>
                         </div>
@@ -1111,11 +1134,11 @@ export const PokerTable: React.FC<PokerTableProps> = ({
               snapshot.street === 'SHOWDOWN' && maxSeats === 6 && visualIdx === 1
                 ? 'left-0.5 sm:left-3 bottom-[14%] sm:bottom-[2%] short:left-1 short:bottom-[10%]'
                 : snapshot.street === 'SHOWDOWN' && maxSeats === 6 && visualIdx === 5
-                  ? 'right-0.5 sm:right-3 bottom-[14%] sm:bottom-[2%] short:right-1 short:bottom-[10%]'
+                  ? 'right-4 sm:right-3 bottom-[14%] sm:bottom-[2%] short:right-1 short:bottom-[10%]'
                   : snapshot.street === 'SHOWDOWN' && maxSeats === 6 && visualIdx === 2
                     ? 'left-0.5 sm:left-4 top-[12%] sm:top-[0%] short:left-1 short:top-[6%]'
                     : snapshot.street === 'SHOWDOWN' && maxSeats === 6 && visualIdx === 4
-                      ? 'right-0.5 sm:right-4 top-[12%] sm:top-[0%] short:right-1 short:top-[6%]'
+                      ? 'right-4 sm:right-4 top-[12%] sm:top-[0%] short:right-1 short:top-[6%]'
                       : placement.posClass;
             const portraitScaleClass =
               visualIdx === 0
@@ -1180,7 +1203,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                       winningCardKeys={winningCardKeys}
                       wonByFold={snapshot.wonByFold}
                       reaction={reactions[actualIdx]}
-                      betOffsetClass={placement.betOffsetClass}
+                      betOffsetClass={holdemSeatBetOffsetClass(visualIdx, maxSeats)}
                       onSitDown={onSitDown}
                       onAddBot={onAddBot}
                       onRemoveBot={onRemoveBot}
@@ -1220,74 +1243,76 @@ export const PokerTable: React.FC<PokerTableProps> = ({
       </div>
 
       {/* Bottom Perimeter Action Dock (fixed height prevents table jump on turn changes) */}
-      <footer className={`relative z-30 h-[236px] sm:h-[148px] short:h-[78px] shrink-0 overflow-hidden border-t bg-[#08120E]/96 px-2.5 py-1.5 sm:px-6 sm:py-3 short:py-1 short:px-3 ${
+      <footer className={`relative z-30 h-[188px] sm:h-[148px] short:h-[78px] shrink-0 overflow-hidden border-t bg-[#08120E]/92 px-2.5 py-1.5 backdrop-blur-md sm:px-6 sm:py-3 short:py-1 short:px-3 ${
         valid ? 'border-[#F5D76E]/55 shadow-[0_-10px_28px_rgba(245,196,66,0.16)]' : 'border-white/10'
       }`} data-hero-turn={valid ? 'true' : 'false'}>
         <div className="mx-auto flex h-full max-w-6xl flex-col justify-between gap-1.5 sm:flex-row sm:items-end sm:justify-between short:flex-row short:items-center short:justify-between short:gap-2">
-          {/* Left + Center: Chat/Log toggle, Reactions, Rebuy & Hand Hint */}
-          <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3 short:flex-row short:items-center short:gap-2 min-w-0 flex-1">
-            <div className="flex items-center justify-between sm:justify-start gap-2 min-w-0 flex-1">
+          <div className="flex h-8 items-center justify-between gap-2 sm:h-auto sm:flex-1 sm:justify-start">
+            {maskedHandHint ? (
+              <div
+                data-hand-hint-masked={maskedHandHint === '카드 확인 중...' ? 'true' : 'false'}
+                className="inline-flex max-w-[58%] items-center truncate rounded-full border border-[#D4AF37]/45 bg-[#D4AF37]/12 px-2.5 py-0.5 text-[11px] font-bold text-[#F5E0A3] sm:max-w-none sm:text-sm"
+              >
+                <span className="mr-1 text-[#D4AF37]">현재 족보</span>
+                <span className="truncate text-white">{maskedHandHint}</span>
+              </div>
+            ) : (
+              <span className="text-[11px] text-[#8D9C94]">테이블</span>
+            )}
+            <div className="relative flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setDrawerOpen((v) => !v)}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 sm:px-3 py-2 short:px-2 short:py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                className={`inline-flex h-8 items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold ${
                   drawerOpen
                     ? 'border-[#D4AF37] bg-[#162C22] text-[#F5E0A3]'
-                    : 'border-white/15 bg-[#0E1B16] text-[#D4DDD8] hover:bg-white/10'
+                    : 'border-white/15 bg-white/5 text-[#D4DDD8]'
                 }`}
               >
                 <MessageSquare className="h-3.5 w-3.5" />
-                <span className="short:hidden">채팅 · 기록</span>
-                <span className="hidden short:inline">채팅</span>
+                채팅
               </button>
-
-              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0 flex-1 sm:flex-initial short:hidden">
-                {QUICK_REACTIONS.slice(0, 3).map((emojiText, idx) => (
-                  <button
-                    key={emojiText}
-                    type="button"
-                    onClick={() => onSendReaction(emojiText)}
-                    className={`${idx === 2 ? 'hidden sm:inline-flex' : 'inline-flex'} rounded-lg border border-white/10 bg-[#0D1A14] px-2 py-1.5 text-[11px] text-[#D4DDD8] hover:border-[#D4AF37]/40 hover:text-white whitespace-nowrap transition-colors shrink-0`}
-                  >
-                    {emojiText}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => onSendReaction(QUICK_REACTIONS[3])}
-                  className="hidden sm:inline-flex rounded-lg border border-white/10 bg-[#0D1A14] px-2 py-1.5 text-[11px] text-[#D4DDD8] hover:border-[#D4AF37]/40 hover:text-white whitespace-nowrap transition-colors shrink-0"
-                >
-                  {QUICK_REACTIONS[3]}
-                </button>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-center sm:justify-start gap-2 min-w-0">
-              {heroSeat && heroSeat.chips <= 0 && (snapshot.street === 'WAITING' || snapshot.street === 'SHOWDOWN' || heroSeat.folded) && (
-                <button
-                  type="button"
-                  onClick={onRebuy}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#10B981] px-4 py-2 short:px-2.5 short:py-1 text-xs font-bold text-[#052014] hover:bg-[#34D399] shadow-md whitespace-nowrap active:scale-95 transition-transform"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  <span>리바인 (+{snapshot.settings.startingChips.toLocaleString()})</span>
-                </button>
-              )}
-
-              {maskedHandHint && (
-                <div
-                  data-hand-hint-masked={maskedHandHint === '카드 확인 중...' ? 'true' : 'false'}
-                  className="text-xs sm:text-sm short:text-xs font-semibold text-[#F5E0A3] truncate min-w-0"
-                >
-                  <span className="short:hidden">현재 족보: </span>
-                  <span className="text-white">{maskedHandHint}</span>
+              <button
+                type="button"
+                aria-label="빠른 이모트"
+                aria-expanded={emoteOpen}
+                onClick={() => setEmoteOpen((v) => !v)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-white/5 text-sm"
+              >
+                😊
+              </button>
+              {emoteOpen && (
+                <div className="absolute bottom-[calc(100%+6px)] right-0 z-40 flex gap-1 rounded-xl border border-[#D4AF37]/30 bg-[#0A1510]/96 p-1.5 shadow-xl">
+                  {QUICK_REACTIONS.map((emojiText) => (
+                    <button
+                      key={emojiText}
+                      type="button"
+                      onClick={() => {
+                        onSendReaction(emojiText);
+                        setEmoteOpen(false);
+                      }}
+                      className="whitespace-nowrap rounded-lg border border-white/10 bg-[#0D1A14] px-2 py-1 text-[11px] text-[#D4DDD8]"
+                    >
+                      {emojiText}
+                    </button>
+                  ))}
                 </div>
               )}
             </div>
           </div>
+          {heroSeat && heroSeat.chips <= 0 && (snapshot.street === 'WAITING' || snapshot.street === 'SHOWDOWN' || heroSeat.folded) && (
+            <button
+              type="button"
+              onClick={onRebuy}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#10B981] px-3 py-1.5 text-xs font-bold text-[#052014]"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>리바인 (+{snapshot.settings.startingChips.toLocaleString()})</span>
+            </button>
+          )}
 
           {/* Right: Commercial Action Controls with Tactile Casino Chips or Pre-Action Toggles */}
-          <div className="flex flex-1 sm:flex-none flex-col items-stretch justify-end sm:items-end gap-2 short:flex-col short:items-end short:gap-1 shrink-0 min-w-0">
+          <div className="flex w-full flex-1 flex-col items-stretch justify-end gap-1.5 sm:w-auto sm:flex-none sm:items-end sm:gap-2 short:flex-col short:items-end short:gap-1 shrink-0 min-w-0">
             {valid ? (
               <>
                 {valid.canRaise && (
@@ -1325,102 +1350,106 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                       </button>
                     </div>
 
-                    {/* Sizing Presets + Slider */}
-                    <div className="flex flex-wrap short:flex-nowrap items-center justify-between sm:justify-end gap-1.5 short:gap-1 shrink-0">
-                      <div className="flex items-center gap-1">
-                        {holdemQuickBetPresets({
-                          minRaiseTo: valid.minRaiseTo,
-                          maxRaiseTo: valid.maxRaiseTo,
-                          currentBet: snapshot.currentBet,
-                          potSize: potSizeForSizing,
-                        }).map((preset) => (
-                          <button
-                            key={preset.id}
-                            type="button"
-                            onClick={() => {
-                              pokerSound.playChipClick();
-                              setRaiseAmount(preset.value);
-                            }}
-                            className={`min-h-[44px] sm:min-h-0 rounded-lg px-2.5 py-1 short:px-2 short:py-0.5 text-[12px] sm:text-[11px] font-semibold border transition-all active:scale-95 whitespace-nowrap ${
-                              raiseAmount === preset.value
-                                ? 'border-[#D4AF37] bg-[#D4AF37]/25 text-[#F5E0A3]'
-                                : 'border-white/15 bg-[#0D1A14] text-[#C4CEC8] hover:text-white'
-                            }`}
-                          >
-                            {preset.shortLabel}
-                          </button>
-                        ))}
-                      </div>
+                    <div className="grid w-full grid-cols-4 gap-1.5">
+                      {holdemQuickBetPresets({
+                        minRaiseTo: valid.minRaiseTo,
+                        maxRaiseTo: valid.maxRaiseTo,
+                        currentBet: snapshot.currentBet,
+                        potSize: potSizeForSizing,
+                      }).map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => {
+                            pokerSound.playChipClick();
+                            setRaiseAmount(preset.value);
+                          }}
+                          className={`h-8 rounded-lg border text-[12px] font-semibold transition-all active:scale-95 ${
+                            raiseAmount === preset.value
+                              ? 'border-[#D4AF37] bg-[#D4AF37]/25 text-[#F5E0A3]'
+                              : 'border-white/12 bg-white/[0.04] text-[#C4CEC8]'
+                          }`}
+                        >
+                          {preset.shortLabel}
+                        </button>
+                      ))}
+                    </div>
 
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          aria-label="베팅 금액 감소"
-                          onClick={() => {
-                            pokerSound.playChipClick();
-                            setRaiseAmount((v) => Math.max(valid.minRaiseTo, v - bb));
-                          }}
-                          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded border border-white/15 bg-[#0D1A14] p-1 text-[#C4CEC8] hover:text-white active:scale-90 transition-transform sm:min-h-0 sm:min-w-0"
-                        >
-                          <Minus className="h-3.5 w-3.5" />
-                        </button>
-                        <input
-                          type="range"
-                          aria-label="베팅 금액 슬라이더"
-                          min={valid.minRaiseTo}
-                          max={valid.maxRaiseTo}
-                          step={Math.max(10, Math.floor(bb / 2))}
-                          value={raiseAmount}
-                          onChange={(e) => setRaiseAmount(Number(e.target.value))}
-                          className="poker-slider w-[88px] sm:w-32 min-h-[44px] sm:min-h-0"
-                        />
-                        <BetAmountInput
-                          value={raiseAmount}
-                          min={valid.minRaiseTo}
-                          max={valid.maxRaiseTo}
-                          onCommit={setRaiseAmount}
-                          ariaLabel="직접 베팅 금액"
-                          className="w-[4.8rem] min-h-[44px] sm:min-h-0 rounded border border-white/15 bg-[#0D1A14] px-1.5 py-1 text-[12px] sm:text-[11px] font-mono-num font-bold text-[#F5E0A3] focus:border-[#D4AF37] focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          aria-label="베팅 금액 증가"
-                          onClick={() => {
-                            pokerSound.playChipClick();
-                            setRaiseAmount((v) => Math.min(valid.maxRaiseTo, v + bb));
-                          }}
-                          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded border border-white/15 bg-[#0D1A14] p-1 text-[#C4CEC8] hover:text-white active:scale-90 transition-transform sm:min-h-0 sm:min-w-0"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
+                    <div className="flex h-9 w-full items-center gap-1.5">
+                      <button
+                        type="button"
+                        aria-label="베팅 금액 감소"
+                        onClick={() => {
+                          pokerSound.playChipClick();
+                          setRaiseAmount((v) => Math.max(valid.minRaiseTo, v - bb));
+                        }}
+                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/[0.04] text-[#C4CEC8]"
+                      >
+                        <Minus className="h-3.5 w-3.5" />
+                      </button>
+                      <input
+                        type="range"
+                        aria-label="베팅 금액 슬라이더"
+                        min={valid.minRaiseTo}
+                        max={valid.maxRaiseTo}
+                        step={Math.max(10, Math.floor(bb / 2))}
+                        value={raiseAmount}
+                        onChange={(e) => setRaiseAmount(Number(e.target.value))}
+                        className="poker-slider min-w-0 flex-1"
+                        style={{
+                          ['--slider-pct' as string]: `${
+                            valid.maxRaiseTo > valid.minRaiseTo
+                              ? ((raiseAmount - valid.minRaiseTo) / (valid.maxRaiseTo - valid.minRaiseTo)) * 100
+                              : 100
+                          }%`,
+                        }}
+                      />
+                      <BetAmountInput
+                        value={raiseAmount}
+                        min={valid.minRaiseTo}
+                        max={valid.maxRaiseTo}
+                        onCommit={setRaiseAmount}
+                        ariaLabel="직접 베팅 금액"
+                        className="h-8 w-[4.6rem] shrink-0 rounded-full border border-white/15 bg-[#0D1A14] px-2 text-center text-[12px] font-mono-num font-bold tabular-nums text-[#F5E0A3] focus:border-[#D4AF37] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        aria-label="베팅 금액 증가"
+                        onClick={() => {
+                          pokerSound.playChipClick();
+                          setRaiseAmount((v) => Math.min(valid.maxRaiseTo, v + bb));
+                        }}
+                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/[0.04] text-[#C4CEC8]"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
                     </div>
                   </div>
                 )}
 
                 {/* Fold / Check-Call / Bet-Raise Buttons */}
-                <div className="grid grid-cols-3 gap-2 sm:flex sm:items-center short:flex short:items-center short:gap-1 shrink-0" data-testid="hero-actions">
+                <div className="grid w-full grid-cols-3 gap-1.5 sm:flex sm:items-center short:flex short:items-center short:gap-1 shrink-0" data-testid="hero-actions">
                   <button
                     type="button"
                     onClick={() => handleActionClick('FOLD')}
-                    className="min-h-[44px] rounded-lg border border-rose-500/40 bg-[#2A1215] px-3 py-2.5 short:px-2.5 short:py-1 text-sm sm:text-sm short:text-xs font-bold text-rose-200 hover:bg-[#3B181C] active:scale-95 transition-all whitespace-nowrap"
+                    className="h-11 rounded-xl border border-rose-400/35 bg-[#3A151A]/90 px-2 text-sm font-bold text-rose-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] active:scale-95 sm:min-w-[84px] sm:px-4"
                   >
-                    폴드 <span className="hidden sm:inline short:hidden text-[10px] opacity-65">[F]</span>
+                    폴드
                   </button>
 
                   {valid.canCheck ? (
                     <button
                       type="button"
                       onClick={() => handleActionClick('CHECK')}
-                      className="min-h-[44px] rounded-lg border border-emerald-500/40 bg-[#0E3323] px-3 py-2.5 short:px-2.5 short:py-1 text-sm sm:text-sm short:text-xs font-bold text-emerald-100 hover:bg-[#144731] active:scale-95 transition-all whitespace-nowrap"
+                      className="h-11 rounded-xl border border-emerald-300/30 bg-[#0E4A32] px-2 text-sm font-bold text-emerald-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] active:scale-95 sm:min-w-[84px] sm:px-4"
                     >
-                      체크 <span className="hidden sm:inline short:hidden text-[10px] opacity-65">[C]</span>
+                      체크
                     </button>
                   ) : (
                     <button
                       type="button"
                       onClick={() => handleActionClick('CALL')}
-                      className="min-h-[44px] rounded-lg border border-emerald-500/40 bg-[#0E3323] px-3 py-2.5 short:px-2.5 short:py-1 text-sm sm:text-sm short:text-xs font-bold text-emerald-100 hover:bg-[#144731] active:scale-95 transition-all whitespace-nowrap font-mono-num"
+                      className="h-11 rounded-xl border border-emerald-300/30 bg-[#0E4A32] px-2 text-sm font-bold tabular-nums text-emerald-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] active:scale-95 sm:min-w-[96px] sm:px-4"
                     >
                       콜 {valid.callAmount.toLocaleString()}
                     </button>
@@ -1430,10 +1459,10 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                     <button
                       type="button"
                       onClick={() => handleActionClick(valid.isBet ? 'BET' : 'RAISE', raiseAmount)}
-                      className={`min-h-[44px] rounded-lg px-2 py-2.5 short:px-2.5 short:py-1 text-[13px] sm:text-sm short:text-xs font-bold shadow-[0_4px_14px_rgba(212,175,55,0.3)] active:scale-95 transition-all whitespace-nowrap font-mono-num ${
+                      className={`h-11 rounded-xl px-1.5 text-[12px] font-black leading-tight tabular-nums shadow-[0_4px_14px_rgba(212,175,55,0.28)] active:scale-95 sm:min-w-[108px] sm:px-4 sm:text-sm ${
                         raiseAmount >= valid.maxRaiseTo
-                          ? 'bg-rose-600 text-white hover:bg-rose-500 shadow-[0_4px_16px_rgba(244,63,94,0.4)]'
-                          : 'bg-[#D4AF37] text-[#09120E] hover:bg-[#E2BE4C]'
+                          ? 'bg-rose-600 text-white'
+                          : 'bg-gradient-to-b from-[#F3D98A] to-[#D4AF37] text-[#1A1208]'
                       }`}
                     >
                       {raiseAmount >= valid.maxRaiseTo
@@ -1446,7 +1475,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
                     <button
                       type="button"
                       disabled
-                      className="min-h-[44px] rounded-lg border border-white/10 bg-white/5 px-3 py-2.5 short:px-2.5 short:py-1 text-sm sm:text-sm short:text-xs font-semibold text-white/30 cursor-not-allowed whitespace-nowrap"
+                      className="h-11 rounded-xl border border-white/10 bg-white/5 px-2 text-sm font-semibold text-white/30"
                     >
                       레이즈 불가
                     </button>
@@ -1520,7 +1549,7 @@ export const PokerTable: React.FC<PokerTableProps> = ({
 
       {/* Collapsible Chat & Hand Log Drawer */}
       {drawerOpen && (
-        <aside className="absolute bottom-[248px] sm:bottom-[152px] short:bottom-[82px] left-3 z-40 flex h-72 short:h-56 w-80 max-w-[calc(100vw-24px)] flex-col rounded-xl border border-[#D4AF37]/30 bg-[#0A1510]/96 shadow-2xl">
+        <aside className="absolute bottom-[196px] sm:bottom-[152px] short:bottom-[82px] left-3 z-40 flex h-72 short:h-56 w-80 max-w-[calc(100vw-24px)] flex-col rounded-xl border border-[#D4AF37]/30 bg-[#0A1510]/96 shadow-2xl">
           <div className="flex items-center justify-between border-b border-white/10 px-3 py-2">
             <div className="flex items-center gap-1">
               <button

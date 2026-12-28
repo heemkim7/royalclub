@@ -203,14 +203,24 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
         </div>
       )}
 
-      {winAmount > 0 && (
+      {winAmount > 0 && street === 'SHOWDOWN' && (
         <div
           key={`win-${winAmount}`}
-          className={`animate-win-gain pointer-events-none absolute z-30 whitespace-nowrap rounded-md border border-emerald-400/60 bg-[#09291B]/95 px-2.5 py-0.5 font-mono-num text-xs font-bold text-[#6EE7B7] shadow-[0_4px_14px_rgba(16,185,129,0.4)] ${
-            isHero ? '-right-10 top-[42%]' : '-top-11 left-1/2 -translate-x-1/2'
+          data-winner-crown="true"
+          className={`animate-winner-crown pointer-events-none absolute z-30 flex items-center gap-1 whitespace-nowrap rounded-full border border-[#F5D76E]/80 bg-[#1A1406]/95 px-2 py-0.5 font-mono-num text-[11px] font-black text-[#FFF4C8] shadow-[0_0_16px_rgba(245,196,66,0.45)] ${
+            isHero
+              ? 'left-[calc(100%+6px)] top-[46%]'
+              : cardPlacement === 'showdown-bl'
+                ? 'left-[calc(100%+4px)] top-0'
+                : cardPlacement === 'showdown-br'
+                  ? 'right-[calc(100%+4px)] top-0'
+                  : cardPlacement === 'below' || cardPlacement === 'showdown-top'
+                    ? '-top-7 left-1/2 -translate-x-1/2'
+                    : 'left-1/2 top-[calc(100%+3px)] -translate-x-1/2'
           }`}
         >
-          +{winAmount.toLocaleString()}
+          <span aria-hidden="true">🏆</span>
+          <span>+₩{winAmount.toLocaleString()}</span>
         </div>
       )}
 
@@ -233,6 +243,15 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
           }`}
           data-hole-cards={isHero ? 'hero' : showdownReveal ? 'opponent-reveal' : 'opponent'}
         >
+          {isHero && !allHeroCardsRevealed && street !== 'SHOWDOWN' && street !== 'WAITING' && (
+            <span
+              data-squeeze-hint="true"
+              aria-hidden="true"
+              className="pointer-events-none absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded border border-[#F5E0A3]/75 bg-black/80 px-1.5 py-[1px] text-[9px] font-extrabold text-[#FFF3CC] shadow-md"
+            >
+              ↑ 쪼기 · 탭
+            </span>
+          )}
           {seat.holeCards ? (
             seat.holeCards.map((card, i) => {
               const key = cardKey(card);
@@ -263,7 +282,7 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
                       dimmed={false}
                       revealed={isCardRevealed}
                       onRevealChange={(val) => setCardRevealed(i, val)}
-                      showHint={i === (seat.holeCards?.length ?? 1) - 1 && !isCardRevealed}
+                      showHint={false}
                       hintText="↑ 쪼기 · 탭"
                       resetKey={`holdem-${handNumber}-${i}`}
                     />
@@ -317,7 +336,7 @@ export const PlayerSeat: React.FC<PlayerSeatProps> = ({
                 : isHero
                   ? 'bg-[#101F18]/95 border border-[#D4AF37]/55 shadow-[0_8px_18px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(245,224,163,0.18)]'
                   : 'bg-[#0C1712]/95 border border-[#D4AF37]/28 shadow-[0_8px_16px_rgba(0,0,0,0.38),inset_0_1px_0_rgba(255,255,255,0.06)]'
-        } ${isFolded ? 'opacity-50' : ''}`}
+        } ${isFolded ? 'opacity-50' : ''} ${seat.isWinner && street === 'SHOWDOWN' ? 'winner-seat-glow' : ''}`}
       >
         <div className="flex items-center justify-between gap-1.5">
           <div className="flex items-center gap-1.5 min-w-0">

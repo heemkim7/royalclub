@@ -6,7 +6,9 @@ import {
   formatShowdownHandRankKo,
   getBetSpotAnchor,
   holdemQuickBetPresets,
+  holdemSeatBetOffsetClass,
   holdemSeatCardPlacement,
+  isPremiumWinHand,
   shouldDimShowdownHoleCard,
   turnTimerStroke,
   turnTimerTone,
@@ -73,6 +75,22 @@ test('top seats park hole cards toward the felt so showdown reveals stay unclipp
   assert.equal(holdemSeatCardPlacement({ visualIdx: 5, maxSeats: 6, isHero: false }), 'rail-right');
   assert.equal(holdemSeatCardPlacement({ visualIdx: 1, maxSeats: 6, isHero: false, showdown: true }), 'showdown-bl');
   assert.equal(holdemSeatCardPlacement({ visualIdx: 5, maxSeats: 6, isHero: false, showdown: true }), 'showdown-br');
+});
+
+test('premium win hands get the richer celebration flourish', () => {
+  assert.equal(isPremiumWinHand('플러시'), true);
+  assert.equal(isPremiumWinHand('풀하우스'), true);
+  assert.equal(isPremiumWinHand('포카드'), true);
+  assert.equal(isPremiumWinHand('스트레이트 플러시'), true);
+  assert.equal(isPremiumWinHand('원페어'), false);
+  assert.equal(isPremiumWinHand('하이카드'), false);
+});
+
+test('mobile six-max bet pills park in the open felt lane', () => {
+  assert.match(holdemSeatBetOffsetClass(1, 6), /max-sm:left-\[calc\(100%\+2px\)\]/);
+  assert.match(holdemSeatBetOffsetClass(2, 6), /max-sm:top-\[calc\(100%\+3px\)\]/);
+  assert.match(holdemSeatBetOffsetClass(3, 6), /max-sm:top-\[calc\(100%\+8px\)\]/);
+  assert.match(holdemSeatBetOffsetClass(5, 6), /max-sm:right-\[calc\(100%\+2px\)\]/);
 });
 
 test('showdown dims every hole card that is not in the winning five', () => {

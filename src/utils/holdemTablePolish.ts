@@ -120,6 +120,42 @@ export function actionBadgeLabel(
   }
 }
 
+const PREMIUM_WIN_HANDS = new Set([
+  '플러시',
+  '풀하우스',
+  '포카드',
+  '스트레이트 플러시',
+  '스트레이트플러시',
+  '로열 플러시',
+  '로열플러시',
+]);
+
+export function isPremiumWinHand(nameKo: string | null | undefined): boolean {
+  const raw = String(nameKo ?? '').trim();
+  if (!raw) return false;
+  if (PREMIUM_WIN_HANDS.has(raw)) return true;
+  const compact = raw.replace(/\s+/g, '');
+  return PREMIUM_WIN_HANDS.has(compact) || compact.includes('플러시') || compact.includes('포카드') || compact.includes('풀하우스');
+}
+
+export function holdemSeatBetOffsetClass(visualIdx: number, maxSeats: number): string {
+  if (maxSeats === 6) {
+    const map = [
+      'max-sm:left-[calc(100%+4px)] max-sm:top-[58%] sm:-top-12 sm:left-1/2 sm:-translate-x-1/2',
+      'max-sm:left-[calc(100%+2px)] max-sm:top-[8%] sm:left-full sm:ml-1.5 sm:top-1/2 sm:-translate-y-1/2',
+      'max-sm:left-[18%] max-sm:top-[calc(100%+3px)] sm:left-full sm:ml-1.5 sm:top-1/2 sm:-translate-y-1/2',
+      'max-sm:left-1/2 max-sm:-translate-x-1/2 max-sm:top-[calc(100%+8px)] sm:left-[calc(100%+8px)] sm:top-[42%] sm:bottom-auto',
+      'max-sm:right-[18%] max-sm:top-[calc(100%+3px)] sm:right-full sm:mr-1.5 sm:top-1/2 sm:-translate-y-1/2',
+      'max-sm:right-[calc(100%+2px)] max-sm:top-[8%] sm:right-full sm:mr-1.5 sm:top-1/2 sm:-translate-y-1/2',
+    ];
+    return map[visualIdx % map.length];
+  }
+  if (visualIdx === 0) return '-top-12 short:-top-9 left-1/2 -translate-x-1/2';
+  return visualIdx < maxSeats / 2
+    ? 'left-full ml-1.5 top-1/2 -translate-y-1/2'
+    : 'right-full mr-1.5 top-1/2 -translate-y-1/2';
+}
+
 export function getBetSpotAnchor(visualIdx: number, maxSeats: number): { x: number; y: number } {
   const seat = ovalSeatAnchor(visualIdx, maxSeats);
   return {
