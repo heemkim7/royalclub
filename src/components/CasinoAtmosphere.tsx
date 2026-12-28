@@ -20,8 +20,8 @@ export const ShowdownSpotlightOverlay: React.FC<{ active: boolean; className?: s
       data-spotlight-active="true"
       className={`animate-spotlight-in pointer-events-none fixed inset-0 z-[18] ${className}`}
       style={{
-        backdropFilter: 'saturate(0.38) brightness(0.68)',
-        WebkitBackdropFilter: 'saturate(0.38) brightness(0.68)',
+        backdropFilter: 'saturate(0.72) brightness(0.9)',
+        WebkitBackdropFilter: 'saturate(0.72) brightness(0.9)',
         maskImage:
           'radial-gradient(ellipse 52% 46% at 50% 48%, transparent 0%, transparent 26%, black 66%)',
         WebkitMaskImage:

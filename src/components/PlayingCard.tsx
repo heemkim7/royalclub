@@ -1,55 +1,62 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { rankToLabel } from '../poker/evaluator';
 import type { Card, Suit } from '../poker/types';
+import { HOLDEM_CARD_BLACK, HOLDEM_CARD_RED } from '../utils/holdemTablePolish';
 import { CardSpecularSheen } from './PhysicalTable';
+
+export type PlayingCardSize = 'xs' | 'sm' | 'md' | 'lg' | 'hand' | 'reveal';
 
 interface PlayingCardProps {
   card?: Card | null;
   faceDown?: boolean;
-  size?: 'xs' | 'sm' | 'md' | 'lg' | 'hand';
+  size?: PlayingCardSize;
   fourColor?: boolean;
   highlighted?: boolean;
   dimmed?: boolean;
   className?: string;
 }
 
-const SIZE_CLASSES: Record<NonNullable<PlayingCardProps['size']>, string> = {
+const SIZE_CLASSES: Record<PlayingCardSize, string> = {
   xs: 'w-9 h-[50px] short:w-7 short:h-10 rounded-[5px]',
   sm: 'w-12 h-[68px] short:w-9 short:h-[50px] rounded-[6px]',
-  md: 'w-[60px] h-[84px] sm:w-[68px] sm:h-[96px] short:w-11 short:h-[62px] rounded-[8px]',
-  lg: 'w-[60px] h-[84px] sm:w-[72px] sm:h-[100px] short:w-12 short:h-[68px] rounded-[9px]',
-  hand: 'w-[42px] h-[60px] sm:w-[68px] sm:h-[96px] short:w-11 short:h-[62px] rounded-[7px] sm:rounded-[8px]',
+  md: 'w-[54px] h-[76px] sm:w-[70px] sm:h-[98px] short:w-11 short:h-[62px] rounded-[8px]',
+  lg: 'w-[64px] h-[90px] sm:w-[76px] sm:h-[106px] short:w-12 short:h-[68px] rounded-[9px]',
+  hand: 'w-[48px] h-[68px] sm:w-[70px] sm:h-[98px] short:w-11 short:h-[62px] rounded-[7px] sm:rounded-[8px]',
+  reveal: 'w-[44px] h-[62px] sm:w-[68px] sm:h-[94px] short:w-11 short:h-[62px] rounded-[7px]',
 };
 
-const RANK_TEXT_SIZE: Record<NonNullable<PlayingCardProps['size']>, string> = {
-  xs: 'text-[12px] short:text-[10px] leading-none',
-  sm: 'text-[15px] short:text-[12px] leading-none',
-  md: 'text-[18px] sm:text-[20px] short:text-[14px] leading-none',
-  lg: 'text-[19px] sm:text-[22px] short:text-[15px] leading-none',
-  hand: 'text-[13px] sm:text-[20px] short:text-[14px] leading-none',
+const RANK_TEXT_SIZE: Record<PlayingCardSize, string> = {
+  xs: 'text-[13px] short:text-[11px] leading-none',
+  sm: 'text-[16px] short:text-[13px] leading-none',
+  md: 'text-[19px] sm:text-[21px] short:text-[15px] leading-none',
+  lg: 'text-[20px] sm:text-[23px] short:text-[16px] leading-none',
+  hand: 'text-[15px] sm:text-[21px] short:text-[15px] leading-none',
+  reveal: 'text-[17px] sm:text-[21px] short:text-[15px] leading-none',
 };
 
-const CORNER_PIP_SIZE: Record<NonNullable<PlayingCardProps['size']>, string> = {
+const CORNER_PIP_SIZE: Record<PlayingCardSize, string> = {
   xs: 'w-2.5 h-2.5 short:w-2 short:h-2',
-  sm: 'w-3 h-3 short:w-2 short:h-2',
-  md: 'w-3.5 h-3.5 sm:w-4 sm:h-4 short:w-2.5 short:h-2.5',
-  lg: 'w-3.5 h-3.5 sm:w-4 sm:h-4 short:w-2.5 short:h-2.5',
-  hand: 'w-2.5 h-2.5 sm:w-4 sm:h-4 short:w-2.5 short:h-2.5',
+  sm: 'w-3.5 h-3.5 short:w-2.5 short:h-2.5',
+  md: 'w-4 h-4 sm:w-[18px] sm:h-[18px] short:w-3 short:h-3',
+  lg: 'w-4 h-4 sm:w-5 sm:h-5 short:w-3 short:h-3',
+  hand: 'w-3 h-3 sm:w-[18px] sm:h-[18px] short:w-3 short:h-3',
+  reveal: 'w-3.5 h-3.5 sm:w-[18px] sm:h-[18px] short:w-3 short:h-3',
 };
 
-const CENTER_PIP_SIZE: Record<NonNullable<PlayingCardProps['size']>, string> = {
+const CENTER_PIP_SIZE: Record<PlayingCardSize, string> = {
   xs: 'w-4 h-4 short:w-3 short:h-3',
-  sm: 'w-5 h-5 short:w-4 short:h-4',
-  md: 'w-7 h-7 sm:w-8 sm:h-8 short:w-5 short:h-5',
-  lg: 'w-7 h-7 sm:w-9 sm:h-9 short:w-5 short:h-5',
-  hand: 'w-5 h-5 sm:w-8 sm:h-8 short:w-5 short:h-5',
+  sm: 'w-6 h-6 short:w-4 short:h-4',
+  md: 'w-8 h-8 sm:w-9 sm:h-9 short:w-5 short:h-5',
+  lg: 'w-8 h-8 sm:w-10 sm:h-10 short:w-6 short:h-6',
+  hand: 'w-6 h-6 sm:w-9 sm:h-9 short:w-5 short:h-5',
+  reveal: 'w-7 h-7 sm:w-9 sm:h-9 short:w-5 short:h-5',
 };
 
-function getSuitColorClass(suit: Suit, fourColor: boolean): string {
-  if (suit === 'h') return 'text-[#C81E2B]';
-  if (suit === 's') return 'text-[#181B20]';
-  if (suit === 'd') return fourColor ? 'text-[#1D5ED8]' : 'text-[#C81E2B]';
-  return fourColor ? 'text-[#0E7C47]' : 'text-[#181B20]';
+function getSuitColor(suit: Suit, fourColor: boolean): string {
+  if (suit === 'h') return HOLDEM_CARD_RED;
+  if (suit === 's') return HOLDEM_CARD_BLACK;
+  if (suit === 'd') return fourColor ? '#1D4ED8' : HOLDEM_CARD_RED;
+  return fourColor ? '#0F7A43' : HOLDEM_CARD_BLACK;
 }
 
 function SuitIcon({ suit, className }: { suit: Suit; className?: string }) {
@@ -91,21 +98,11 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
   className = '',
 }) => {
   const sizeCls = SIZE_CLASSES[size];
-  const [sheen, setSheen] = useState({ x: 38, y: 24 });
-  const trackSheen = (e: React.PointerEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    setSheen({
-      x: ((e.clientX - rect.left) / rect.width) * 100,
-      y: ((e.clientY - rect.top) / rect.height) * 100,
-    });
-  };
 
   if (faceDown || !card) {
     return (
       <div
-        onPointerMove={trackSheen}
-        className={`relative overflow-hidden border border-[#D4AF37]/50 bg-[#5C0F1B] shadow-[0_8px_16px_rgba(0,0,0,0.55),0_2px_0_rgba(0,0,0,0.35)] select-none ${sizeCls} ${
+        className={`relative overflow-hidden border border-[#D4AF37]/55 bg-[#5C0F1B] shadow-[0_8px_16px_rgba(0,0,0,0.55),0_2px_0_rgba(0,0,0,0.35)] select-none ${sizeCls} ${
           dimmed ? 'opacity-45' : ''
         } ${className}`}
         aria-label="뒷면 카드"
@@ -117,39 +114,38 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
           className="h-full w-full object-cover scale-[1.32]"
         />
         <div className="pointer-events-none absolute inset-[2px] rounded-[inherit] border border-[#F5E0A3]/35" />
-        <CardSpecularSheen x={sheen.x} y={sheen.y} />
+        <CardSpecularSheen x={38} y={24} />
       </div>
     );
   }
 
-  const colorClass = getSuitColorClass(card.suit, fourColor);
+  const suitColor = getSuitColor(card.suit, fourColor);
   const rankLabel = rankToLabel(card.rank);
 
   return (
     <div
-      onPointerMove={trackSheen}
-      className={`relative flex flex-col justify-between overflow-hidden bg-gradient-to-b from-[#FFFFFF] to-[#F3EFE6] border select-none transition-transform duration-200 ${sizeCls} ${
+      className={`relative flex flex-col justify-between overflow-hidden bg-[#F3EBD7] border select-none ${sizeCls} ${
         highlighted
-          ? 'border-[#E6C15A] ring-2 ring-[#E6C15A] -translate-y-1.5 shadow-[0_12px_26px_rgba(212,175,55,0.42),0_3px_0_rgba(0,0,0,0.28)]'
-          : 'border-[#D7D2C6] shadow-[0_8px_18px_rgba(0,0,0,0.5),0_2px_0_rgba(0,0,0,0.28)]'
-      } ${dimmed ? 'opacity-45 saturate-75' : ''} ${className}`}
+          ? 'z-[2] -translate-y-1 border-[#F5D76E] ring-2 ring-[#F5D76E] shadow-[0_0_0_1px_rgba(245,215,110,0.85),0_0_22px_rgba(245,196,66,0.72),0_14px_24px_rgba(0,0,0,0.45)]'
+          : 'border-[#CDBF9E] shadow-[0_7px_14px_rgba(0,0,0,0.42),0_1px_0_rgba(90,70,30,0.18)]'
+      } ${dimmed ? 'opacity-70 saturate-[0.78] brightness-[0.9]' : ''} ${className}`}
       aria-label={`${rankLabel}${card.suit}`}
+      data-card-face="matte"
+      data-winning-card={highlighted ? 'true' : 'false'}
     >
-      <CardSpecularSheen x={sheen.x} y={sheen.y} />
-      {/* Top-left rank & suit */}
       <div
         className={`flex flex-col items-center self-start ${
-          size === 'hand' ? 'pl-1 pt-0.5 sm:pl-1.5 sm:pt-1' : 'pl-1.5 pt-1'
-        } ${colorClass}`}
+          size === 'hand' || size === 'reveal' ? 'pl-1 pt-0.5 sm:pl-1.5 sm:pt-1' : 'pl-1.5 pt-1'
+        }`}
+        style={{ color: suitColor }}
       >
-        <span className={`font-bold tracking-tighter tabular-nums ${RANK_TEXT_SIZE[size]}`}>
+        <span className={`font-black tracking-tight tabular-nums ${RANK_TEXT_SIZE[size]}`}>
           {rankLabel}
         </span>
         <SuitIcon suit={card.suit} className={`mt-0.5 ${CORNER_PIP_SIZE[size]}`} />
       </div>
 
-      {/* Center suit watermark/emblem */}
-      <div className={`flex items-center justify-center pb-1.5 ${colorClass}`}>
+      <div className="flex items-center justify-center pb-1.5" style={{ color: suitColor }}>
         <SuitIcon suit={card.suit} className={CENTER_PIP_SIZE[size]} />
       </div>
     </div>

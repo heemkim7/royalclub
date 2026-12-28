@@ -928,6 +928,53 @@ class PokerSoundEngine {
     this.playChipSweep();
   }
 
+  public playHeroWinCelebration(premium = false): void {
+    const ctx = this.ensureContext();
+    const out = this.getOutput();
+    if (!ctx || !out) return;
+    const now = ctx.currentTime;
+    const chord = premium
+      ? [392.0, 493.88, 587.33, 783.99, 987.77]
+      : [349.23, 440.0, 523.25, 659.25];
+    chord.forEach((freq, i) => {
+      const t = now + i * (premium ? 0.07 : 0.085);
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = i % 2 === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(premium ? 0.15 : 0.12, t + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + (premium ? 0.62 : 0.48));
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(t);
+      osc.stop(t + (premium ? 0.66 : 0.5));
+    });
+    this.playChipSweep();
+    if (premium) {
+      window.setTimeout(() => this.playChipSweep(), 140);
+    }
+  }
+
+  public playOpponentWinResolution(): void {
+    const ctx = this.ensureContext();
+    const out = this.getOutput();
+    if (!ctx || !out) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(392.0, now);
+    osc.frequency.exponentialRampToValueAtTime(329.63, now + 0.28);
+    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+    osc.connect(gain);
+    gain.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.34);
+    this.playChipSweep();
+  }
+
   public playTurnPass(): void {
     const ctx = this.ensureContext();
     const out = this.getOutput();

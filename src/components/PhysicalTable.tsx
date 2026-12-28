@@ -19,6 +19,13 @@ export const PhysicalFeltLayers: React.FC<{
     <>
       <div aria-hidden="true" className={`pointer-events-none absolute inset-0 ${weaveClass}`} />
       <div aria-hidden="true" className={`pointer-events-none absolute inset-0 ${lampClass}`} />
+      {variant === 'emerald' && (
+        <>
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 casino-felt-spotlight" />
+          <div aria-hidden="true" className="pointer-events-none absolute inset-[11%] rounded-[46%] casino-betting-arc" />
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 casino-felt-vignette" />
+        </>
+      )}
       <div aria-hidden="true" className="pointer-events-none absolute inset-[7px] rounded-[inherit] casino-brass-inlay" />
     </>
   );
@@ -31,7 +38,7 @@ export const TurnSpotlight: React.FC<{
 }> = ({ xPct, yPct, active }) => {
   const { fxLevel } = useFxLevel();
   if (!active || fxLevel === 'off') return null;
-  const strength = fxLevel === 'high' ? 0.34 : 0.2;
+  const strength = fxLevel === 'high' ? 0.46 : 0.28;
 
   return (
     <div
@@ -39,7 +46,7 @@ export const TurnSpotlight: React.FC<{
       data-turn-spotlight="true"
       className="pointer-events-none absolute inset-0 z-[6] transition-[background] duration-500 ease-out"
       style={{
-        background: `radial-gradient(ellipse 34% 30% at ${xPct}% ${yPct}%, rgba(255, 236, 179, ${strength}) 0%, rgba(255, 220, 140, ${strength * 0.35}) 38%, transparent 72%)`,
+        background: `radial-gradient(ellipse 28% 26% at ${xPct}% ${yPct}%, rgba(255, 228, 150, ${strength}) 0%, rgba(245, 196, 66, ${strength * 0.42}) 34%, transparent 70%)`,
       }}
     />
   );
@@ -57,7 +64,7 @@ export const DealerShoe: React.FC<{
     placement === 'inline'
       ? 'relative z-[8] flex items-end gap-1.5'
       : `pointer-events-none absolute z-[24] flex items-end gap-1.5 ${
-          className || 'left-[27%] top-0 max-sm:left-[62%] sm:left-[29%] sm:top-1'
+          className || 'left-[22%] top-0 max-sm:hidden sm:left-[29%] sm:top-1'
         }`;
 
   return (

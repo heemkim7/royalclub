@@ -60,7 +60,8 @@ export const ChipStack: React.FC<ChipStackProps> = ({
   return (
     <div
       key={animateToss ? amount : undefined}
-      className={`inline-flex items-center gap-1.5 rounded-lg bg-black/75 px-2 py-0.5 border border-[#D4AF37]/30 shadow-[0_4px_10px_rgba(0,0,0,0.5)] ${
+      data-bet-pill="true"
+      className={`inline-flex w-fit max-w-none items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#D4AF37]/30 bg-black/75 px-2.5 py-0.5 shadow-[0_4px_10px_rgba(0,0,0,0.5)] ${
         animateToss ? 'animate-chip-toss' : ''
       } ${className}`}
     >
@@ -71,7 +72,7 @@ export const ChipStack: React.FC<ChipStackProps> = ({
           </div>
         ))}
       </div>
-      <span className="font-mono-num text-[11px] sm:text-xs font-bold text-[#FFF3CC]">
+      <span className="font-mono-num text-[11px] sm:text-xs font-bold tabular-nums text-[#FFF3CC] whitespace-nowrap">
         {amount.toLocaleString()}
       </span>
     </div>
@@ -93,7 +94,7 @@ export const PotChipPile: React.FC<{
       key={`${spec.tier}-${totalPot}`}
       data-pot-tier={spec.tier}
       data-pot-chips={spec.totalVisualChips}
-      className={`animate-chip-jolt inline-flex items-end -space-x-2 ${className}`}
+      className={`animate-chip-jolt inline-flex items-end -space-x-2 max-sm:scale-75 ${className}`}
       aria-hidden="true"
     >
       {spec.columns.map((col, cIdx) => {
